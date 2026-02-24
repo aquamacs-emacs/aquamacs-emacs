@@ -877,10 +877,12 @@ contains `turn-on-auto-fill', `turn-on-word-wrap' or `auto-detect-wrap'."
 
   
 (define-key-after menu-bar-options-menu [file-backups]
-  (menu-bar-make-toggle toggle-make-backup-files make-backup-files  
-			(format "Make Backup Files %s" (if backup-inhibited "(inhibited here)" ""))
-			"Making backup files: %s"
-			"Create a backup file when saving") 'mule)
+  (menu-bar-make-toggle-command
+   toggle-make-backup-files
+   make-backup-files
+   (format "Make Backup Files %s" (if backup-inhibited "(inhibited here)" ""))
+   "Making backup files: %s"
+   "Create a backup file when saving") 'mule)
 
 ;; not important enough to warrant a menu entry
 (when (< emacs-major-version 23)
