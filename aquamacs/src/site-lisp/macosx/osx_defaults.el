@@ -312,10 +312,6 @@ loading the site-start file."
   ;; that we load using "require" and "load".
 
 
-  (aquamacs-set-defaults `((frame-title-format
-			    ,(if (eq initial-window-system 'ns)
-			         t
-			       "%b"))))
 
   ;; emulate a three button mouse with Option / Control modifiers
   ;; (setq mac-emulate-three-button-mouse t)
