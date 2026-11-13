@@ -636,7 +636,19 @@ if modified buffers exist."
           ;; Caveat: this may impede useful functionality in "view"
           ;; when reviewing stuff.
           (setq timer-idle-list nil)
-          (save-some-buffers arg t)
+          ;; With dialogs, ask first whether to review the unsaved
+          ;; buffers, as other Mac apps do, so that there is a
+          ;; Cancel button; the per-buffer dialogs have none.
+          (let ((count (and (not arg) use-dialog-box
+                            (listp last-nonmenu-event)
+                            (length (files--buffers-needing-to-be-saved t)))))
+            (if (or (null count) (zerop count)
+                    (aquamacs-ask-for-confirmation
+                     (format "You have %d %s with unsaved changes.  \
+Do you want to review these changes before quitting?"
+                             count (if (= count 1) "buffer" "buffers"))
+                     nil "Review Changes..." "Discard Changes"))
+                (save-some-buffers arg t)))
           (and (or (not (fboundp 'process-list))
                    ;; process-list is not defined on VMS.
                    (let ((processes (process-list))
