@@ -627,7 +627,13 @@ if modified buffers exist."
   (let ((saved-timer-idle-list timer-idle-list)
         ;; Aquamacs: Cmd-Q and the Quit menu item ask with dialogs, as
         ;; on other Mac apps; C-x C-c still asks in the minibuffer.
-        (last-nonmenu-event (if (display-graphic-p) nil last-nonmenu-event)))
+        (last-nonmenu-event (if (display-graphic-p) nil last-nonmenu-event))
+        ;; `yes-or-no-p' and `y-or-n-p' also need a mouse or
+        ;; window-system event in `last-input-event' (Bug#63655).
+        (last-input-event (if (and (display-graphic-p)
+                                   (not (consp last-input-event)))
+                              (list last-input-event)
+                            last-input-event)))
     (unwind-protect
         (progn
           ;; deactivate all idle timers so that
@@ -660,9 +666,23 @@ Do you want to review these changes before quitting?"
                             (setq active t))
                        (setq processes (cdr processes)))
                      (or (not active)
-                         (list-processes t)
-                         (yes-or-no-p
-                          "Active processes exist; kill them and exit anyway? "))))
+                         ;; Show the process list as upstream
+                         ;; `save-buffers-kill-emacs' does.
+                         (with-current-buffer-window
+                          (get-buffer-create "*Process List*")
+                          `(display-buffer--maybe-at-bottom
+                            (dedicated . t)
+                            (window-height . fit-window-to-buffer)
+                            (preserve-size . (nil . t))
+                            (body-function
+                             . ,#'(lambda (_window)
+                                    (list-processes t))))
+                          #'(lambda (window _value)
+                              (with-selected-window window
+                                (unwind-protect
+                                    (yes-or-no-p "Active processes exist; kill them and exit anyway? ")
+                                  (when (window-live-p window)
+                                    (quit-restore-window window 'kill)))))))))
                ;; Query the user for other things, perhaps.
                (run-hook-with-args-until-failure 'kill-emacs-query-functions)
                (or (null confirm-kill-emacs)
