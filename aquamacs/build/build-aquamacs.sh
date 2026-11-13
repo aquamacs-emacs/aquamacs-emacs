@@ -61,8 +61,12 @@ OPT_FLAGS="-O3 -g -Wno-deprecated-declarations"
 # Use if building local libraries ourselves. Currently assumes that
 # local library builds are already complete.
 #
-# Note that this must be an absolute path.
-LOCAL_LIBS_PREFIX="$(cd ../aquamacs-deps/build-output && pwd)"
+# Note that this must be an absolute path. Without aquamacs-deps, the
+# libraries come from Homebrew instead.
+LOCAL_LIBS_PREFIX=""
+if [[ -d ../aquamacs-deps ]]; then
+    LOCAL_LIBS_PREFIX="$(cd ../aquamacs-deps/build-output && pwd)"
+fi
 
 if [[ $(uname -m) == "arm64" ]]; then
     PREFIX="/opt/homebrew";
@@ -78,12 +82,11 @@ fi
 
 if [[ -d ../aquamacs-deps ]]; then
     export PKG_CONFIG_PATH="${LOCAL_LIBS_DIR}/lib/pkgconfig"
-        export PKG_CONFIG_LIBDIR="${LOCAL_LIBS_DIR}/lib/pkgconfig"
+    export PKG_CONFIG_LIBDIR="${LOCAL_LIBS_DIR}/lib/pkgconfig"
     export CPPFLAGS="-I${LOCAL_LIBS_DIR}/include"
     export LDFLAGS="-L${LOCAL_LIBS_DIR}/lib -Wl,-rpath,${LOCAL_LIBS_DIR}/lib"
 else
     export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH"
-    export PKG_CONFIG_LIBDIR="${LOCAL_LIBS_DIR}/lib/pkgconfig"
     export CPPFLAGS="-I$PREFIX/include"
     export LDFLAGS="-L$PREFIX/lib";
 fi
