@@ -741,10 +741,11 @@ prettify_key_token (const char *tok, ptrdiff_t toklen, char *out)
 static char *
 prettify_key_mac (const char *key)
 {
-  /* Each 2-byte "X-" can become a 3-byte symbol, so twice the
-     length is ample.  */
+  /* The worst case is a bare uppercase letter, where 1 byte becomes
+     a 3-byte shift symbol plus the letter, so four times the length
+     is ample.  */
   ptrdiff_t len = strlen (key);
-  char *buf = xmalloc (2 * len + 1);
+  char *buf = xmalloc (4 * len + 1);
   char *out = buf;
   const char *p = key;
 
