@@ -28,7 +28,7 @@ spacing would otherwise be turned on by `text-mode-hook'."
 When this mode is enabled, kill and yank operations support
 word-wise editing.  Afer killing (copying) a word or several
 words, the text will be inserted as a full phrase when
-yanking.That means that spaces around the word may be inserted
+yanking.  That means that spaces around the word may be inserted
 during yanking, and spaces and other word delimiters are removed
 during killing as necessary to leave only one space between
 words.
@@ -138,6 +138,22 @@ ORIG-FUN is the function being advised."
 
 (define-obsolete-function-alias 'smart-delete-region
   #'smart-spacing-delete-region "Aquamacs 4")
+
+(defun smart-spacing--delete-active-region (orig-fun &rest args)
+  "Call ORIG-FUN with ARGS, with smart spacing only for deletion commands.
+Used as `:around' advice on `delete-active-region', which also
+runs when typing or yanking over a selection; smart spacing there
+would remove a space next to the replacement text."
+  (let ((smart-spacing-mode
+	 (and smart-spacing-mode
+	      (memq this-command
+		    '(delete-char
+		      delete-backward-char
+		      cua-delete-region)))))
+    (apply orig-fun args)))
+
+(advice-add 'delete-active-region :around
+	    #'smart-spacing--delete-active-region)
 
 (defun smart-spacing-remove-remaining-spaces (pos point-at-end)
   "Remove remaining spaces.
