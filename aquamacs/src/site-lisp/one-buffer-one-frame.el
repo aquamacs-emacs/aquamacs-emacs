@@ -708,6 +708,25 @@ may be set to `nil' if such empty frames become visible inadvertently."
 	  (delete-frame frame-to-delete)))
     aquamacs-last-frame-empty-frame))
 
+;; The hidden empty frame must only show the *empty* buffer.  Since
+;; Emacs 26, `find-file' displays via `pop-to-buffer-same-window',
+;; bypassing the `switch-to-buffer' advice above, so a file opened
+;; from the Finder with no visible frames landed in the hidden frame
+;; and was never shown (GitHub #270).
+(defun aquamacs-empty-frame-buffer-changed (frame)
+  "Move a real buffer out of the hidden empty FRAME into a new frame."
+  (when (and (eq frame aquamacs-last-frame-empty-frame)
+             (not (frame-visible-p frame)))
+    (let* ((win (frame-first-window frame))
+           (buf (window-buffer win)))
+      (unless (string-prefix-p " " (buffer-name buf))
+        (set-window-buffer win (init-aquamacs-last-frame-empty-buffer))
+        (let ((display-buffer-overriding-action
+               '(display-buffer-pop-up-frame)))
+          (pop-to-buffer buf))))))
+(add-hook 'window-buffer-change-functions
+          #'aquamacs-empty-frame-buffer-changed)
+
 (defvar aquamacs-deleted-frame-position nil)
 (defun aquamacs-delete-frame (&optional frame)
   ;; this function takes are to create a hidden frame that can receive
