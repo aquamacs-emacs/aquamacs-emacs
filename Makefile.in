@@ -676,6 +676,10 @@ install-aquamacs: install-arch-dep
 	    perl -p0777i -e 's/!AQUAMACS_APPLE_VERSION!/$(AQUAMACS_APPLE_VERSION)/sg' ${ns_appbindir}/../Info.plist ; \
 	    perl -p0777i -e 's/!AQUAMACS_VERSION!/$(AQUAMACS_VERSION)/sg' ${ns_appbindir}/../Info.plist ) ; \
 	  rm -r $(ns_appresdir)/site-lisp 2>/dev/null ; \
+	  echo "Installing bundled packages into $(ns_appresdir)/site-lisp/elpa" ; \
+	  HOME="$$(mktemp -d)" ${ns_appbindir}/Aquamacs -Q --batch \
+	    -l $(AQUAMACS_DIR)/build/install-packages.el \
+	    $(AQUAMACS_DIR)/packages $(ns_appresdir)/site-lisp/elpa || exit 1 ; \
 	  touch $(ns_appbindir)/../.. ; \
 	  echo "Find the Aquamacs build in nextstep/Aquamacs.app" ) ; \
 	  else echo "install-aquamacs: nextstep/Aquamacs.app not found." ; fi ; \
