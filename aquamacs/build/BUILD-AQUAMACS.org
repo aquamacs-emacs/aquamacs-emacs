@@ -141,33 +141,33 @@ When the color-theme code was new to Emacs, it was added to Aquamacs. This will 
 Since Aquamacs 4 beta, AUCTeX is bundled as a package. Its source is a squashed git subtree in ~aquamacs/packages/auctex~, imported from the GNU ELPA branch (=externals/auctex= in =elpa.git=). ~make install-aquamacs~ installs it into =Contents/Resources/site-lisp/elpa/= with ~aquamacs/build/install-packages.el~, and package.el sets it up at startup. A newer AUCTeX installed from ELPA replaces it. See ~aquamacs/packages/packages.el~.
 
 To update AUCTeX to a new release:
-1. ~git fetch https://git.savannah.gnu.org/git/emacs/elpa.git externals/auctex~, and find the "Release GNU AUCTeX X.Y.Z" commit.
-2. ~git subtree pull --squash --prefix=aquamacs/packages/auctex https://git.savannah.gnu.org/git/emacs/elpa.git COMMIT~
+1. ~git fetch https://https.git.savannah.gnu.org/git/emacs/elpa.git externals/auctex~, and find the "Release GNU AUCTeX X.Y.Z" commit.
+2. ~git subtree pull --squash --prefix=aquamacs/packages/auctex https://https.git.savannah.gnu.org/git/emacs/elpa.git COMMIT~
 3. In ~aquamacs/packages/auctex~, regenerate the files ELPA builds (needs TeX and perl): put an empty =ChangeLog= in place, run ~make -f GNUmakefile elpa AUCTEXVERSION=X.Y.Z AUCTEXDATE=YYYY-MM-DD~ (the release commit's date), then delete =ChangeLog= and the leftovers =latex/bootstrap.log=, =latex/preview-mk.ins=, =latex/preview-mk.log= and =latex/preview.drv=. Commit the regenerated files with ~git add -f~ (they are in AUCTeX's =.gitignore=).
 4. Check the advice in ~aquamacs/src/site-lisp/edit-modes/auctex-config.el~ against the new version.
 
 - auctex-config.el :: Aquamacs defaults and additions for AUCTeX (Skim support, tool bar, preview-latex advice). It does not load AUCTeX.
 *** edit-modes
 - actr-mode.el :: Lingering code at https://github.com/emacsattic/actr-mode/blob/master/actr-mode.el. Does not seem to have changed. Not clear if it should continue to be in Aquamacs.
-- applescript-mode.el :: This is a bit confusing. There are some Aquamacs changes, which look they may be general improvement to the code. There are at least two different subsequent versions: https://github.com/emacsorphanage/applescript-mode and https://github.com/kalifg/applescript-mode. The first one is in MELPA, and would probably the best base for an update. The merge looks a little complicated, so deferred for now.
+- applescript-mode.el :: Replaced in Aquamacs 4 beta by the bundled applescript-mode package (squashed git subtree in ~aquamacs/packages/applescript-mode~); see ~aquamacs/packages/packages.el~ for its source and the package notes for updating. The source is MELPA's (github emacsorphanage/applescript-mode); the 2019 Aquamacs fixes are a separate patch commit on top, to be offered upstream.
 - auctex :: see above.
 - dart-mode.el :: Things seem to have changed a lot. Current version seems to be at https://github.com/bradyt/dart-mode. Not sure it matters to include in Aquamacs now. Leaving it alone for the moment.
 - elib :: Additional data structures and utilities in Emacs Lisp. This has pretty much been absorbed into the main emacs code. Leaving it here for now, but can probably be removed in Aquamacs 4.
 - emacs-rails :: This seems quite old and outdated, and I couldn't find anything like a current version. Leaving alone for now; probably remove in Aquamacs 4
-- ess-mode :: Replaced in Aquamacs 4 beta by the bundled ESS package (squashed git subtree in ~aquamacs/packages/ess~, from the GNU ELPA branch =externals/ess= in =elpa.git=); see ~aquamacs/packages/packages.el~. To update: ~git fetch https://git.savannah.gnu.org/git/emacs/elpa.git externals/ess~, find the release commit (ELPA's =ess-pkg.el= =:commit=), then ~git subtree pull --squash --prefix=aquamacs/packages/ess https://git.savannah.gnu.org/git/emacs/elpa.git COMMIT~. Nothing needs to be regenerated.
+- ess-mode :: Replaced in Aquamacs 4 beta by the bundled ESS package (squashed git subtree in ~aquamacs/packages/ess~, from the GNU ELPA branch =externals/ess= in =elpa.git=); see ~aquamacs/packages/packages.el~. To update: ~git fetch https://https.git.savannah.gnu.org/git/emacs/elpa.git externals/ess~, find the release commit (ELPA's =ess-pkg.el= =:commit=), then ~git subtree pull --squash --prefix=aquamacs/packages/ess https://https.git.savannah.gnu.org/git/emacs/elpa.git COMMIT~. Nothing needs to be regenerated.
 - find-recursive.el :: I can't find an authoritative newer source, so leaving it alone.
 - git-blame.el :: I can't find an authoritative newer source, so leaving it alone. Probably magit is a better tool now.
 - git.el :: I can't find an authoritative newer source, so leaving it alone. The original author recommends magit now, so will probably remove it in Aquamacs 4.
-- haskell-mode :: Updating this looks a little complicated, and not clear there is demand for it. Since the latest version is in ELPA, will probably remove in Aquamacs 4.
+- haskell-mode :: Replaced in Aquamacs 4 beta by the bundled haskell-mode package (squashed git subtree in ~aquamacs/packages/haskell-mode~); see ~aquamacs/packages/packages.el~ for its source and the package notes for updating.
 - highlight-indentation.el :: Updated 5/29/21 to current version from https://github.com/antonj/Highlight-Indentation-for-Emacs. It is not changing much.
 - html-helper-mode.el :: This seems to be current with the code, but it's pretty old. David made some Aquamacs-specific changes. Leaving it alone, but maybe should be deprecated.
 - inf-ruby.el :: From https://github.com/nonsequitur/inf-ruby/raw/master/inf-ruby.el. It seems to have changed a lot, so not worth the risk to update in 3.6. It's also in ELPA, which might be a better bet for Aquamacs 4.
 - javascript-mode.el :: I think this is superseded in more recent Emacs by js-mode and also the external js2. So leaving this alone, probably remove in Aquamacs 4.
 - js2.el :: Now in ELPA: https://elpa.gnu.org/packages/js2-mode.html Omit this in Aquamacs 4, unless it's based on the ELPA package. It's in multiple files now, so more complicated to bundle in now.
-- markdown-mode.el : Updated to current version (as of 5/29/21) from https://jblevins.org/projects/markdown-mode/. Also in MELPA: https://melpa.org/#/markdown-mode
-- matlab-emacs :: Better installation available now through packages. Leave for now; remove in Aquamacs 4.
+- markdown-mode.el :: Replaced in Aquamacs 4 beta by the bundled markdown-mode package (squashed git subtree in ~aquamacs/packages/markdown-mode~); see ~aquamacs/packages/packages.el~ for its source and the package notes for updating.
+- matlab-emacs :: Replaced in Aquamacs 4 beta by the bundled matlab-mode package (squashed git subtree in ~aquamacs/packages/matlab-mode~); see ~aquamacs/packages/packages.el~ for its source and the package notes for updating.
 - nxhtml :: No longer maintained. See https://www.emacswiki.org/emacs/nXhtml. Leaving in place for now. Remove in Aquamacs 4.
-- php-mode.el :: This has evolved a lot since the version was bundled with Aquamacs. Maybe remove and point to MELPA version in Aquamacs 4.
+- php-mode.el :: Replaced in Aquamacs 4 beta by the bundled php-mode package (squashed git subtree in ~aquamacs/packages/php-mode~); see ~aquamacs/packages/packages.el~ for its source and the package notes for updating.
 - preview-latex.el :: see above with AUCTeX
 - prolog.el :: Left alone. Seems to come with Emacs these days? Take it out in Aquamacs 4.
 - python-mode.el :: Left alone. Poll on switching to the main Emacs one in Aquamacs 4.
@@ -176,7 +176,7 @@ To update AUCTeX to a new release:
 - share :: built docs from auctex. Not clear how the whole setup works.
 - snippet.el :: I think this is quite obsoleted by yasnippet. Not for Aquamacs 4.
 - ssh.el :: Updated 5/29/21 from the author site at http://www.splode.com/~friedman/software/emacs-lisp/#ssh. Not sure there's a replacement for it, or that it gets much use.
-  - swift-mode.el :: From https://github.com/swift-emacs/swift-mode. Better installed from MELPA. Left alone for now, change in Aquamacs 4.
+- swift-mode.el :: Replaced in Aquamacs 4 beta by the bundled swift-mode package (squashed git subtree in ~aquamacs/packages/swift-mode~); see ~aquamacs/packages/packages.el~ for its source and the package notes for updating.
 - tex-site.el :: Site file for auctex. See above.
 - visual-basic-mode.el :: Updated 5/29/21 from https://www.emacswiki.org/emacs/visual-basic-mode.el. Not that it's recent. Maybe not worth including in Aquamacs 4
 - wikipedia-mode.el :: Looks like this is no longer maintained. See https://en.wikipedia.org/wiki/Wikipedia:Wikipedia-mode.el and https://www.emacswiki.org/emacs/wikipedia-mode.el. Leave in for now; remove in Aquamacs 4.
