@@ -185,6 +185,9 @@ no reference is found, execute the LaTeX View command."
 ;;   (interactive)
 ;;   (TeX-source-correlate-mode nil))
 
+(defvar aquamacs-latex-server-note-shown nil
+  "Non-nil once the note about another instance's server has been shown.")
+
 (defun aquamacs-latex-viewer-support ()
   "Support for Skim as LaTeX viewer if present."
   (add-to-list 'TeX-command-list
@@ -202,10 +205,15 @@ no reference is found, execute the LaTeX View command."
 	  (run-with-idle-timer 30 t 'aquamacs-check-for-skim)))
   (TeX-source-correlate-mode 1) ;; FIXME: this is a global mode.  Should start in auctex.el?
   ;; This may start a latex process to determine whether to use synctex.
-  (unless server-process
-    (server-force-delete)
-    ;; start server to make emacsclient work
-    (server-start)))
+  ;; Start the server so emacsclient (and Skim's jump to source) work.
+  ;; Don't take it over from another running Emacs: `server-start'
+  ;; itself removes a stale socket left by an Emacs that crashed.
+  (cond ((or server-process (not (eq (server-running-p) t)))
+         (unless server-process (server-start)))
+        ((not aquamacs-latex-server-note-shown)
+         (setq aquamacs-latex-server-note-shown t)
+         (message "Another Aquamacs is running the Emacs server; \
+Skim's jump to source will open files there"))))
 
 (require 'server)
 
