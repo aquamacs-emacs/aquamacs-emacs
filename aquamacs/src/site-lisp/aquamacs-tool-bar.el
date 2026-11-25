@@ -99,6 +99,16 @@ The return value is the incremented value of PLACE."
 ;; (setf (nthcdr 3 ll) t)
 
 
+(defun aquamacs-toolbar-x-image (img)
+  "Return the tool-bar item image IMG in a form `toolbar-x' accepts.
+Since Emacs 28, tool-bar items store `:image' as an expression that
+is evaluated at display time (see `tool-bar--image-expression').
+`toolbar-x' accepts an image, or a function returning one, so wrap
+such an expression in a function."
+  (if (eq (car-safe img) 'image)
+      img
+    `(lambda () ,img)))
+
 (defun aquamacs-toolbar-x-create-meaning-list (keymap)
   "Creates a meaning list for `toolbar-x' from a toolbar keymap."
 ;; FIXME: is "sep" from AUCTeX?
@@ -120,7 +130,7 @@ The return value is the incremented value of PLACE."
 		  :visible (if (eq vis 'none) t vis)
 		  :enable (if (eq ena 'none) t ena)
 		  :label lab
-		  :image (vector img (elt img 1)) ;; 1st: Emacs, 2nd: XEma
+		  :image (aquamacs-toolbar-x-image img)
 		  :help (aq-list-has-property-element item :help)))
 	     (let ((img (aq-list-has-property-element item :image)))
 		  (list 'separator
