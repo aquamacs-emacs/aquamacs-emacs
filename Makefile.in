@@ -658,6 +658,11 @@ AQUAMACS_MAIN_VERSION = $(shell perl -ne 'print $$1 if (/defvar *aquamacs-versio
 HEADDATE=$(shell git log --pretty="%ct" | head -n1)# get unix timestamp of committer date for latest revision here
 AQUAMACS_APPLE_VERSION=${AQUAMACS_MAIN_VERSION}.${HEADDATE}# string with integers
 
+# Bundled packages (aquamacs/packages) are installed and byte-compiled
+# in a temporary directory outside the source tree, as a user's ELPA
+# install would be (some packages look for a .git directory when
+# compiled), then moved into site-lisp/elpa.  The temporary HOME keeps
+# Aquamacs from writing preferences into the real one.
 install-aquamacs: install-arch-dep
 	if test "${ns_appbindir}" != ""; then \
 	( cp $(AQUAMACS_DIR)/Icons/build/*.tiff $(AQUAMACS_DIR)/Icons/build/*.png $(ns_appresdir)/etc/images/ ; \
@@ -679,9 +684,12 @@ install-aquamacs: install-arch-dep
 	  find $(ns_appresdir) -type f \( -name '*~' -o -name '.#*' -o -name '#*#' -o -name .DS_Store \) -delete ; \
 	  find $(ns_appresdir) -depth -type d -empty ! -name '*.lproj' -delete ; \
 	  echo "Installing bundled packages into $(ns_appresdir)/site-lisp/elpa" ; \
-	  HOME="$$(mktemp -d)" ${ns_appbindir}/Aquamacs -Q --batch \
+	  pkgtmp="$$(mktemp -d)" ; \
+	  HOME="$$pkgtmp" ${ns_appbindir}/Aquamacs -Q --batch \
 	    -l $(AQUAMACS_DIR)/build/install-packages.el \
-	    $(AQUAMACS_DIR)/packages $(ns_appresdir)/site-lisp/elpa || exit 1 ; \
+	    $(AQUAMACS_DIR)/packages "$$pkgtmp/elpa" || exit 1 ; \
+	  mkdir -p $(ns_appresdir)/site-lisp ; \
+	  mv "$$pkgtmp/elpa" $(ns_appresdir)/site-lisp/elpa || exit 1 ; \
 	  touch $(ns_appbindir)/../.. ; \
 	  echo "Find the Aquamacs build in nextstep/Aquamacs.app" ) ; \
 	  else echo "install-aquamacs: nextstep/Aquamacs.app not found." ; fi ; \
