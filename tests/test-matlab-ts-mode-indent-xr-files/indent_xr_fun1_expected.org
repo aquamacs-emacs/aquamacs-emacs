@@ -1,0 +1,177 @@
+#+startup: showall
+
+* Executing commands from indent_xr_fun1.m:5:2:
+
+  Case1: (t-utils-xr
+
+  (re-search-forward "%}") "C-n"
+
+  "C-m" "C-b"
+
+  (insert "function indent_xr_fun1")     "C-m"
+
+  (insert "a = 1;")                      "C-m"
+
+  (insert "end") "C-m"
+
+  (re-search-backward "^fun")
+  (print (buffer-substring-no-properties (point) (point-max)))
+
+  )
+
+- Invoking      : (re-search-forward "%}")
+  Start point   :  356
+  Moved to point:  359
+  : 21:2: %}
+  :         ^
+  No buffer modifications
+
+- Invoking      : "C-n" = next-line
+  Start point   :  359
+  Moved to point:  360
+  : 22:0: 
+  :       ^
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  360
+  Moved to point:  361
+  : 23:0: 
+  :       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -19,3 +19,4 @@
+ 
+   )
+ %}
++
+  #+end_src diff
+
+- Invoking      : "C-b" = backward-char
+  Start point   :  361
+  Moved to point:  360
+  : 22:0: 
+  :       ^
+  No buffer modifications
+
+- Invoking      : (insert "function indent_xr_fun1")
+  Start point   :  360
+  Moved to point:  383
+  : 22:23: function indent_xr_fun1
+  :                               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -19,4 +19,4 @@
+ 
+   )
+ %}
+-
++function indent_xr_fun1
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  383
+  Moved to point:  388
+  : 23:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -20,3 +20,4 @@
+   )
+ %}
+ function indent_xr_fun1
++    
+  #+end_src diff
+
+- Invoking      : (insert "a = 1;")
+  Start point   :  388
+  Moved to point:  394
+  : 23:10:     a = 1;
+  :                  ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -20,4 +20,4 @@
+   )
+ %}
+ function indent_xr_fun1
+-    
++    a = 1;
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  394
+  Moved to point:  399
+  : 24:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -21,3 +21,4 @@
+ %}
+ function indent_xr_fun1
+     a = 1;
++    
+  #+end_src diff
+
+- Invoking      : (insert "end")
+  Start point   :  399
+  Moved to point:  402
+  : 24:7:     end
+  :              ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -21,4 +21,4 @@
+ %}
+ function indent_xr_fun1
+     a = 1;
+-    
++    end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  402
+  Moved to point:  399
+  : 25:0: 
+  :       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -21,4 +21,5 @@
+ %}
+ function indent_xr_fun1
+     a = 1;
+-    end
++end
++
+  #+end_src diff
+
+- Invoking      : (re-search-backward "^fun")
+  Start point   :  399
+  Moved to point:  360
+  : 22:0: function indent_xr_fun1
+  :       ^
+  No buffer modifications
+
+- Invoking      : (print (buffer-substring-no-properties (point) (point-max)))
+  Start point   :  360
+  No point movement
+  standard-output:
+  #+begin_example
+function indent_xr_fun1
+    a = 1;
+end
+
+  #+end_example
+  No buffer modifications

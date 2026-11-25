@@ -1,0 +1,69 @@
+#+startup: showall
+
+* Executing commands from show_paren_enumeration.m:4:13:
+
+  Case1: (t-utils-xr "C-a" "C-n" "M-m" (prin1 (matlab-ts-mode--show-paren-or-block)))
+
+- Invoking      : "C-a" = move-beginning-of-line
+  Start point   :  152
+  Moved to point:   63
+  : 4:0:     % Case1: (t-utils-xr "C-a" "C-n" "M-m" (prin1 (matlab-ts-mode--show-paren-or-block)))
+  :      ^
+  No buffer modifications
+
+- Invoking      : "C-n" = next-line
+  Start point   :   63
+  Moved to point:  153
+  : 5:0:     enumeration
+  :      ^
+  No buffer modifications
+
+- Invoking      : "M-m" = back-to-indentation
+  Start point   :  153
+  Moved to point:  157
+  : 5:4:     enumeration
+  :          ^
+  No buffer modifications
+
+- Invoking      : (prin1 (matlab-ts-mode--show-paren-or-block))
+  Start point   :  157
+  No point movement
+  standard-output:
+  #+begin_example
+(157 168 343 346 nil)
+  #+end_example
+  No buffer modifications
+
+* Executing commands from show_paren_enumeration.m:10:17:
+
+  Case2: (t-utils-xr "C-a" "C-n" "M-m" (prin1 (matlab-ts-mode--show-paren-or-block)))
+
+- Invoking      : "C-a" = move-beginning-of-line
+  Start point   :  339
+  Moved to point:  246
+  : 10:0:         % Case2: (t-utils-xr "C-a" "C-n" "M-m" (prin1 (matlab-ts-mode--show-paren-or-block)))
+  :       ^
+  No buffer modifications
+
+- Invoking      : "C-n" = next-line
+  Start point   :  246
+  Moved to point:  340
+  : 11:0:    end
+  :       ^
+  No buffer modifications
+
+- Invoking      : "M-m" = back-to-indentation
+  Start point   :  340
+  Moved to point:  343
+  : 11:3:    end
+  :          ^
+  No buffer modifications
+
+- Invoking      : (prin1 (matlab-ts-mode--show-paren-or-block))
+  Start point   :  343
+  No point movement
+  standard-output:
+  #+begin_example
+(343 346 157 168 nil)
+  #+end_example
+  No buffer modifications

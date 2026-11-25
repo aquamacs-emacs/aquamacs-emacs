@@ -1,0 +1,25 @@
+# -*- t-utils-ts-parse-tree -*-
+(source_file<1,166> (comment[1,20]@{% -*- matlab-ts -*-}@) (comment[22,89]@{% See https://github.com/acristoffers/tree-sitter-...}@)
+ (assignment<92,107> left: (identifier[92,93]@{y}@) =[94,95]
+  right: 
+   (function_call<96,107> name: (identifier[96,100]@{ones}@) ([100,101]
+    (arguments<101,106> argument: (number[101,102]@{1}@) ,[102,103] (number[103,106]@{100}@))
+    )[106,107]))
+ ;[107,108] \n[108,109]
+ (for_statement<109,165> parfor[109,115] ([116,117]
+  (iterator<117,126> (identifier[117,118]@{i}@) =[119,120]
+   (range<121,126> (number[121,122]@{1}@) :[122,123] (number[123,126]@{100}@)))
+  ,[126,127]
+  (parfor_options<128,146>
+   (field_expression<128,146> object: (identifier[128,135]@{myutils}@) .[135,136] field: (identifier[136,146]@{maxWorkers}@)))
+  )[146,147]
+  (block<152,162>
+   (assignment<152,160>
+    left: 
+     (function_call<152,156> name: (identifier[152,153]@{y}@) ([153,154]
+      (arguments<154,155> argument: (identifier[154,155]@{i}@))
+      )[155,156])
+    =[157,158] right: (identifier[159,160]@{i}@))
+   ;[160,161] \n[161,162])
+  end[162,165])
+ \n[165,166])

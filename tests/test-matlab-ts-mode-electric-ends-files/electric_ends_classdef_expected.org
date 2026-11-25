@@ -1,0 +1,143 @@
+#+startup: showall
+
+* Executing commands from electric_ends_classdef.m:5:2:
+
+  Case1: (t-utils-xr
+  (re-search-forward "%}") "C-n"
+
+  (insert "classdef electric_ends_classdef")    "C-m"
+  (insert     "enumeration")                    "C-m"
+  (insert          "red")
+
+  (re-search-backward "^classdef")
+  (t-utils-xr-print-code (point) (point-max))
+  )
+
+- Invoking      : (re-search-forward "%}")
+  Start point   :  301
+  Moved to point:  304
+  : 15:2: %}
+  :         ^
+  No buffer modifications
+
+- Invoking      : "C-n" = next-line
+  Start point   :  304
+  Moved to point:  305
+  : 16:0: 
+  :       ^
+  No buffer modifications
+
+- Invoking      : (insert "classdef electric_ends_classdef")
+  Start point   :  305
+  Moved to point:  336
+  : 16:31: classdef electric_ends_classdef
+  :                                       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -13,3 +13,4 @@
+   (t-utils-xr-print-code (point) (point-max))
+   )
+ %}
++classdef electric_ends_classdef
+\ No newline at end of file
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  336
+  Moved to point:  341
+  : 17:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -13,4 +13,6 @@
+   (t-utils-xr-print-code (point) (point-max))
+   )
+ %}
+-classdef electric_ends_classdef
+\ No newline at end of file
++classdef electric_ends_classdef
++    
++end
+  #+end_src diff
+
+- Invoking      : (insert "enumeration")
+  Start point   :  341
+  Moved to point:  352
+  : 17:15:     enumeration
+  :                       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -14,5 +14,5 @@
+   )
+ %}
+ classdef electric_ends_classdef
+-    
++    enumeration
+ end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  352
+  Moved to point:  361
+  : 18:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -15,4 +15,7 @@
+ %}
+ classdef electric_ends_classdef
+     enumeration
++        
++    end
++
+ end
+  #+end_src diff
+
+- Invoking      : (insert "red")
+  Start point   :  361
+  Moved to point:  364
+  : 18:11:         red
+  :                   ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -15,7 +15,7 @@
+ %}
+ classdef electric_ends_classdef
+     enumeration
+-        
++        red
+     end
+ 
+ end
+  #+end_src diff
+
+- Invoking      : (re-search-backward "^classdef")
+  Start point   :  364
+  Moved to point:  305
+  : 16:0: classdef electric_ends_classdef
+  :       ^
+  No buffer modifications
+
+- Invoking      : (t-utils-xr-print-code (point) (point-max))
+  Start point   :  305
+  No point movement
+  standard-output:
+  #+begin_src matlab-ts
+classdef electric_ends_classdef
+    enumeration
+        red
+    end
+
+end
+  #+end_src
+  No buffer modifications

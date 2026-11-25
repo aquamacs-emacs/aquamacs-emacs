@@ -1,0 +1,78 @@
+#+startup: showall
+
+* Executing commands from indent_xr_fun2.m:8:9:
+
+  Case1: (t-utils-xr "C-n" "C-n" "C-e" "C-m" (insert "b);") (re-search-backward "^fun") (t-utils-xr-print-code (point) (point-max)))
+
+- Invoking      : "C-n" = next-line
+  Start point   :  349
+  Moved to point:  388
+  : 9:38: function outResult = indent_xr_fun2(b)
+  :                                             ^
+  No buffer modifications
+
+- Invoking      : "C-n" = next-line
+  Start point   :  388
+  Moved to point:  424
+  : 10:35:     outResult = longFunction(1, ...
+  :                                           ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  424
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  424
+  Moved to point:  454
+  : 11:29:                              
+  :                                     ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -8,4 +8,5 @@
+ % Case1: (t-utils-xr "C-n" "C-n" "C-e" "C-m" (insert "b);") (re-search-backward "^fun") (t-utils-xr-print-code (point) (point-max)))
+ function outResult = indent_xr_fun2(b)
+     outResult = longFunction(1, ...
++                             
+ end
+  #+end_src diff
+
+- Invoking      : (insert "b);")
+  Start point   :  454
+  Moved to point:  457
+  : 11:32:                              b);
+  :                                        ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -8,5 +8,5 @@
+ % Case1: (t-utils-xr "C-n" "C-n" "C-e" "C-m" (insert "b);") (re-search-backward "^fun") (t-utils-xr-print-code (point) (point-max)))
+ function outResult = indent_xr_fun2(b)
+     outResult = longFunction(1, ...
+-                             
++                             b);
+ end
+  #+end_src diff
+
+- Invoking      : (re-search-backward "^fun")
+  Start point   :  457
+  Moved to point:  350
+  : 9:0: function outResult = indent_xr_fun2(b)
+  :      ^
+  No buffer modifications
+
+- Invoking      : (t-utils-xr-print-code (point) (point-max))
+  Start point   :  350
+  No point movement
+  standard-output:
+  #+begin_src matlab-ts
+function outResult = indent_xr_fun2(b)
+    outResult = longFunction(1, ...
+                             b);
+end
+  #+end_src
+  No buffer modifications

@@ -1,0 +1,131 @@
+#+startup: showall
+
+* Executing commands from indent_xr_fun.m:4:2:
+
+  Case1: (t-utils-xr
+  (re-search-forward "%}") "C-n"
+  (insert "function a = indent_xr_fun()")   "C-m"
+  (insert     "a = 1;")                     "C-m"
+  (insert "end")
+  (re-search-backward "^fun")
+  (t-utils-xr-print-code (point) (point-max))
+  )
+
+- Invoking      : (re-search-forward "%}")
+  Start point   :  317
+  Moved to point:  320
+  : 12:2: %}
+  :         ^
+  No buffer modifications
+
+- Invoking      : "C-n" = next-line
+  Start point   :  320
+  Moved to point:  321
+  : 13:0: 
+  :       ^
+  No buffer modifications
+
+- Invoking      : (insert "function a = indent_xr_fun()")
+  Start point   :  321
+  Moved to point:  349
+  : 13:28: function a = indent_xr_fun()
+  :                                    ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -10,3 +10,4 @@
+   (t-utils-xr-print-code (point) (point-max))
+   )
+ %}
++function a = indent_xr_fun()
+\ No newline at end of file
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  349
+  Moved to point:  350
+  : 14:0: 
+  :       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -10,4 +10,4 @@
+   (t-utils-xr-print-code (point) (point-max))
+   )
+ %}
+-function a = indent_xr_fun()
+\ No newline at end of file
++function a = indent_xr_fun()
+  #+end_src diff
+
+- Invoking      : (insert "a = 1;")
+  Start point   :  350
+  Moved to point:  356
+  : 14:6: a = 1;
+  :             ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -11,3 +11,4 @@
+   )
+ %}
+ function a = indent_xr_fun()
++a = 1;
+\ No newline at end of file
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  356
+  Moved to point:  361
+  : 15:0: 
+  :       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -11,4 +11,4 @@
+   )
+ %}
+ function a = indent_xr_fun()
+-a = 1;
+\ No newline at end of file
++    a = 1;
+  #+end_src diff
+
+- Invoking      : (insert "end")
+  Start point   :  361
+  Moved to point:  364
+  : 15:3: end
+  :          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -12,3 +12,4 @@
+ %}
+ function a = indent_xr_fun()
+     a = 1;
++end
+\ No newline at end of file
+  #+end_src diff
+
+- Invoking      : (re-search-backward "^fun")
+  Start point   :  364
+  Moved to point:  321
+  : 13:0: function a = indent_xr_fun()
+  :       ^
+  No buffer modifications
+
+- Invoking      : (t-utils-xr-print-code (point) (point-max))
+  Start point   :  321
+  No point movement
+  standard-output:
+  #+begin_src matlab-ts
+function a = indent_xr_fun()
+    a = 1;
+end
+  #+end_src
+  No buffer modifications

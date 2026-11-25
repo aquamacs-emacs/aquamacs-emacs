@@ -1,0 +1,148 @@
+#+startup: showall
+
+* Executing commands from indent_xr_mat4.m:5:9:
+
+  Case1: (t-utils-xr "C-a" "C-n" "C-e" "C-m" (insert "[1, 2];") "C-m" "C-i" (insert "[3, 4];") "C-m" (insert "];") "C-m")
+
+- Invoking      : "C-a" = move-beginning-of-line
+  Start point   :  213
+  Moved to point:   92
+  : 5:0: % Case1: (t-utils-xr "C-a" "C-n" "C-e" "C-m" (insert "[1, 2];") "C-m" "C-i" (insert "[3, 4];") "C-m" (insert "];") "C-m")
+  :      ^
+  No buffer modifications
+
+- Invoking      : "C-n" = next-line
+  Start point   :   92
+  Moved to point:  214
+  : 6:0: mat4 = [
+  :      ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  214
+  Moved to point:  222
+  : 6:8: mat4 = [
+  :              ^
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  222
+  Moved to point:  232
+  : 7:9:          
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -4,3 +4,4 @@
+ %
+ % Case1: (t-utils-xr "C-a" "C-n" "C-e" "C-m" (insert "[1, 2];") "C-m" "C-i" (insert "[3, 4];") "C-m" (insert "];") "C-m")
+ mat4 = [
++         
+  #+end_src diff
+
+- Invoking      : (insert "[1, 2];")
+  Start point   :  232
+  Moved to point:  239
+  : 7:16:          [1, 2];
+  :                       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -4,4 +4,4 @@
+ %
+ % Case1: (t-utils-xr "C-a" "C-n" "C-e" "C-m" (insert "[1, 2];") "C-m" "C-i" (insert "[3, 4];") "C-m" (insert "];") "C-m")
+ mat4 = [
+-         
++         [1, 2];
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  239
+  Moved to point:  249
+  : 8:9:          
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -5,3 +5,4 @@
+ % Case1: (t-utils-xr "C-a" "C-n" "C-e" "C-m" (insert "[1, 2];") "C-m" "C-i" (insert "[3, 4];") "C-m" (insert "];") "C-m")
+ mat4 = [
+          [1, 2];
++         
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   :  249
+  No point movement
+  No buffer modifications
+
+- Invoking      : (insert "[3, 4];")
+  Start point   :  249
+  Moved to point:  256
+  : 8:16:          [3, 4];
+  :                       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -5,4 +5,4 @@
+ % Case1: (t-utils-xr "C-a" "C-n" "C-e" "C-m" (insert "[1, 2];") "C-m" "C-i" (insert "[3, 4];") "C-m" (insert "];") "C-m")
+ mat4 = [
+          [1, 2];
+-         
++         [3, 4];
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  256
+  Moved to point:  266
+  : 9:9:          
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -6,3 +6,4 @@
+ mat4 = [
+          [1, 2];
+          [3, 4];
++         
+  #+end_src diff
+
+- Invoking      : (insert "];")
+  Start point   :  266
+  Moved to point:  268
+  : 9:11:          ];
+  :                  ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -6,4 +6,4 @@
+ mat4 = [
+          [1, 2];
+          [3, 4];
+-         
++         ];
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  268
+  Moved to point:  267
+  : 10:0: 
+  :       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -6,4 +6,5 @@
+ mat4 = [
+          [1, 2];
+          [3, 4];
+-         ];
++       ];
++
+  #+end_src diff

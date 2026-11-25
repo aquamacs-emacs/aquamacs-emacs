@@ -1,0 +1,115 @@
+#+startup: showall
+
+* Executing commands from indent_xr_grandparent_is_block.m:4:13:
+
+  Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "disp(i*2)"))
+
+- Invoking      : "C-n" = next-line
+  Start point   :   97
+  Moved to point:  109
+  : 5:11:     disp(i)
+  :                  ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  109
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  109
+  Moved to point:  114
+  : 6:4:     
+  :          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -3,6 +3,7 @@
+ for i=1:10
+     % Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "disp(i*2)"))
+     disp(i)
++    
+ end
+ 
+ 
+  #+end_src diff
+
+- Invoking      : (insert "disp(i*2)")
+  Start point   :  114
+  Moved to point:  123
+  : 6:13:     disp(i*2)
+  :                    ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -3,7 +3,7 @@
+ for i=1:10
+     % Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "disp(i*2)"))
+     disp(i)
+-    
++    disp(i*2)
+ end
+ 
+ 
+  #+end_src diff
+
+* Executing commands from indent_xr_grandparent_is_block.m:11:13:
+
+  Case1: (t-utils-xr "C-n" "C-n" "C-a" "C-i" (insert "disp(j*2)"))
+
+- Invoking      : "C-n" = next-line
+  Start point   :  211
+  Moved to point:  223
+  : 12:11:     disp(j)
+  :                   ^
+  No buffer modifications
+
+- Invoking      : "C-n" = next-line
+  Start point   :  223
+  Moved to point:  224
+  : 13:0: 
+  :       ^
+  No buffer modifications
+
+- Invoking      : "C-a" = move-beginning-of-line
+  Start point   :  224
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   :  224
+  Moved to point:  228
+  : 13:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -10,5 +10,5 @@
+ for j=1:10
+     % Case1: (t-utils-xr "C-n" "C-n" "C-a" "C-i" (insert "disp(j*2)"))
+     disp(j)
+-
++    
+ end
+  #+end_src diff
+
+- Invoking      : (insert "disp(j*2)")
+  Start point   :  228
+  Moved to point:  237
+  : 13:13:     disp(j*2)
+  :                     ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -10,5 +10,5 @@
+ for j=1:10
+     % Case1: (t-utils-xr "C-n" "C-n" "C-a" "C-i" (insert "disp(j*2)"))
+     disp(j)
+-    
++    disp(j*2)
+ end
+  #+end_src diff

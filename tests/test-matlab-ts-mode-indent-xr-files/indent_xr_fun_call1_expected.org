@@ -1,0 +1,313 @@
+#+startup: showall
+
+* Executing commands from indent_xr_fun_call1.m:5:2:
+
+  Case1: (t-utils-xr
+
+  (re-search-forward "%}") "C-n" "C-m" "C-b"
+
+  (insert "var_a = my_function(1, ...")          "C-m"
+  (insert                     "2, ...")          "C-m"
+  (insert                     "3);")             "C-m"
+
+  (insert "var_b = my_function( ...")            "C-m"
+  (insert     "1, ...")                          "C-m"
+  (insert     "2, ...")                          "C-m"
+  (insert     "3);")                             "C-m"
+
+  (re-search-backward "^var_a")
+
+  (t-utils-xr-print-code (point) (point-max))
+
+  )
+
+- Invoking      : (re-search-forward "%}")
+  Start point   :  565
+  Moved to point:  568
+  : 23:2: %}
+  :         ^
+  No buffer modifications
+
+- Invoking      : "C-n" = next-line
+  Start point   :  568
+  Moved to point:  569
+  : 24:0: 
+  :       ^
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  569
+  Moved to point:  570
+  : 25:0: 
+  :       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -21,3 +21,4 @@
+ 
+   )
+ %}
++
+  #+end_src diff
+
+- Invoking      : "C-b" = backward-char
+  Start point   :  570
+  Moved to point:  569
+  : 24:0: 
+  :       ^
+  No buffer modifications
+
+- Invoking      : (insert "var_a = my_function(1, ...")
+  Start point   :  569
+  Moved to point:  595
+  : 24:26: var_a = my_function(1, ...
+  :                                  ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -21,4 +21,4 @@
+ 
+   )
+ %}
+-
++var_a = my_function(1, ...
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  595
+  Moved to point:  616
+  : 25:20:                     
+  :                            ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -22,3 +22,4 @@
+   )
+ %}
+ var_a = my_function(1, ...
++                    
+  #+end_src diff
+
+- Invoking      : (insert "2, ...")
+  Start point   :  616
+  Moved to point:  622
+  : 25:26:                     2, ...
+  :                                  ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -22,4 +22,4 @@
+   )
+ %}
+ var_a = my_function(1, ...
+-                    
++                    2, ...
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  622
+  Moved to point:  643
+  : 26:20:                     
+  :                            ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -23,3 +23,4 @@
+ %}
+ var_a = my_function(1, ...
+                     2, ...
++                    
+  #+end_src diff
+
+- Invoking      : (insert "3);")
+  Start point   :  643
+  Moved to point:  646
+  : 26:23:                     3);
+  :                               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -23,4 +23,4 @@
+ %}
+ var_a = my_function(1, ...
+                     2, ...
+-                    
++                    3);
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  646
+  Moved to point:  647
+  : 27:0: 
+  :       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -24,3 +24,4 @@
+ var_a = my_function(1, ...
+                     2, ...
+                     3);
++
+  #+end_src diff
+
+- Invoking      : (insert "var_b = my_function( ...")
+  Start point   :  647
+  Moved to point:  671
+  : 27:24: var_b = my_function( ...
+  :                                ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -24,4 +24,4 @@
+ var_a = my_function(1, ...
+                     2, ...
+                     3);
+-
++var_b = my_function( ...
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  671
+  Moved to point:  676
+  : 28:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -25,3 +25,4 @@
+                     2, ...
+                     3);
+ var_b = my_function( ...
++    
+  #+end_src diff
+
+- Invoking      : (insert "1, ...")
+  Start point   :  676
+  Moved to point:  682
+  : 28:10:     1, ...
+  :                  ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -25,4 +25,4 @@
+                     2, ...
+                     3);
+ var_b = my_function( ...
+-    
++    1, ...
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  682
+  Moved to point:  687
+  : 29:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -26,3 +26,4 @@
+                     3);
+ var_b = my_function( ...
+     1, ...
++    
+  #+end_src diff
+
+- Invoking      : (insert "2, ...")
+  Start point   :  687
+  Moved to point:  693
+  : 29:10:     2, ...
+  :                  ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -26,4 +26,4 @@
+                     3);
+ var_b = my_function( ...
+     1, ...
+-    
++    2, ...
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  693
+  Moved to point:  698
+  : 30:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -27,3 +27,4 @@
+ var_b = my_function( ...
+     1, ...
+     2, ...
++    
+  #+end_src diff
+
+- Invoking      : (insert "3);")
+  Start point   :  698
+  Moved to point:  701
+  : 30:7:     3);
+  :              ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -27,4 +27,4 @@
+ var_b = my_function( ...
+     1, ...
+     2, ...
+-    
++    3);
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  701
+  Moved to point:  702
+  : 31:0: 
+  :       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -28,3 +28,4 @@
+     1, ...
+     2, ...
+     3);
++
+  #+end_src diff
+
+- Invoking      : (re-search-backward "^var_a")
+  Start point   :  702
+  Moved to point:  569
+  : 24:0: var_a = my_function(1, ...
+  :       ^
+  No buffer modifications
+
+- Invoking      : (t-utils-xr-print-code (point) (point-max))
+  Start point   :  569
+  No point movement
+  standard-output:
+  #+begin_src matlab-ts
+var_a = my_function(1, ...
+                    2, ...
+                    3);
+var_b = my_function( ...
+    1, ...
+    2, ...
+    3);
+
+  #+end_src
+  No buffer modifications

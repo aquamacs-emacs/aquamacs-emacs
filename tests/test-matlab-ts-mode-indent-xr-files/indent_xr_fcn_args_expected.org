@@ -1,0 +1,82 @@
+#+startup: showall
+
+* Executing commands from indent_xr_fcn_args.m:3:9:
+
+  Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "in1, ...") "C-i")
+
+- Invoking      : "C-n" = next-line
+  Start point   :   87
+  Moved to point:  129
+  : 4:41: function [a, b] = indent_xr_fcn_args( ...
+  :                                                ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  129
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  129
+  Moved to point:  134
+  : 5:4:     
+  :          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -2,6 +2,7 @@
+ 
+ % Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "in1, ...") "C-i")
+ function [a, b] = indent_xr_fcn_args( ...
++    
+     a, b)
+ end
+ 
+  #+end_src diff
+
+- Invoking      : (insert "in1, ...")
+  Start point   :  134
+  Moved to point:  142
+  : 5:12:     in1, ...
+  :                   ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -2,7 +2,7 @@
+ 
+ % Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "in1, ...") "C-i")
+ function [a, b] = indent_xr_fcn_args( ...
+-    
++    in1, ...
+     a, b)
+ end
+ 
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   :  142
+  No point movement
+  No buffer modifications
+
+* Executing commands from indent_xr_fcn_args.m:9:9:
+
+  Case2: (t-utils-xr (t-utils-xr-print-code (point-min) (point-max)))
+
+- Invoking      : (t-utils-xr-print-code (point-min) (point-max))
+  Start point   :  227
+  No point movement
+  standard-output:
+  #+begin_src matlab-ts
+% -*- matlab-ts -*-
+
+% Case1: (t-utils-xr \"C-n\" \"C-e\" \"C-m\" (insert \"in1, ...\") \"C-i\")
+function [a, b] = indent_xr_fcn_args( ...
+    in1, ...
+    a, b)
+end
+
+% Case2: (t-utils-xr (t-utils-xr-print-code (point-min) (point-max)))
+  #+end_src
+  No buffer modifications

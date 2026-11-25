@@ -1,0 +1,106 @@
+#+startup: showall
+
+* Executing commands from indent_xr_i_cont_incomplete4.m:2:9:
+
+  Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "a = foo((1+2)*3, a, ...") "C-m" (insert "99);") (re-search-backward "^fun") (print (buffer-substring-no-properties (point) (point-max))))
+
+- Invoking      : "C-n" = next-line
+  Start point   :  206
+  Moved to point:  248
+  : 3:41: function a = indent_xr_i_cont_incomplete4
+  :                                                ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  248
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  248
+  Moved to point:  253
+  : 4:4:     
+  :          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -1,4 +1,5 @@
+ % -*- matlab-ts -*-
+ % Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "a = foo((1+2)*3, a, ...") "C-m" (insert "99);") (re-search-backward "^fun") (print (buffer-substring-no-properties (point) (point-max))))
+ function a = indent_xr_i_cont_incomplete4
++    
+ end
+  #+end_src diff
+
+- Invoking      : (insert "a = foo((1+2)*3, a, ...")
+  Start point   :  253
+  Moved to point:  276
+  : 4:27:     a = foo((1+2)*3, a, ...
+  :                                  ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -1,5 +1,5 @@
+ % -*- matlab-ts -*-
+ % Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "a = foo((1+2)*3, a, ...") "C-m" (insert "99);") (re-search-backward "^fun") (print (buffer-substring-no-properties (point) (point-max))))
+ function a = indent_xr_i_cont_incomplete4
+-    
++    a = foo((1+2)*3, a, ...
+ end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  276
+  Moved to point:  289
+  : 5:12:             
+  :                   ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -2,4 +2,5 @@
+ % Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "a = foo((1+2)*3, a, ...") "C-m" (insert "99);") (re-search-backward "^fun") (print (buffer-substring-no-properties (point) (point-max))))
+ function a = indent_xr_i_cont_incomplete4
+     a = foo((1+2)*3, a, ...
++            
+ end
+  #+end_src diff
+
+- Invoking      : (insert "99);")
+  Start point   :  289
+  Moved to point:  293
+  : 5:16:             99);
+  :                       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -2,5 +2,5 @@
+ % Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "a = foo((1+2)*3, a, ...") "C-m" (insert "99);") (re-search-backward "^fun") (print (buffer-substring-no-properties (point) (point-max))))
+ function a = indent_xr_i_cont_incomplete4
+     a = foo((1+2)*3, a, ...
+-            
++            99);
+ end
+  #+end_src diff
+
+- Invoking      : (re-search-backward "^fun")
+  Start point   :  293
+  Moved to point:  207
+  : 3:0: function a = indent_xr_i_cont_incomplete4
+  :      ^
+  No buffer modifications
+
+- Invoking      : (print (buffer-substring-no-properties (point) (point-max)))
+  Start point   :  207
+  No point movement
+  standard-output:
+  #+begin_example
+function a = indent_xr_i_cont_incomplete4
+    a = foo((1+2)*3, a, ...
+            99);
+end
+  #+end_example
+  No buffer modifications

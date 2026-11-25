@@ -1,0 +1,78 @@
+#+startup: showall
+
+* Executing commands from electric_indent_xr_string.m:3:9:
+
+  case1: (t-utils-xr "C-n" "C-n" "C-a" "C-I")
+
+- Invoking      : "C-n" = next-line
+  Start point   :   67
+  Moved to point:  113
+  : 4:45:                 error(message('foo.bar.goo'  , ...
+  :                                                    ^
+  No buffer modifications
+
+- Invoking      : "C-n" = next-line
+  Start point   :  113
+  Moved to point:  164
+  : 5:45:                          'filed1', num2str(v1   /    2)));
+  :                                                    ^
+  No buffer modifications
+
+- Invoking      : "C-a" = move-beginning-of-line
+  Start point   :  164
+  Moved to point:  119
+  : 5:0:                          'filed1', num2str(v1   /    2)));
+  :      ^
+  No buffer modifications
+
+- Invoking      : "C-I" = matlab-ts-mode-tab-indent
+  Start point   :  119
+  Moved to point:  115
+  : 5:14:               'filed1', num2str(v1 / 2)));
+  :                     ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -1,8 +1,8 @@
+ % -*- matlab-ts -*-
+ 
+ % case1: (t-utils-xr "C-n" "C-n" "C-a" "C-I")
+-                error(message('foo.bar.goo'  , ...
+-                         'filed1', num2str(v1   /    2)));
++error(message('foo.bar.goo', ...
++              'filed1', num2str(v1 / 2)));
+ 
+ % case1: (t-utils-xr (re-search-forward "2)") "C-I")
+                 error(message('foo.bar.goo'  , ...
+  #+end_src diff
+
+* Executing commands from electric_indent_xr_string.m:7:9:
+
+  case1: (t-utils-xr (re-search-forward "2)") "C-I")
+
+- Invoking      : (re-search-forward "2)")
+  Start point   :  197
+  Moved to point:  311
+  : 9:62:                                 'filed1', num2str(v1   /    2)));
+  :                                                                     ^
+  No buffer modifications
+
+- Invoking      : "C-I" = matlab-ts-mode-tab-indent
+  Start point   :  311
+  Moved to point:  270
+  : 9:39:               'filed1', num2str(v1 / 2)));
+  :                                              ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -5,5 +5,5 @@
+               'filed1', num2str(v1 / 2)));
+ 
+ % case1: (t-utils-xr (re-search-forward "2)") "C-I")
+-                error(message('foo.bar.goo'  , ...
+-                                'filed1', num2str(v1   /    2)));
++error(message('foo.bar.goo', ...
++              'filed1', num2str(v1 / 2)));
+  #+end_src diff

@@ -1,0 +1,268 @@
+#+startup: showall
+
+* Executing commands from show_paren_string.m:4:9:
+
+  Case1: (t-utils-xr "C-a" "C-n" (re-search-forward "'") "C-b" (prin1 (matlab-ts-mode--show-paren-or-block)))
+
+- Invoking      : "C-a" = move-beginning-of-line
+  Start point   :  147
+  Moved to point:   38
+  : 4:0: % Case1: (t-utils-xr "C-a" "C-n" (re-search-forward "'") "C-b" (prin1 (matlab-ts-mode--show-paren-or-block)))
+  :      ^
+  No buffer modifications
+
+- Invoking      : "C-n" = next-line
+  Start point   :   38
+  Moved to point:  148
+  : 5:0: a';
+  :      ^
+  No buffer modifications
+
+- Invoking      : (re-search-forward "'")
+  Start point   :  148
+  Moved to point:  150
+  : 5:2: a';
+  :        ^
+  No buffer modifications
+
+- Invoking      : "C-b" = backward-char
+  Start point   :  150
+  Moved to point:  149
+  : 5:1: a';
+  :       ^
+  No buffer modifications
+
+- Invoking      : (prin1 (matlab-ts-mode--show-paren-or-block))
+  Start point   :  149
+  No point movement
+  standard-output:
+  #+begin_example
+nil
+  #+end_example
+  No buffer modifications
+
+* Executing commands from show_paren_string.m:7:9:
+
+  Case2: (t-utils-xr "C-a" "C-n" (re-search-forward "'") "C-b" (prin1 (matlab-ts-mode--show-paren-or-block)))
+
+- Invoking      : "C-a" = move-beginning-of-line
+  Start point   :  262
+  Moved to point:  153
+  : 7:0: % Case2: (t-utils-xr "C-a" "C-n" (re-search-forward "'") "C-b" (prin1 (matlab-ts-mode--show-paren-or-block)))
+  :      ^
+  No buffer modifications
+
+- Invoking      : "C-n" = next-line
+  Start point   :  153
+  Moved to point:  263
+  : 8:0: a.';
+  :      ^
+  No buffer modifications
+
+- Invoking      : (re-search-forward "'")
+  Start point   :  263
+  Moved to point:  266
+  : 8:3: a.';
+  :         ^
+  No buffer modifications
+
+- Invoking      : "C-b" = backward-char
+  Start point   :  266
+  Moved to point:  265
+  : 8:2: a.';
+  :        ^
+  No buffer modifications
+
+- Invoking      : (prin1 (matlab-ts-mode--show-paren-or-block))
+  Start point   :  265
+  No point movement
+  standard-output:
+  #+begin_example
+nil
+  #+end_example
+  No buffer modifications
+
+* Executing commands from show_paren_string.m:10:9:
+
+  Case3: (t-utils-xr (re-search-forward "<") "C-b" "C-b" (prin1 (matlab-ts-mode--show-paren-or-block)))
+
+- Invoking      : (re-search-forward "<")
+  Start point   :  372
+  Moved to point:  380
+  : 11:7: s1 = '<foo '' bar>';
+  :              ^
+  No buffer modifications
+
+- Invoking      : "C-b" = backward-char
+  Start point   :  380
+  Moved to point:  379
+  : 11:6: s1 = '<foo '' bar>';
+  :             ^
+  No buffer modifications
+
+- Invoking      : "C-b" = backward-char
+  Start point   :  379
+  Moved to point:  378
+  : 11:5: s1 = '<foo '' bar>';
+  :            ^
+  No buffer modifications
+
+- Invoking      : (prin1 (matlab-ts-mode--show-paren-or-block))
+  Start point   :  378
+  No point movement
+  standard-output:
+  #+begin_example
+(378 379 391 392 nil)
+  #+end_example
+  No buffer modifications
+
+* Executing commands from show_paren_string.m:13:9:
+
+  Case4: (t-utils-xr (re-search-forward ">") (prin1 (matlab-ts-mode--show-paren-or-block)))
+
+- Invoking      : (re-search-forward ">")
+  Start point   :  486
+  Moved to point:  505
+  : 14:18: s2 = '<foo '' bar>';
+  :                          ^
+  No buffer modifications
+
+- Invoking      : (prin1 (matlab-ts-mode--show-paren-or-block))
+  Start point   :  505
+  No point movement
+  standard-output:
+  #+begin_example
+(492 493 505 506 nil)
+  #+end_example
+  No buffer modifications
+
+* Executing commands from show_paren_string.m:16:9:
+
+  Case5: (t-utils-xr (re-search-forward "<") "C-b" "C-b" (prin1 (matlab-ts-mode--show-paren-or-block)))
+
+- Invoking      : (re-search-forward "<")
+  Start point   :  612
+  Moved to point:  620
+  : 17:7: s3 = "<foo ' bar>";
+  :              ^
+  No buffer modifications
+
+- Invoking      : "C-b" = backward-char
+  Start point   :  620
+  Moved to point:  619
+  : 17:6: s3 = "<foo ' bar>";
+  :             ^
+  No buffer modifications
+
+- Invoking      : "C-b" = backward-char
+  Start point   :  619
+  Moved to point:  618
+  : 17:5: s3 = "<foo ' bar>";
+  :            ^
+  No buffer modifications
+
+- Invoking      : (prin1 (matlab-ts-mode--show-paren-or-block))
+  Start point   :  618
+  No point movement
+  standard-output:
+  #+begin_example
+(618 619 630 631 nil)
+  #+end_example
+  No buffer modifications
+
+* Executing commands from show_paren_string.m:19:9:
+
+  Case6: (t-utils-xr (re-search-forward ">") (prin1 (matlab-ts-mode--show-paren-or-block)))
+
+- Invoking      : (re-search-forward ">")
+  Start point   :  725
+  Moved to point:  743
+  : 20:17: s4 = "<foo ' bar>";
+  :                         ^
+  No buffer modifications
+
+- Invoking      : (prin1 (matlab-ts-mode--show-paren-or-block))
+  Start point   :  743
+  No point movement
+  standard-output:
+  #+begin_example
+(731 732 743 744 nil)
+  #+end_example
+  No buffer modifications
+
+* Executing commands from show_paren_string.m:22:9:
+
+  Case7: (t-utils-xr (re-search-forward "-end-quote") (kill-line) (re-search-backward "<") "C-b" (prin1 (matlab-ts-mode--show-paren-or-block)) "C-e" (insert (char-to-string 34)))
+
+- Invoking      : (re-search-forward "-end-quote")
+  Start point   :  925
+  Moved to point:  947
+  : 23:21: s5 = "<asdf-end-quote"
+  :                             ^
+  No buffer modifications
+
+- Invoking      : (kill-line)
+  Start point   :  947
+  No point movement
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -20,6 +20,6 @@
+ s4 = "<foo ' bar>";
+ 
+ % Case7: (t-utils-xr (re-search-forward "-end-quote") (kill-line) (re-search-backward "<") "C-b" (prin1 (matlab-ts-mode--show-paren-or-block)) "C-e" (insert (char-to-string 34)))
+-s5 = "<asdf-end-quote"
++s5 = "<asdf-end-quote
+ 
+ % comment with a (") for s5.
+  #+end_src diff
+
+- Invoking      : (re-search-backward "<")
+  Start point   :  947
+  Moved to point:  932
+  : 23:6: s5 = "<asdf-end-quote
+  :             ^
+  No buffer modifications
+
+- Invoking      : "C-b" = backward-char
+  Start point   :  932
+  Moved to point:  931
+  : 23:5: s5 = "<asdf-end-quote
+  :            ^
+  No buffer modifications
+
+- Invoking      : (prin1 (matlab-ts-mode--show-paren-or-block))
+  Start point   :  931
+  No point movement
+  standard-output:
+  #+begin_example
+(931 932 967 968 nil)
+  #+end_example
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  931
+  Moved to point:  947
+  : 23:21: s5 = "<asdf-end-quote
+  :                             ^
+  No buffer modifications
+
+- Invoking      : (insert (char-to-string 34))
+  Start point   :  947
+  Moved to point:  948
+  : 23:22: s5 = "<asdf-end-quote"
+  :                              ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -20,6 +20,6 @@
+ s4 = "<foo ' bar>";
+ 
+ % Case7: (t-utils-xr (re-search-forward "-end-quote") (kill-line) (re-search-backward "<") "C-b" (prin1 (matlab-ts-mode--show-paren-or-block)) "C-e" (insert (char-to-string 34)))
+-s5 = "<asdf-end-quote
++s5 = "<asdf-end-quote"
+ 
+ % comment with a (") for s5.
+  #+end_src diff

@@ -1,0 +1,251 @@
+#+startup: showall
+
+* Executing commands from indent_xr_classdef1.m:8:2:
+
+  Case1: (t-utils-xr
+  (re-search-forward "^classdef") "C-e" "C-m" "C-i" "C-i"
+  (insert "methods") "C-m"
+  (insert "function out=foo") "C-m"
+  (insert "end") "C-m"
+  (insert "end") "C-m"
+  (insert "end") "C-m"
+  (re-search-backward "^classdef")
+  (print (buffer-substring-no-properties (point) (point-max)))
+  )
+
+- Invoking      : (re-search-forward "^classdef")
+  Start point   :  506
+  Moved to point:  518
+  : 19:8: classdef indent_xr_classdef1
+  :               ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  518
+  Moved to point:  538
+  : 19:28: classdef indent_xr_classdef1
+  :                                    ^
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  538
+  Moved to point:  543
+  : 20:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -17,3 +17,4 @@
+   )
+ %}
+ classdef indent_xr_classdef1
++    
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   :  543
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   :  543
+  No point movement
+  No buffer modifications
+
+- Invoking      : (insert "methods")
+  Start point   :  543
+  Moved to point:  550
+  : 20:11:     methods
+  :                   ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -17,4 +17,4 @@
+   )
+ %}
+ classdef indent_xr_classdef1
+-    
++    methods
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  550
+  Moved to point:  559
+  : 21:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -18,3 +18,4 @@
+ %}
+ classdef indent_xr_classdef1
+     methods
++        
+  #+end_src diff
+
+- Invoking      : (insert "function out=foo")
+  Start point   :  559
+  Moved to point:  575
+  : 21:24:         function out=foo
+  :                                ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -18,4 +18,4 @@
+ %}
+ classdef indent_xr_classdef1
+     methods
+-        
++        function out=foo
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  575
+  Moved to point:  588
+  : 22:12:             
+  :                    ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -19,3 +19,4 @@
+ classdef indent_xr_classdef1
+     methods
+         function out=foo
++            
+  #+end_src diff
+
+- Invoking      : (insert "end")
+  Start point   :  588
+  Moved to point:  591
+  : 22:15:             end
+  :                       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -19,4 +19,4 @@
+ classdef indent_xr_classdef1
+     methods
+         function out=foo
+-            
++            end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  591
+  Moved to point:  596
+  : 23:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -19,4 +19,5 @@
+ classdef indent_xr_classdef1
+     methods
+         function out=foo
+-            end
++        end
++        
+  #+end_src diff
+
+- Invoking      : (insert "end")
+  Start point   :  596
+  Moved to point:  599
+  : 23:11:         end
+  :                   ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -20,4 +20,4 @@
+     methods
+         function out=foo
+         end
+-        
++        end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  599
+  Moved to point:  600
+  : 24:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -20,4 +20,5 @@
+     methods
+         function out=foo
+         end
+-        end
++    end
++    
+  #+end_src diff
+
+- Invoking      : (insert "end")
+  Start point   :  600
+  Moved to point:  603
+  : 24:7:     end
+  :              ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -21,4 +21,4 @@
+         function out=foo
+         end
+     end
+-    
++    end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  603
+  Moved to point:  602
+  : 25:0: 
+  :       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -18,7 +18,8 @@
+ %}
+ classdef indent_xr_classdef1
+     methods
+-        function out=foo
++        function out = foo
+         end
+     end
+-    end
++end
++
+  #+end_src diff
+
+- Invoking      : (re-search-backward "^classdef")
+  Start point   :  602
+  Moved to point:  510
+  : 19:0: classdef indent_xr_classdef1
+  :       ^
+  No buffer modifications
+
+- Invoking      : (print (buffer-substring-no-properties (point) (point-max)))
+  Start point   :  510
+  No point movement
+  standard-output:
+  #+begin_example
+classdef indent_xr_classdef1
+    methods
+        function out = foo
+        end
+    end
+end
+
+  #+end_example
+  No buffer modifications
