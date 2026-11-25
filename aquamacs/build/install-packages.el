@@ -8,8 +8,9 @@
 ;;
 ;; For each entry in PACKAGES-DIR/packages.el, build an ELPA-style
 ;; package tar from the source directory (leaving out what the
-;; package's .elpaignore lists, adding NAME-pkg.el and the info
-;; manuals), then install it with `package-install-file', which
+;; package's .elpaignore lists, moving the contents of :lisp-dir to the
+;; top level as ELPA does, adding NAME-pkg.el and the info manuals),
+;; then install it with `package-install-file', which
 ;; generates the autoloads and byte-compiles, as for a package
 ;; downloaded from an archive.  Any error makes Emacs exit non-zero.
 
@@ -27,10 +28,21 @@
 (defun aquamacs-pkg--program (name)
   (or (executable-find name) (error "Program not found: %s" name)))
 
-(defun aquamacs-pkg--build-tar (name src doc-files tmp)
-  "Build NAME's package tar from SRC in directory TMP; return its file name.
-Also return the list of temporary files created, as (TAR . FILES)."
-  (let* ((main (expand-file-name (format "%s.el" name) src))
+(defun aquamacs-pkg--entries (dir &optional except)
+  "Top-level entries of DIR as \"./NAME\", leaving out EXCEPT."
+  (mapcar (lambda (f) (concat "./" f))
+          (remove except (directory-files
+                          dir nil directory-files-no-dot-files-regexp))))
+
+(defun aquamacs-pkg--build-tar (name src lisp-dir doc-files tmp)
+  "Build NAME's package tar from SRC in directory TMP.
+If LISP-DIR is non-nil, its contents go at the top level of the
+package instead of SRC/LISP-DIR, as in ELPA's tarballs.
+Return (TAR . FILES), FILES being the other temporary files created."
+  (let* ((lisp-src (if lisp-dir
+                       (file-name-as-directory (expand-file-name lisp-dir src))
+                     src))
+         (main (expand-file-name (format "%s.el" name) lisp-src))
          (desc (with-temp-buffer
                  (insert-file-contents main)
                  (package-buffer-info)))
@@ -42,18 +54,21 @@ Also return the list of temporary files created, as (TAR . FILES)."
          (install-info (aquamacs-pkg--program "install-info")))
     (package-generate-description-file desc pkg-file)
     (dolist (texi doc-files)
+      ;; Run makeinfo in the manual's directory, as ELPA does: @include
+      ;; resolves names starting with "../" against the current directory.
       (let ((info (expand-file-name
-                   (concat (file-name-base texi) ".info") tmp)))
+                   (concat (file-name-base texi) ".info") tmp))
+            (default-directory (file-name-directory
+                                (expand-file-name texi src))))
         (aquamacs-pkg--run makeinfo "--no-split"
-                           "-I" (expand-file-name
-                                 (file-name-directory texi) src)
-                           "-o" info (expand-file-name texi src))
+                           "-o" info (file-name-nondirectory texi))
         (aquamacs-pkg--run install-info
                            (concat "--info-dir=" tmp) info)
         (push info created)))
     (when doc-files (push (expand-file-name "dir" tmp) created))
-    ;; One tar from two roots: the source tree and the generated files,
-    ;; both under FULL/.  bsdtar applies -X and -s to both.
+    ;; One tar from up to three roots: the Lisp directory, the rest of
+    ;; the source tree and the generated files, all under FULL/.
+    ;; bsdtar applies -X and -s to each.
     (let ((ignore (expand-file-name ".elpaignore" src))
           (default-directory src))
       (apply #'aquamacs-pkg--run "/usr/bin/tar"
@@ -65,10 +80,10 @@ Also return the list of temporary files created, as (TAR . FILES)."
                ;; Name the top-level entries rather than ".", so that the
                ;; tar has no "." entry: package.el takes the package
                ;; directory from the first entry's name.
-               "-C" ,src ,@(mapcar (lambda (f) (concat "./" f))
-                                   (directory-files
-                                    src nil
-                                    directory-files-no-dot-files-regexp))
+               ,@(and lisp-dir
+                      `("-C" ,lisp-src ,@(aquamacs-pkg--entries lisp-src)))
+               "-C" ,src ,@(aquamacs-pkg--entries
+                            src (and lisp-dir (directory-file-name lisp-dir)))
                "-C" ,tmp ,@(mapcar (lambda (f) (concat "./" (file-name-nondirectory f)))
                                    created))))
     (cons tar created)))
@@ -95,7 +110,8 @@ Also return the list of temporary files created, as (TAR . FILES)."
              (src (file-name-as-directory (expand-file-name name packages-dir)))
              (tmp (make-temp-file "aquamacs-pkg-" t))
              (result (aquamacs-pkg--build-tar
-                      name src (plist-get (cdr entry) :doc) tmp)))
+                      name src (plist-get (cdr entry) :lisp-dir)
+                      (plist-get (cdr entry) :doc) tmp)))
         (message "Installing bundled package %s from %s" name (car result))
         (package-install-file (car result))
         ;; Clean up: named files, then the (now empty) directory.
