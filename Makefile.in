@@ -676,6 +676,8 @@ install-aquamacs: install-arch-dep
 	    perl -p0777i -e 's/!AQUAMACS_APPLE_VERSION!/$(AQUAMACS_APPLE_VERSION)/sg' ${ns_appbindir}/../Info.plist ; \
 	    perl -p0777i -e 's/!AQUAMACS_VERSION!/$(AQUAMACS_VERSION)/sg' ${ns_appbindir}/../Info.plist ) ; \
 	  rm -r $(ns_appresdir)/site-lisp 2>/dev/null ; \
+	  find $(ns_appresdir) -type f \( -name '*~' -o -name '.#*' -o -name '#*#' -o -name .DS_Store \) -delete ; \
+	  find $(ns_appresdir) -depth -type d -empty ! -name '*.lproj' -delete ; \
 	  echo "Installing bundled packages into $(ns_appresdir)/site-lisp/elpa" ; \
 	  HOME="$$(mktemp -d)" ${ns_appbindir}/Aquamacs -Q --batch \
 	    -l $(AQUAMACS_DIR)/build/install-packages.el \
