@@ -121,21 +121,6 @@ or `CVS', and any subdirectory that contains a file named `.nosearch'."
 (assq-set-equal "\\.wiki$" 'wikipedia-mode 'auto-mode-alist) 
 (autoload 'wikipedia-mode "wikipedia-mode.el" "Major mode for editing Wikipedia articles." 'interactive nil)
 
-;; ESS
-;; Need this to prevent the tramp problem.
-(setq ess-r-versions nil)
-
-(autoload 'ess-mode "ess-mode/lisp/ess/ess-site" "Emacs Speaks Statistics" t)
-(autoload 'R-mode "ess-mode/lisp/ess/ess-site" "Emacs Speaks Statistics" t)
-(autoload 'R "ess-mode/lisp/ess/ess-site" "Emacs Speaks Statistics" t)
-(autoload 'S-mode "ess-mode/lisp/ess/ess-site" "Emacs Speaks Statistics" t)
-(autoload 'Rnw-mode "ess-mode/lisp/ess/ess-site" "Emacs Speaks Statistics" t)
-(autoload 'omegahat-mode "ess-mode/lisp/ess/ess-site" "Emacs Speaks Statistics" t)
-(autoload 'XLS-mode "ess-mode/lisp/ess/ess-site" "Emacs Speaks Statistics" t)
-(autoload 'STA-mode "ess-mode/lisp/ess/ess-site" "Emacs Speaks Statistics" t)
-(autoload 'SAS-mode "ess-mode/lisp/ess/ess-site" "Emacs Speaks Statistics" t)
-(autoload 'S-transcript-mode "ess-mode/lisp/ess/ess-site" "Emacs Speaks Statistics" t)
-(autoload 'R-transcript-mode "ess-mode/lisp/ess/ess-site" "Emacs Speaks Statistics" t)
 
 
 
@@ -145,30 +130,6 @@ or `CVS', and any subdirectory that contains a file named `.nosearch'."
 
 (load "haskell-mode/haskell-site-file") ;; autoloads
 
-(setq auto-mode-alist
-	(append
-	 '(("\\.sp\\'"		. S-mode) ;; re: Don MacQueen <macq@llnl.gov>
-	   ("\\.[qsS]\\'"	. S-mode) ;; q,s,S [see ess-restore-asm-extns above!]
-	   ("\\.ssc\\'"		. S-mode) ;; Splus 4.x script files.
-	   ("\\.[rR]\\'"	. R-mode)
-	   ("\\.[rR]nw\\'"	. Rnw-mode)
-	   ("\\.[rR]profile\\'" . R-mode)
-	   ("NAMESPACE\\'"	. R-mode)
-	   ("\\.omg\\'"         . omegahat-mode)
-	   ("\\.hat\\'"         . omegahat-mode) ;; Duncan's pref'd...
-	   ("\\.lsp\\'"		. XLS-mode)
-	   ("\\.do\\'"		. STA-mode)
-	   ("\\.ado\\'"		. STA-mode)
-	   ("\\.[Ss][Aa][Ss]\\'"	. SAS-mode)
-	   ;; Many .log/.lst files, not just SAS
-	   ;;("\\.log\\'"	. SAS-log-mode)
-	   ;;("\\.lst\\'"	. SAS-listing-mode)
-	   ("\\.[Ss]t\\'"	. S-transcript-mode)
-	   ("\\.[Ss]out"	. S-transcript-mode)
-	   ("\\.[Rr]t\\'"	. R-transcript-mode)
-	   ("\\.[Rr]out"	. R-transcript-mode) 
-          )
-	 auto-mode-alist))
 
 
 

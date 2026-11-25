@@ -7,8 +7,10 @@
 ;; where package.el finds it through `package-directory-list'.  Users
 ;; can install newer versions from the package archives as usual.
 ;;
-;; Entry format: (NAME :url URL :branch BRANCH :doc (TEXI-FILE ...))
+;; Entry format: (NAME :url URL :branch BRANCH [:lisp-dir DIR] :doc (TEXI-FILE ...))
 ;;   NAME    package name; also the subtree directory and the main file NAME.el
+;;   :lisp-dir  subdirectory holding the Lisp files (and NAME.el); its
+;;           contents go at the top level of the package, as in ELPA
 ;;   :url    repository the subtree is imported from
 ;;   :branch branch there (the imported commit is recorded in the
 ;;           squash commit's "git-subtree-split:" line)
@@ -22,3 +24,8 @@
 (auctex :url "https://git.savannah.gnu.org/git/emacs/elpa.git"
         :branch "externals/auctex"
         :doc ("doc/auctex.texi" "doc/preview-latex.texi"))
+
+(ess :url "https://git.savannah.gnu.org/git/emacs/elpa.git"
+     :branch "externals/ess"
+     :lisp-dir "lisp"
+     :doc ("doc/ess.texi"))
