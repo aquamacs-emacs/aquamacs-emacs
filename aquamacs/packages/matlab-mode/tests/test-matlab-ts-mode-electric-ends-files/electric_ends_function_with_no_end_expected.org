@@ -1,0 +1,81 @@
+#+startup: showall
+
+* Executing commands from electric_ends_function_with_no_end.m:7:9:
+
+  Case1: (t-utils-xr "C-n" (insert "function foo1") "C-m" (insert "disp('foo1')\n") (t-utils-xr-print-code (point-min) (point-max)))
+
+- Invoking      : "C-n" = next-line
+  Start point   :  253
+  Moved to point:  254
+  : 8:0: 
+  :      ^
+  No buffer modifications
+
+- Invoking      : (insert "function foo1")
+  Start point   :  254
+  Moved to point:  267
+  : 8:13: function foo1
+  :                    ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -5,3 +5,4 @@
+ foo1();
+ 
+ % Case1: (t-utils-xr "C-n" (insert "function foo1") "C-m" (insert "disp('foo1')\n") (t-utils-xr-print-code (point-min) (point-max)))
++function foo1
+\ No newline at end of file
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  267
+  Moved to point:  268
+  : 9:0: 
+  :      ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -5,4 +5,4 @@
+ foo1();
+ 
+ % Case1: (t-utils-xr "C-n" (insert "function foo1") "C-m" (insert "disp('foo1')\n") (t-utils-xr-print-code (point-min) (point-max)))
+-function foo1
+\ No newline at end of file
++function foo1
+  #+end_src diff
+
+- Invoking      : (insert "disp('foo1')
+")
+  Start point   :  268
+  Moved to point:  281
+  : 10:0: 
+  :       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -6,3 +6,4 @@
+ 
+ % Case1: (t-utils-xr "C-n" (insert "function foo1") "C-m" (insert "disp('foo1')\n") (t-utils-xr-print-code (point-min) (point-max)))
+ function foo1
++disp('foo1')
+  #+end_src diff
+
+- Invoking      : (t-utils-xr-print-code (point-min) (point-max))
+  Start point   :  281
+  No point movement
+  standard-output:
+  #+begin_src matlab-ts
+% -*- matlab-ts -*-
+
+function electric_ends_function_with_no_end
+disp('in electric_ends_function_with_no_end')
+foo1();
+
+% Case1: (t-utils-xr \"C-n\" (insert \"function foo1\") \"C-m\" (insert \"disp('foo1')\\n\") (t-utils-xr-print-code (point-min) (point-max)))
+function foo1
+disp('foo1')
+  #+end_src
+  No buffer modifications

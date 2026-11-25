@@ -1,0 +1,1063 @@
+#+startup: showall
+
+* Executing commands from indent_xr_classdef3.m:5:2:
+
+  Case1: (t-utils-xr
+  (re-search-forward "^%}") "C-n"                  "C-m"
+
+  "C-m"
+  (forward-line -1)
+
+  (insert "% comment1")                            "C-m"
+  (insert "classdef indent_xr_classdef3 < handle") "C-m"
+  "C-m"
+  (insert     "% comment2")                        "C-m"
+  (insert     "properties")                        "C-m"
+  (insert         "foo;")                          "C-m"
+  (insert         "bar;")                          "C-m"
+  (insert         "% comment3")                    "C-m"
+  (insert     "end")                               "C-m"
+  "C-m"
+  (insert     "% comment4")                        "C-m"
+  (insert     "events")                            "C-m"
+  (insert          "goo;")                         "C-m"
+  (insert          "% comment5")                   "C-m"
+  (insert     "end")                               "C-m"
+  "C-m"
+  (insert     "% comment6")                        "C-m"
+  (insert     "methods")                           "C-m"
+  "C-m"
+  (insert         "% comment7")                    "C-m"
+  (insert         "function foo1(a)")              "C-m"
+  "C-m"
+  (insert             "% comment8")                "C-m"
+  (insert             "arguments")                 "C-m"
+  (insert             "a")                         "C-m"
+  (insert             "% comment9")                "C-m"
+  (insert             "end")                       "C-m"
+  (insert         "end")                           "C-m"
+  (insert      "end")                              "C-m"
+  (insert "end")                                   "C-m"
+  (re-search-backward "^classdef")
+  (print (buffer-substring-no-properties (point) (point-max)))
+  )
+
+- Invoking      : (re-search-forward "^%}")
+  Start point   : 1742
+  Moved to point: 1745
+  : 44:2: %}
+  :         ^
+  No buffer modifications
+
+- Invoking      : "C-n" = next-line
+  Start point   : 1745
+  Moved to point: 1746
+  : 45:0: 
+  :       ^
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1746
+  Moved to point: 1747
+  : 46:0: 
+  :       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -42,3 +42,4 @@
+   (print (buffer-substring-no-properties (point) (point-max)))
+   )
+ %}
++
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1747
+  Moved to point: 1748
+  : 47:0: 
+  :       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -43,3 +43,4 @@
+   )
+ %}
+ 
++
+  #+end_src diff
+
+- Invoking      : (forward-line -1)
+  Start point   : 1748
+  Moved to point: 1747
+  : 46:0: 
+  :       ^
+  No buffer modifications
+
+- Invoking      : (insert "% comment1")
+  Start point   : 1747
+  Moved to point: 1757
+  : 46:10: % comment1
+  :                  ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -43,4 +43,4 @@
+   )
+ %}
+ 
+-
++% comment1
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1757
+  Moved to point: 1758
+  : 47:0: 
+  :       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -44,3 +44,4 @@
+ %}
+ 
+ % comment1
++
+  #+end_src diff
+
+- Invoking      : (insert "classdef indent_xr_classdef3 < handle")
+  Start point   : 1758
+  Moved to point: 1795
+  : 47:37: classdef indent_xr_classdef3 < handle
+  :                                             ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -44,4 +44,4 @@
+ %}
+ 
+ % comment1
+-
++classdef indent_xr_classdef3 < handle
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1795
+  Moved to point: 1800
+  : 48:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -45,3 +45,4 @@
+ 
+ % comment1
+ classdef indent_xr_classdef3 < handle
++    
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1800
+  Moved to point: 1801
+  : 49:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -45,4 +45,5 @@
+ 
+ % comment1
+ classdef indent_xr_classdef3 < handle
++
+     
+  #+end_src diff
+
+- Invoking      : (insert "% comment2")
+  Start point   : 1801
+  Moved to point: 1811
+  : 49:14:     % comment2
+  :                      ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -46,4 +46,4 @@
+ % comment1
+ classdef indent_xr_classdef3 < handle
+ 
+-    
++    % comment2
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1811
+  Moved to point: 1816
+  : 50:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -47,3 +47,4 @@
+ classdef indent_xr_classdef3 < handle
+ 
+     % comment2
++    
+  #+end_src diff
+
+- Invoking      : (insert "properties")
+  Start point   : 1816
+  Moved to point: 1826
+  : 50:14:     properties
+  :                      ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -47,4 +47,4 @@
+ classdef indent_xr_classdef3 < handle
+ 
+     % comment2
+-    
++    properties
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1826
+  Moved to point: 1835
+  : 51:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -48,3 +48,4 @@
+ 
+     % comment2
+     properties
++        
+  #+end_src diff
+
+- Invoking      : (insert "foo;")
+  Start point   : 1835
+  Moved to point: 1839
+  : 51:12:         foo;
+  :                    ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -48,4 +48,4 @@
+ 
+     % comment2
+     properties
+-        
++        foo;
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1839
+  Moved to point: 1848
+  : 52:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -49,3 +49,4 @@
+     % comment2
+     properties
+         foo;
++        
+  #+end_src diff
+
+- Invoking      : (insert "bar;")
+  Start point   : 1848
+  Moved to point: 1852
+  : 52:12:         bar;
+  :                    ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -49,4 +49,4 @@
+     % comment2
+     properties
+         foo;
+-        
++        bar;
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1852
+  Moved to point: 1861
+  : 53:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -50,3 +50,4 @@
+     properties
+         foo;
+         bar;
++        
+  #+end_src diff
+
+- Invoking      : (insert "% comment3")
+  Start point   : 1861
+  Moved to point: 1871
+  : 53:18:         % comment3
+  :                          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -50,4 +50,4 @@
+     properties
+         foo;
+         bar;
+-        
++        % comment3
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1871
+  Moved to point: 1880
+  : 54:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -51,3 +51,4 @@
+         foo;
+         bar;
+         % comment3
++        
+  #+end_src diff
+
+- Invoking      : (insert "end")
+  Start point   : 1880
+  Moved to point: 1883
+  : 54:11:         end
+  :                   ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -51,4 +51,4 @@
+         foo;
+         bar;
+         % comment3
+-        
++        end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1883
+  Moved to point: 1884
+  : 55:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -51,4 +51,5 @@
+         foo;
+         bar;
+         % comment3
+-        end
++    end
++    
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1884
+  Moved to point: 1885
+  : 56:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -52,4 +52,5 @@
+         bar;
+         % comment3
+     end
++
+     
+  #+end_src diff
+
+- Invoking      : (insert "% comment4")
+  Start point   : 1885
+  Moved to point: 1895
+  : 56:14:     % comment4
+  :                      ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -53,4 +53,4 @@
+         % comment3
+     end
+ 
+-    
++    % comment4
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1895
+  Moved to point: 1900
+  : 57:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -54,3 +54,4 @@
+     end
+ 
+     % comment4
++    
+  #+end_src diff
+
+- Invoking      : (insert "events")
+  Start point   : 1900
+  Moved to point: 1906
+  : 57:10:     events
+  :                  ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -54,4 +54,4 @@
+     end
+ 
+     % comment4
+-    
++    events
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1906
+  Moved to point: 1915
+  : 58:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -55,3 +55,4 @@
+ 
+     % comment4
+     events
++        
+  #+end_src diff
+
+- Invoking      : (insert "goo;")
+  Start point   : 1915
+  Moved to point: 1919
+  : 58:12:         goo;
+  :                    ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -55,4 +55,4 @@
+ 
+     % comment4
+     events
+-        
++        goo;
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1919
+  Moved to point: 1928
+  : 59:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -56,3 +56,4 @@
+     % comment4
+     events
+         goo;
++        
+  #+end_src diff
+
+- Invoking      : (insert "% comment5")
+  Start point   : 1928
+  Moved to point: 1938
+  : 59:18:         % comment5
+  :                          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -56,4 +56,4 @@
+     % comment4
+     events
+         goo;
+-        
++        % comment5
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1938
+  Moved to point: 1947
+  : 60:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -57,3 +57,4 @@
+     events
+         goo;
+         % comment5
++        
+  #+end_src diff
+
+- Invoking      : (insert "end")
+  Start point   : 1947
+  Moved to point: 1950
+  : 60:11:         end
+  :                   ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -57,4 +57,4 @@
+     events
+         goo;
+         % comment5
+-        
++        end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1950
+  Moved to point: 1951
+  : 61:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -57,4 +57,5 @@
+     events
+         goo;
+         % comment5
+-        end
++    end
++    
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1951
+  Moved to point: 1952
+  : 62:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -58,4 +58,5 @@
+         goo;
+         % comment5
+     end
++
+     
+  #+end_src diff
+
+- Invoking      : (insert "% comment6")
+  Start point   : 1952
+  Moved to point: 1962
+  : 62:14:     % comment6
+  :                      ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -59,4 +59,4 @@
+         % comment5
+     end
+ 
+-    
++    % comment6
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1962
+  Moved to point: 1967
+  : 63:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -60,3 +60,4 @@
+     end
+ 
+     % comment6
++    
+  #+end_src diff
+
+- Invoking      : (insert "methods")
+  Start point   : 1967
+  Moved to point: 1974
+  : 63:11:     methods
+  :                   ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -60,4 +60,4 @@
+     end
+ 
+     % comment6
+-    
++    methods
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1974
+  Moved to point: 1983
+  : 64:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -61,3 +61,4 @@
+ 
+     % comment6
+     methods
++        
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1983
+  Moved to point: 1984
+  : 65:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -61,4 +61,5 @@
+ 
+     % comment6
+     methods
++
+         
+  #+end_src diff
+
+- Invoking      : (insert "% comment7")
+  Start point   : 1984
+  Moved to point: 1994
+  : 65:18:         % comment7
+  :                          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -62,4 +62,4 @@
+     % comment6
+     methods
+ 
+-        
++        % comment7
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1994
+  Moved to point: 2003
+  : 66:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -63,3 +63,4 @@
+     methods
+ 
+         % comment7
++        
+  #+end_src diff
+
+- Invoking      : (insert "function foo1(a)")
+  Start point   : 2003
+  Moved to point: 2019
+  : 66:24:         function foo1(a)
+  :                                ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -63,4 +63,4 @@
+     methods
+ 
+         % comment7
+-        
++        function foo1(a)
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 2019
+  Moved to point: 2032
+  : 67:12:             
+  :                    ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -64,3 +64,4 @@
+ 
+         % comment7
+         function foo1(a)
++            
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 2032
+  Moved to point: 2033
+  : 68:12:             
+  :                    ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -64,4 +64,5 @@
+ 
+         % comment7
+         function foo1(a)
++
+             
+  #+end_src diff
+
+- Invoking      : (insert "% comment8")
+  Start point   : 2033
+  Moved to point: 2043
+  : 68:22:             % comment8
+  :                              ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -65,4 +65,4 @@
+         % comment7
+         function foo1(a)
+ 
+-            
++            % comment8
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 2043
+  Moved to point: 2056
+  : 69:12:             
+  :                    ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -66,3 +66,4 @@
+         function foo1(a)
+ 
+             % comment8
++            
+  #+end_src diff
+
+- Invoking      : (insert "arguments")
+  Start point   : 2056
+  Moved to point: 2065
+  : 69:21:             arguments
+  :                             ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -66,4 +66,4 @@
+         function foo1(a)
+ 
+             % comment8
+-            
++            arguments
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 2065
+  Moved to point: 2082
+  : 70:16:                 
+  :                        ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -67,3 +67,4 @@
+ 
+             % comment8
+             arguments
++                
+  #+end_src diff
+
+- Invoking      : (insert "a")
+  Start point   : 2082
+  Moved to point: 2083
+  : 70:17:                 a
+  :                         ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -67,4 +67,4 @@
+ 
+             % comment8
+             arguments
+-                
++                a
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 2083
+  Moved to point: 2100
+  : 71:16:                 
+  :                        ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -68,3 +68,4 @@
+             % comment8
+             arguments
+                 a
++                
+  #+end_src diff
+
+- Invoking      : (insert "% comment9")
+  Start point   : 2100
+  Moved to point: 2110
+  : 71:26:                 % comment9
+  :                                  ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -68,4 +68,4 @@
+             % comment8
+             arguments
+                 a
+-                
++                % comment9
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 2110
+  Moved to point: 2127
+  : 72:16:                 
+  :                        ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -69,3 +69,4 @@
+             arguments
+                 a
+                 % comment9
++                
+  #+end_src diff
+
+- Invoking      : (insert "end")
+  Start point   : 2127
+  Moved to point: 2130
+  : 72:19:                 end
+  :                           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -69,4 +69,4 @@
+             arguments
+                 a
+                 % comment9
+-                
++                end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 2130
+  Moved to point: 2143
+  : 73:16:                 
+  :                        ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -69,4 +69,5 @@
+             arguments
+                 a
+                 % comment9
+-                end
++            end
++                
+  #+end_src diff
+
+- Invoking      : (insert "end")
+  Start point   : 2143
+  Moved to point: 2146
+  : 73:19:                 end
+  :                           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -70,4 +70,4 @@
+                 a
+                 % comment9
+             end
+-                
++                end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 2146
+  Moved to point: 2147
+  : 74:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -70,4 +70,5 @@
+                 a
+                 % comment9
+             end
+-                end
++        end
++        
+  #+end_src diff
+
+- Invoking      : (insert "end")
+  Start point   : 2147
+  Moved to point: 2150
+  : 74:11:         end
+  :                   ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -71,4 +71,4 @@
+                 % comment9
+             end
+         end
+-        
++        end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 2150
+  Moved to point: 2151
+  : 75:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -71,4 +71,5 @@
+                 % comment9
+             end
+         end
+-        end
++    end
++    
+  #+end_src diff
+
+- Invoking      : (insert "end")
+  Start point   : 2151
+  Moved to point: 2154
+  : 75:7:     end
+  :              ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -72,4 +72,4 @@
+             end
+         end
+     end
+-    
++    end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 2154
+  Moved to point: 2151
+  : 76:0: 
+  :       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -72,4 +72,5 @@
+             end
+         end
+     end
+-    end
++end
++
+  #+end_src diff
+
+- Invoking      : (re-search-backward "^classdef")
+  Start point   : 2151
+  Moved to point: 1758
+  : 47:0: classdef indent_xr_classdef3 < handle
+  :       ^
+  No buffer modifications
+
+- Invoking      : (print (buffer-substring-no-properties (point) (point-max)))
+  Start point   : 1758
+  No point movement
+  standard-output:
+  #+begin_example
+classdef indent_xr_classdef3 < handle
+
+    % comment2
+    properties
+        foo;
+        bar;
+        % comment3
+    end
+
+    % comment4
+    events
+        goo;
+        % comment5
+    end
+
+    % comment6
+    methods
+
+        % comment7
+        function foo1(a)
+
+            % comment8
+            arguments
+                a
+                % comment9
+            end
+        end
+    end
+end
+
+  #+end_example
+  No buffer modifications

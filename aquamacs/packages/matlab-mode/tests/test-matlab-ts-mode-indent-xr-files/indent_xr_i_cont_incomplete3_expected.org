@@ -1,0 +1,135 @@
+#+startup: showall
+
+* Executing commands from indent_xr_i_cont_incomplete3.m:4:2:
+
+  Case1: (t-utils-xr
+
+  (re-search-forward "^fun") "C-e" "C-m"
+  (insert "output1 = ...")         "C-m"
+  (insert "99;")                   "C-i"
+
+  (re-search-backward "^fun")
+  (t-utils-xr-print-code (point) (point-max))
+
+  )
+
+- Invoking      : (re-search-forward "^fun")
+  Start point   :  252
+  Moved to point:  259
+  : 15:3: function output1 = indent_xr_i_cont_incomplete3
+  :          ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  259
+  Moved to point:  303
+  : 15:47: function output1 = indent_xr_i_cont_incomplete3
+  :                                                       ^
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  303
+  Moved to point:  308
+  : 16:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -13,4 +13,5 @@
+   )
+ %}
+ function output1 = indent_xr_i_cont_incomplete3
++    
+ end
+  #+end_src diff
+
+- Invoking      : (insert "output1 = ...")
+  Start point   :  308
+  Moved to point:  321
+  : 16:17:     output1 = ...
+  :                         ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -13,5 +13,5 @@
+   )
+ %}
+ function output1 = indent_xr_i_cont_incomplete3
+-    
++    output1 = ...
+ end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  321
+  Moved to point:  322
+  : 17:0: 
+  :       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -14,4 +14,5 @@
+ %}
+ function output1 = indent_xr_i_cont_incomplete3
+     output1 = ...
++
+ end
+  #+end_src diff
+
+- Invoking      : (insert "99;")
+  Start point   :  322
+  Moved to point:  325
+  : 17:3: 99;
+  :          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -14,5 +14,5 @@
+ %}
+ function output1 = indent_xr_i_cont_incomplete3
+     output1 = ...
+-
++99;
+ end
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   :  325
+  Moved to point:  333
+  : 17:11:         99;
+  :                   ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -14,5 +14,5 @@
+ %}
+ function output1 = indent_xr_i_cont_incomplete3
+     output1 = ...
+-99;
++        99;
+ end
+  #+end_src diff
+
+- Invoking      : (re-search-backward "^fun")
+  Start point   :  333
+  Moved to point:  256
+  : 15:0: function output1 = indent_xr_i_cont_incomplete3
+  :       ^
+  No buffer modifications
+
+- Invoking      : (t-utils-xr-print-code (point) (point-max))
+  Start point   :  256
+  No point movement
+  standard-output:
+  #+begin_src matlab-ts
+function output1 = indent_xr_i_cont_incomplete3
+    output1 = ...
+        99;
+end
+  #+end_src
+  No buffer modifications

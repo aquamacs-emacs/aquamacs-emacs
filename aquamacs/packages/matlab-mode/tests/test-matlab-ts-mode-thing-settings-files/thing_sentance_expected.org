@@ -1,0 +1,84 @@
+#+startup: showall
+
+* Executing commands from thing_sentance.m:3:9:
+
+  Case1: (t-utils-xr "M-e" "M-a")
+
+- Invoking      : "M-e" = forward-sentence
+  Start point   :   55
+  Moved to point: 1708
+  : 102:3: end
+  :           ^
+  No buffer modifications
+
+- Invoking      : "M-a" = backward-sentence
+  Start point   : 1708
+  Moved to point:   56
+  : 4:0: classdef thing_sentance
+  :      ^
+  No buffer modifications
+
+* Executing commands from thing_sentance.m:6:13:
+
+  Case2: (t-utils-xr "M-e" "M-e")
+
+- Invoking      : "M-e" = forward-sentence
+  Start point   :  118
+  Moved to point:  323
+  : 21:7:     end
+  :              ^
+  No buffer modifications
+
+- Invoking      : "M-e" = forward-sentence
+  Start point   :  323
+  Moved to point: 1577
+  : 89:7:     end
+  :              ^
+  No buffer modifications
+
+* Executing commands from thing_sentance.m:8:17:
+
+  Case3: (t-utils-xr "C-a" "C-n" "M-m" "M-a" "M-a" "M-a" "M-a")
+
+- Invoking      : "C-a" = move-beginning-of-line
+  Start point   :  205
+  Moved to point:  134
+  : 8:0:         % Case3: (t-utils-xr "C-a" "C-n" "M-m" "M-a" "M-a" "M-a" "M-a")
+  :      ^
+  No buffer modifications
+
+- Invoking      : "C-n" = next-line
+  Start point   :  134
+  Moved to point:  206
+  : 9:0: 
+  :      ^
+  No buffer modifications
+
+- Invoking      : "M-m" = back-to-indentation
+  Start point   :  206
+  No point movement
+  No buffer modifications
+
+- Invoking      : "M-a" = backward-sentence
+  Start point   :  206
+  Moved to point:  123
+  : 7:4:     properties
+  :          ^
+  No buffer modifications
+
+- Invoking      : "M-a" = backward-sentence
+  Start point   :  123
+  Moved to point:   56
+  : 4:0: classdef thing_sentance
+  :      ^
+  No buffer modifications
+
+- Invoking      : "M-a" = backward-sentence
+  Start point   :   56
+  No point movement
+  No buffer modifications
+
+- Invoking      : "M-a" = backward-sentence
+  Start point   :   56
+  No point movement
+  No buffer modifications

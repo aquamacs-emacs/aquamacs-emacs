@@ -1,0 +1,118 @@
+#+startup: showall
+
+* Executing commands from indent_xr_blank_line_in_fcn_call.m:7:2:
+
+  Case1: (t-utils-xr
+  
+  (re-search-forward "in2 \\.\\.\\.")
+  (re-search-backward " ")
+
+  (insert ",")
+  "C-e"
+
+  "C-m"
+  (insert "in3 ...")
+
+  (re-search-backward "^fun")
+  (t-utils-xr-print-code (point) (point-max))
+  )
+
+- Invoking      : (re-search-forward "in2 \\.\\.\\.")
+  Start point   :  314
+  Moved to point:  450
+  : 27:19:             in2 ...
+  :                           ^
+  No buffer modifications
+
+- Invoking      : (re-search-backward " ")
+  Start point   :  450
+  Moved to point:  446
+  : 27:15:             in2 ...
+  :                       ^
+  No buffer modifications
+
+- Invoking      : (insert ",")
+  Start point   :  446
+  Moved to point:  447
+  : 27:16:             in2, ...
+  :                        ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -24,6 +24,6 @@
+ function indent_xr_blank_line_in_fcn_call(in1, in2, in3)
+     fprintf(1, '%s:%s:%s\n', ...
+             in1, ...
+-            in2 ...
++            in2, ...
+             );
+ end
+  #+end_src diff
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  447
+  Moved to point:  451
+  : 27:20:             in2, ...
+  :                            ^
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  451
+  Moved to point:  464
+  : 28:12:             
+  :                    ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -25,5 +25,6 @@
+     fprintf(1, '%s:%s:%s\n', ...
+             in1, ...
+             in2, ...
+-            );
++            
++    );
+ end
+  #+end_src diff
+
+- Invoking      : (insert "in3 ...")
+  Start point   :  464
+  Moved to point:  471
+  : 28:19:             in3 ...
+  :                           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -25,6 +25,6 @@
+     fprintf(1, '%s:%s:%s\n', ...
+             in1, ...
+             in2, ...
+-            
++            in3 ...
+     );
+ end
+  #+end_src diff
+
+- Invoking      : (re-search-backward "^fun")
+  Start point   :  471
+  Moved to point:  320
+  : 24:0: function indent_xr_blank_line_in_fcn_call(in1, in2, in3)
+  :       ^
+  No buffer modifications
+
+- Invoking      : (t-utils-xr-print-code (point) (point-max))
+  Start point   :  320
+  No point movement
+  standard-output:
+  #+begin_src matlab-ts
+function indent_xr_blank_line_in_fcn_call(in1, in2, in3)
+    fprintf(1, '%s:%s:%s\\n', ...
+            in1, ...
+            in2, ...
+            in3 ...
+    );
+end
+  #+end_src
+  No buffer modifications

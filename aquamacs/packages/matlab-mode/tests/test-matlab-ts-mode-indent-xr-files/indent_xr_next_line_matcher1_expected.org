@@ -1,0 +1,176 @@
+#+startup: showall
+
+* Executing commands from indent_xr_next_line_matcher1.m:2:9:
+
+  Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "properties") "C-m" (insert "end") "C-i" "C-e" "C-m" (insert "end") "C-m" (re-search-backward "^classdef") (print (buffer-substring-no-properties (point) (point-max))))
+
+- Invoking      : "C-n" = next-line
+  Start point   :  277
+  Moved to point:  315
+  : 3:37: classdef indent_xr_next_line_matcher1
+  :                                            ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  315
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  315
+  Moved to point:  320
+  : 4:4:     
+  :          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -1,3 +1,4 @@
+ % -*- mode: matlab-ts; matlab-ts-mode-electric-ends: nil -*-
+ % Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "properties") "C-m" (insert "end") "C-i" "C-e" "C-m" (insert "end") "C-m" (re-search-backward "^classdef") (print (buffer-substring-no-properties (point) (point-max))))
+ classdef indent_xr_next_line_matcher1
++    
+  #+end_src diff
+
+- Invoking      : (insert "properties")
+  Start point   :  320
+  Moved to point:  330
+  : 4:14:     properties
+  :                     ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -1,4 +1,4 @@
+ % -*- mode: matlab-ts; matlab-ts-mode-electric-ends: nil -*-
+ % Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "properties") "C-m" (insert "end") "C-i" "C-e" "C-m" (insert "end") "C-m" (re-search-backward "^classdef") (print (buffer-substring-no-properties (point) (point-max))))
+ classdef indent_xr_next_line_matcher1
+-    
++    properties
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  330
+  Moved to point:  339
+  : 5:8:         
+  :              ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -2,3 +2,4 @@
+ % Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "properties") "C-m" (insert "end") "C-i" "C-e" "C-m" (insert "end") "C-m" (re-search-backward "^classdef") (print (buffer-substring-no-properties (point) (point-max))))
+ classdef indent_xr_next_line_matcher1
+     properties
++        
+  #+end_src diff
+
+- Invoking      : (insert "end")
+  Start point   :  339
+  Moved to point:  342
+  : 5:11:         end
+  :                  ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -2,4 +2,4 @@
+ % Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "properties") "C-m" (insert "end") "C-i" "C-e" "C-m" (insert "end") "C-m" (re-search-backward "^classdef") (print (buffer-substring-no-properties (point) (point-max))))
+ classdef indent_xr_next_line_matcher1
+     properties
+-        
++        end
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   :  342
+  Moved to point:  338
+  : 5:7:     end
+  :             ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -2,4 +2,4 @@
+ % Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "properties") "C-m" (insert "end") "C-i" "C-e" "C-m" (insert "end") "C-m" (re-search-backward "^classdef") (print (buffer-substring-no-properties (point) (point-max))))
+ classdef indent_xr_next_line_matcher1
+     properties
+-        end
++    end
+  #+end_src diff
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  338
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  338
+  Moved to point:  343
+  : 6:4:     
+  :          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -3,3 +3,4 @@
+ classdef indent_xr_next_line_matcher1
+     properties
+     end
++    
+  #+end_src diff
+
+- Invoking      : (insert "end")
+  Start point   :  343
+  Moved to point:  346
+  : 6:7:     end
+  :             ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -3,4 +3,4 @@
+ classdef indent_xr_next_line_matcher1
+     properties
+     end
+-    
++    end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  346
+  Moved to point:  343
+  : 7:0: 
+  :      ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -3,4 +3,5 @@
+ classdef indent_xr_next_line_matcher1
+     properties
+     end
+-    end
++end
++
+  #+end_src diff
+
+- Invoking      : (re-search-backward "^classdef")
+  Start point   :  343
+  Moved to point:  278
+  : 3:0: classdef indent_xr_next_line_matcher1
+  :      ^
+  No buffer modifications
+
+- Invoking      : (print (buffer-substring-no-properties (point) (point-max)))
+  Start point   :  278
+  No point movement
+  standard-output:
+  #+begin_example
+classdef indent_xr_next_line_matcher1
+    properties
+    end
+end
+
+  #+end_example
+  No buffer modifications

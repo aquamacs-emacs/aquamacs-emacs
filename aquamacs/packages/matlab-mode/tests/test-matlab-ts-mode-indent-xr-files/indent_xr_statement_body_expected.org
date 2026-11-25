@@ -1,0 +1,881 @@
+#+startup: showall
+
+* Executing commands from indent_xr_statement_body.m:3:9:
+
+  Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+
+- Invoking      : "C-n" = next-line
+  Start point   :   81
+  Moved to point:  124
+  : 4:42: classdef indent_xr_statement_body < handle
+  :                                                 ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  124
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  124
+  Moved to point:  129
+  : 5:4:     
+  :          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -2,6 +2,7 @@
+ 
+ % Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+ classdef indent_xr_statement_body < handle
++    
+ 
+     % Case2: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+     properties
+  #+end_src diff
+
+- Invoking      : (insert "%c")
+  Start point   :  129
+  Moved to point:  131
+  : 5:6:     %c
+  :            ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -2,7 +2,7 @@
+ 
+ % Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+ classdef indent_xr_statement_body < handle
+-    
++    %c
+ 
+     % Case2: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+     properties
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   :  131
+  Moved to point:  127
+  : 5:2: %c
+  :        ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -2,7 +2,7 @@
+ 
+ % Case1: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+ classdef indent_xr_statement_body < handle
+-    %c
++%c
+ 
+     % Case2: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+     properties
+  #+end_src diff
+
+* Executing commands from indent_xr_statement_body.m:7:13:
+
+  Case2: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+
+- Invoking      : "C-n" = next-line
+  Start point   :  192
+  Moved to point:  207
+  : 8:14:     properties
+  :                     ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  207
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  207
+  Moved to point:  216
+  : 9:8:         
+  :              ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -6,6 +6,7 @@
+ 
+     % Case2: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+     properties
++        
+     end
+ 
+     % Case3: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+  #+end_src diff
+
+- Invoking      : (insert "%c")
+  Start point   :  216
+  Moved to point:  218
+  : 9:10:         %c
+  :                 ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -6,7 +6,7 @@
+ 
+     % Case2: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+     properties
+-        
++        %c
+     end
+ 
+     % Case3: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   :  218
+  No point movement
+  No buffer modifications
+
+* Executing commands from indent_xr_statement_body.m:12:13:
+
+  Case3: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+
+- Invoking      : "C-n" = next-line
+  Start point   :  291
+  Moved to point:  303
+  : 13:11:     methods
+  :                   ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  303
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  303
+  Moved to point:  312
+  : 14:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -11,6 +11,7 @@
+ 
+     % Case3: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+     methods
++        
+         function foo(a)
+ 
+             % Case4: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+  #+end_src diff
+
+- Invoking      : (insert "%c")
+  Start point   :  312
+  Moved to point:  314
+  : 14:10:         %c
+  :                  ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -11,7 +11,7 @@
+ 
+     % Case3: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+     methods
+-        
++        %c
+         function foo(a)
+ 
+             % Case4: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   :  314
+  No point movement
+  No buffer modifications
+
+* Executing commands from indent_xr_statement_body.m:17:21:
+
+  Case4: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+
+- Invoking      : "C-n" = next-line
+  Start point   :  411
+  Moved to point:  433
+  : 18:21:             if a == 1
+  :                             ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  433
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  433
+  Moved to point:  450
+  : 19:16:                 
+  :                        ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -16,6 +16,7 @@
+ 
+             % Case4: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+             if a == 1
++                
+                 % Case5: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+                 try
+                     % Case6: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+  #+end_src diff
+
+- Invoking      : (insert "%c")
+  Start point   :  450
+  Moved to point:  452
+  : 19:18:                 %c
+  :                          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -16,7 +16,7 @@
+ 
+             % Case4: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+             if a == 1
+-                
++                %c
+                 % Case5: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+                 try
+                     % Case6: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   :  452
+  No point movement
+  No buffer modifications
+
+* Executing commands from indent_xr_statement_body.m:20:25:
+
+  Case5: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+
+- Invoking      : "C-n" = next-line
+  Start point   :  528
+  Moved to point:  548
+  : 21:19:                 try
+  :                           ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  548
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  548
+  Moved to point:  569
+  : 22:20:                     
+  :                            ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -19,6 +19,7 @@
+                 %c
+                 % Case5: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+                 try
++                    
+                     % Case6: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+                 catch
+                 end
+  #+end_src diff
+
+- Invoking      : (insert "%c")
+  Start point   :  569
+  Moved to point:  571
+  : 22:22:                     %c
+  :                              ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -19,7 +19,7 @@
+                 %c
+                 % Case5: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+                 try
+-                    
++                    %c
+                     % Case6: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+                 catch
+                 end
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   :  571
+  No point movement
+  No buffer modifications
+
+* Executing commands from indent_xr_statement_body.m:23:29:
+
+  Case6: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+
+- Invoking      : "C-n" = next-line
+  Start point   :  651
+  Moved to point:  673
+  : 24:21:                 catch
+  :                             ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  673
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  673
+  Moved to point:  694
+  : 25:20:                     
+  :                            ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -22,6 +22,7 @@
+                     %c
+                     % Case6: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+                 catch
++                    
+                 end
+ 
+                 % Case7: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+  #+end_src diff
+
+- Invoking      : (insert "%c")
+  Start point   :  694
+  Moved to point:  696
+  : 25:22:                     %c
+  :                              ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -22,7 +22,7 @@
+                     %c
+                     % Case6: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+                 catch
+-                    
++                    %c
+                 end
+ 
+                 % Case7: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   :  696
+  No point movement
+  No buffer modifications
+
+* Executing commands from indent_xr_statement_body.m:28:25:
+
+  Case7: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+
+- Invoking      : "C-n" = next-line
+  Start point   :  793
+  Moved to point:  814
+  : 29:20:                 spmd
+  :                            ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  814
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  814
+  Moved to point:  835
+  : 30:20:                     
+  :                            ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -27,6 +27,7 @@
+ 
+                 % Case7: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+                 spmd
++                    
+                 end
+ 
+                 % Case8: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+  #+end_src diff
+
+- Invoking      : (insert "%c")
+  Start point   :  835
+  Moved to point:  837
+  : 30:22:                     %c
+  :                              ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -27,7 +27,7 @@
+ 
+                 % Case7: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+                 spmd
+-                    
++                    %c
+                 end
+ 
+                 % Case8: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   :  837
+  No point movement
+  No buffer modifications
+
+* Executing commands from indent_xr_statement_body.m:33:25:
+
+  Case8: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+
+- Invoking      : "C-n" = next-line
+  Start point   :  934
+  Moved to point:  960
+  : 34:25:             elseif a == 2
+  :                                 ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  960
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  960
+  Moved to point:  977
+  : 35:16:                 
+  :                        ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -32,6 +32,7 @@
+ 
+                 % Case8: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+             elseif a == 2
++                
+ 
+                 % Case9: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+             else
+  #+end_src diff
+
+- Invoking      : (insert "%c")
+  Start point   :  977
+  Moved to point:  979
+  : 35:18:                 %c
+  :                          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -32,7 +32,7 @@
+ 
+                 % Case8: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+             elseif a == 2
+-                
++                %c
+ 
+                 % Case9: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+             else
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   :  979
+  No point movement
+  No buffer modifications
+
+* Executing commands from indent_xr_statement_body.m:37:25:
+
+  Case9: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+
+- Invoking      : "C-n" = next-line
+  Start point   : 1056
+  Moved to point: 1073
+  : 38:16:             else
+  :                        ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   : 1073
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1073
+  Moved to point: 1090
+  : 39:16:                 
+  :                        ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -36,6 +36,7 @@
+ 
+                 % Case9: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+             else
++                
+ 
+             end
+ 
+  #+end_src diff
+
+- Invoking      : (insert "%c")
+  Start point   : 1090
+  Moved to point: 1092
+  : 39:18:                 %c
+  :                          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -36,7 +36,7 @@
+ 
+                 % Case9: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+             else
+-                
++                %c
+ 
+             end
+ 
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   : 1092
+  No point movement
+  No buffer modifications
+
+* Executing commands from indent_xr_statement_body.m:43:22:
+
+  Case10: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+
+- Invoking      : "C-n" = next-line
+  Start point   : 1183
+  Moved to point: 1203
+  : 44:19:             while a
+  :                           ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   : 1203
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1203
+  Moved to point: 1220
+  : 45:16:                 
+  :                        ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -42,6 +42,7 @@
+ 
+             % Case10: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+             while a
++                
+             end
+ 
+             % Case11: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+  #+end_src diff
+
+- Invoking      : (insert "%c")
+  Start point   : 1220
+  Moved to point: 1222
+  : 45:18:                 %c
+  :                          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -42,7 +42,7 @@
+ 
+             % Case10: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+             while a
+-                
++                %c
+             end
+ 
+             % Case11: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   : 1222
+  No point movement
+  No buffer modifications
+
+* Executing commands from indent_xr_statement_body.m:48:22:
+
+  Case11: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+
+- Invoking      : "C-n" = next-line
+  Start point   : 1312
+  Moved to point: 1340
+  : 49:27:             for fIdx = 1:10
+  :                                   ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   : 1340
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1340
+  Moved to point: 1359
+  : 50:16:                 
+  :                        ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -46,7 +46,8 @@
+             end
+ 
+             % Case11: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+-            for fIdx = 1:10
++            for fIdx = 1 : 10
++                
+             end
+         end
+     end
+  #+end_src diff
+
+- Invoking      : (insert "%c")
+  Start point   : 1359
+  Moved to point: 1361
+  : 50:18:                 %c
+  :                          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -47,7 +47,7 @@
+ 
+             % Case11: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+             for fIdx = 1 : 10
+-                
++                %c
+             end
+         end
+     end
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   : 1361
+  No point movement
+  No buffer modifications
+
+* Executing commands from indent_xr_statement_body.m:55:14:
+
+  Case12: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+
+- Invoking      : "C-n" = next-line
+  Start point   : 1463
+  Moved to point: 1474
+  : 56:10:     events
+  :                  ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   : 1474
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1474
+  Moved to point: 1483
+  : 57:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -54,6 +54,7 @@
+ 
+     % Case12: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+     events
++        
+     end
+ 
+     % Case13: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+  #+end_src diff
+
+- Invoking      : (insert "%c")
+  Start point   : 1483
+  Moved to point: 1485
+  : 57:10:         %c
+  :                  ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -54,7 +54,7 @@
+ 
+     % Case12: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+     events
+-        
++        %c
+     end
+ 
+     % Case13: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   : 1485
+  No point movement
+  No buffer modifications
+
+* Executing commands from indent_xr_statement_body.m:60:14:
+
+  Case13: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+
+- Invoking      : "C-n" = next-line
+  Start point   : 1559
+  Moved to point: 1575
+  : 61:15:     enumeration
+  :                       ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   : 1575
+  No point movement
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   : 1575
+  Moved to point: 1584
+  : 62:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -59,6 +59,7 @@
+ 
+     % Case13: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+     enumeration
++        
+         red
+     end
+ end
+  #+end_src diff
+
+- Invoking      : (insert "%c")
+  Start point   : 1584
+  Moved to point: 1586
+  : 62:10:         %c
+  :                  ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -59,7 +59,7 @@
+ 
+     % Case13: (t-utils-xr "C-n" "C-e" "C-m" (insert "%c") "C-i")
+     enumeration
+-        
++        %c
+         red
+     end
+ end
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   : 1586
+  No point movement
+  No buffer modifications
+
+* Executing commands from indent_xr_statement_body.m:67:10:
+
+  Case14: (t-utils-xr (re-search-backward "^classdef") (print (buffer-substring-no-properties (point) (point-max))))
+
+- Invoking      : (re-search-backward "^classdef")
+  Start point   : 1728
+  Moved to point:   82
+  : 4:0: classdef indent_xr_statement_body < handle
+  :      ^
+  No buffer modifications
+
+- Invoking      : (print (buffer-substring-no-properties (point) (point-max)))
+  Start point   :   82
+  No point movement
+  standard-output:
+  #+begin_example
+classdef indent_xr_statement_body < handle
+%c
+
+    % Case2: (t-utils-xr \"C-n\" \"C-e\" \"C-m\" (insert \"%c\") \"C-i\")
+    properties
+        %c
+    end
+
+    % Case3: (t-utils-xr \"C-n\" \"C-e\" \"C-m\" (insert \"%c\") \"C-i\")
+    methods
+        %c
+        function foo(a)
+
+            % Case4: (t-utils-xr \"C-n\" \"C-e\" \"C-m\" (insert \"%c\") \"C-i\")
+            if a == 1
+                %c
+                % Case5: (t-utils-xr \"C-n\" \"C-e\" \"C-m\" (insert \"%c\") \"C-i\")
+                try
+                    %c
+                    % Case6: (t-utils-xr \"C-n\" \"C-e\" \"C-m\" (insert \"%c\") \"C-i\")
+                catch
+                    %c
+                end
+
+                % Case7: (t-utils-xr \"C-n\" \"C-e\" \"C-m\" (insert \"%c\") \"C-i\")
+                spmd
+                    %c
+                end
+
+                % Case8: (t-utils-xr \"C-n\" \"C-e\" \"C-m\" (insert \"%c\") \"C-i\")
+            elseif a == 2
+                %c
+
+                % Case9: (t-utils-xr \"C-n\" \"C-e\" \"C-m\" (insert \"%c\") \"C-i\")
+            else
+                %c
+
+            end
+
+            % Case10: (t-utils-xr \"C-n\" \"C-e\" \"C-m\" (insert \"%c\") \"C-i\")
+            while a
+                %c
+            end
+
+            % Case11: (t-utils-xr \"C-n\" \"C-e\" \"C-m\" (insert \"%c\") \"C-i\")
+            for fIdx = 1 : 10
+                %c
+            end
+        end
+    end
+
+    % Case12: (t-utils-xr \"C-n\" \"C-e\" \"C-m\" (insert \"%c\") \"C-i\")
+    events
+        %c
+    end
+
+    % Case13: (t-utils-xr \"C-n\" \"C-e\" \"C-m\" (insert \"%c\") \"C-i\")
+    enumeration
+        %c
+        red
+    end
+end
+
+% Case14: (t-utils-xr (re-search-backward \"^classdef\") (print (buffer-substring-no-properties (point) (point-max))))
+  #+end_example
+  No buffer modifications

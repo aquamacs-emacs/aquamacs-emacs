@@ -1,0 +1,318 @@
+#+startup: showall
+
+* Executing commands from indent_xr_if_cond.m:5:13:
+
+  Case1: (t-utils-xr "C-n" "C-e" (insert " && ...") "C-m" (insert "b > 1") "C-m")
+
+- Invoking      : "C-n" = next-line
+  Start point   :  183
+  Moved to point:  196
+  : 6:12:     if a > 1
+  :                   ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  196
+  No point movement
+  No buffer modifications
+
+- Invoking      : (insert " && ...")
+  Start point   :  196
+  Moved to point:  203
+  : 6:19:     if a > 1 && ...
+  :                          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -3,7 +3,7 @@
+ function indent_xr_if_cond(a, b)
+ 
+     % Case1: (t-utils-xr "C-n" "C-e" (insert " && ...") "C-m" (insert "b > 1") "C-m")
+-    if a > 1
++    if a > 1 && ...
+     end
+ 
+     % Case2: (t-utils-xr "C-n" (insert " && ...") "C-m" (insert "b > 1") "C-i")
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  203
+  Moved to point:  204
+  : 7:0: 
+  :      ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -4,6 +4,7 @@
+ 
+     % Case1: (t-utils-xr "C-n" "C-e" (insert " && ...") "C-m" (insert "b > 1") "C-m")
+     if a > 1 && ...
++
+     end
+ 
+     % Case2: (t-utils-xr "C-n" (insert " && ...") "C-m" (insert "b > 1") "C-i")
+  #+end_src diff
+
+- Invoking      : (insert "b > 1")
+  Start point   :  204
+  Moved to point:  209
+  : 7:5: b > 1
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -4,7 +4,7 @@
+ 
+     % Case1: (t-utils-xr "C-n" "C-e" (insert " && ...") "C-m" (insert "b > 1") "C-m")
+     if a > 1 && ...
+-
++b > 1
+     end
+ 
+     % Case2: (t-utils-xr "C-n" (insert " && ...") "C-m" (insert "b > 1") "C-i")
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  209
+  Moved to point:  225
+  : 8:8:         
+  :              ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -4,7 +4,8 @@
+ 
+     % Case1: (t-utils-xr "C-n" "C-e" (insert " && ...") "C-m" (insert "b > 1") "C-m")
+     if a > 1 && ...
+-b > 1
++       b > 1
++        
+     end
+ 
+     % Case2: (t-utils-xr "C-n" (insert " && ...") "C-m" (insert "b > 1") "C-i")
+  #+end_src diff
+
+* Executing commands from indent_xr_if_cond.m:11:13:
+
+  Case2: (t-utils-xr "C-n" (insert " && ...") "C-m" (insert "b > 1") "C-i")
+
+- Invoking      : "C-n" = next-line
+  Start point   :  314
+  Moved to point:  331
+  : 12:16:     switch a > 1
+  :                        ^
+  No buffer modifications
+
+- Invoking      : (insert " && ...")
+  Start point   :  331
+  Moved to point:  338
+  : 12:23:     switch a > 1 && ...
+  :                               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -9,7 +9,7 @@
+     end
+ 
+     % Case2: (t-utils-xr "C-n" (insert " && ...") "C-m" (insert "b > 1") "C-i")
+-    switch a > 1
++    switch a > 1 && ...
+       case 1
+         disp('1');
+     end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  338
+  Moved to point:  345
+  : 13:6:       
+  :             ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -10,6 +10,7 @@
+ 
+     % Case2: (t-utils-xr "C-n" (insert " && ...") "C-m" (insert "b > 1") "C-i")
+     switch a > 1 && ...
++      
+       case 1
+         disp('1');
+     end
+  #+end_src diff
+
+- Invoking      : (insert "b > 1")
+  Start point   :  345
+  Moved to point:  350
+  : 13:11:       b > 1
+  :                   ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -10,7 +10,7 @@
+ 
+     % Case2: (t-utils-xr "C-n" (insert " && ...") "C-m" (insert "b > 1") "C-i")
+     switch a > 1 && ...
+-      
++      b > 1
+       case 1
+         disp('1');
+     end
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   :  350
+  Moved to point:  355
+  : 13:16:            b > 1
+  :                        ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -10,7 +10,7 @@
+ 
+     % Case2: (t-utils-xr "C-n" (insert " && ...") "C-m" (insert "b > 1") "C-i")
+     switch a > 1 && ...
+-      b > 1
++           b > 1
+       case 1
+         disp('1');
+     end
+  #+end_src diff
+
+* Executing commands from indent_xr_if_cond.m:18:13:
+
+  Case3: (t-utils-xr "C-n" (insert "  && ...") "C-m" (insert "b > 1") "C-m")
+
+- Invoking      : "C-n" = next-line
+  Start point   :  477
+  Moved to point:  493
+  : 19:15:     while a > 1
+  :                       ^
+  No buffer modifications
+
+- Invoking      : (insert "  && ...")
+  Start point   :  493
+  Moved to point:  501
+  : 19:23:     while a > 1  && ...
+  :                               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -16,7 +16,7 @@
+     end
+ 
+     % Case3: (t-utils-xr "C-n" (insert "  && ...") "C-m" (insert "b > 1") "C-m")
+-    while a > 1
++    while a > 1  && ...
+     end
+ 
+ end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  501
+  Moved to point:  510
+  : 20:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -17,6 +17,7 @@
+ 
+     % Case3: (t-utils-xr "C-n" (insert "  && ...") "C-m" (insert "b > 1") "C-m")
+     while a > 1  && ...
++        
+     end
+ 
+ end
+  #+end_src diff
+
+- Invoking      : (insert "b > 1")
+  Start point   :  510
+  Moved to point:  515
+  : 20:13:         b > 1
+  :                     ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -17,7 +17,7 @@
+ 
+     % Case3: (t-utils-xr "C-n" (insert "  && ...") "C-m" (insert "b > 1") "C-m")
+     while a > 1  && ...
+-        
++        b > 1
+     end
+ 
+ end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  515
+  Moved to point:  525
+  : 21:8:         
+  :               ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -16,8 +16,9 @@
+     end
+ 
+     % Case3: (t-utils-xr "C-n" (insert "  && ...") "C-m" (insert "b > 1") "C-m")
+-    while a > 1  && ...
+-        b > 1
++    while a > 1 && ...
++          b > 1
++        
+     end
+ 
+ end
+  #+end_src diff
+
+* Executing commands from indent_xr_if_cond.m:26:9:
+
+  Case4: (t-utils-xr (t-utils-xr-print-code (point-min) (point-max)))
+
+- Invoking      : (t-utils-xr-print-code (point-min) (point-max))
+  Start point   :  609
+  No point movement
+  standard-output:
+  #+begin_src matlab-ts
+% -*- mode: matlab-ts; matlab-ts-mode-electric-ends: nil; -*-
+
+function indent_xr_if_cond(a, b)
+
+    % Case1: (t-utils-xr \"C-n\" \"C-e\" (insert \" && ...\") \"C-m\" (insert \"b > 1\") \"C-m\")
+    if a > 1 && ...
+       b > 1
+        
+    end
+
+    % Case2: (t-utils-xr \"C-n\" (insert \" && ...\") \"C-m\" (insert \"b > 1\") \"C-i\")
+    switch a > 1 && ...
+           b > 1
+      case 1
+        disp('1');
+    end
+
+    % Case3: (t-utils-xr \"C-n\" (insert \"  && ...\") \"C-m\" (insert \"b > 1\") \"C-m\")
+    while a > 1 && ...
+          b > 1
+        
+    end
+
+end
+
+% Case4: (t-utils-xr (t-utils-xr-print-code (point-min) (point-max)))
+  #+end_src
+  No buffer modifications

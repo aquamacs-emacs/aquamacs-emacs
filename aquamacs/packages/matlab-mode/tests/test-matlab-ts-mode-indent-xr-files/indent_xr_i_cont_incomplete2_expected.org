@@ -1,0 +1,135 @@
+#+startup: showall
+
+* Executing commands from indent_xr_i_cont_incomplete2.m:7:2:
+
+  Case1: (t-utils-xr
+
+  (re-search-forward "^fun") "C-e"             "C-m"
+  (insert "result = 1 + myfcn(a, b) + ...")    "C-m"
+  (insert "b;")                                "C-i"
+
+  (re-search-backward "^fun")
+  (t-utils-xr-print-code (point) (point-max))
+
+  )
+
+- Invoking      : (re-search-forward "^fun")
+  Start point   :  360
+  Moved to point:  367
+  : 18:3: function result = indent_xr_i_cont_incomplete2(a, b)
+  :          ^
+  No buffer modifications
+
+- Invoking      : "C-e" = move-end-of-line
+  Start point   :  367
+  Moved to point:  416
+  : 18:52: function result = indent_xr_i_cont_incomplete2(a, b)
+  :                                                            ^
+  No buffer modifications
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  416
+  Moved to point:  421
+  : 19:4:     
+  :           ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -16,4 +16,5 @@
+   )
+ %}
+ function result = indent_xr_i_cont_incomplete2(a, b)
++    
+ end
+  #+end_src diff
+
+- Invoking      : (insert "result = 1 + myfcn(a, b) + ...")
+  Start point   :  421
+  Moved to point:  451
+  : 19:34:     result = 1 + myfcn(a, b) + ...
+  :                                          ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -16,5 +16,5 @@
+   )
+ %}
+ function result = indent_xr_i_cont_incomplete2(a, b)
+-    
++    result = 1 + myfcn(a, b) + ...
+ end
+  #+end_src diff
+
+- Invoking      : "C-m" = matlab-ts-mode-newline
+  Start point   :  451
+  Moved to point:  452
+  : 20:0: 
+  :       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -17,4 +17,5 @@
+ %}
+ function result = indent_xr_i_cont_incomplete2(a, b)
+     result = 1 + myfcn(a, b) + ...
++
+ end
+  #+end_src diff
+
+- Invoking      : (insert "b;")
+  Start point   :  452
+  Moved to point:  454
+  : 20:2: b;
+  :         ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -17,5 +17,5 @@
+ %}
+ function result = indent_xr_i_cont_incomplete2(a, b)
+     result = 1 + myfcn(a, b) + ...
+-
++b;
+ end
+  #+end_src diff
+
+- Invoking      : "C-i" = matlab-ts-mode-tab-indent
+  Start point   :  454
+  Moved to point:  467
+  : 20:15:              b;
+  :                       ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -17,5 +17,5 @@
+ %}
+ function result = indent_xr_i_cont_incomplete2(a, b)
+     result = 1 + myfcn(a, b) + ...
+-b;
++             b;
+ end
+  #+end_src diff
+
+- Invoking      : (re-search-backward "^fun")
+  Start point   :  467
+  Moved to point:  364
+  : 18:0: function result = indent_xr_i_cont_incomplete2(a, b)
+  :       ^
+  No buffer modifications
+
+- Invoking      : (t-utils-xr-print-code (point) (point-max))
+  Start point   :  364
+  No point movement
+  standard-output:
+  #+begin_src matlab-ts
+function result = indent_xr_i_cont_incomplete2(a, b)
+    result = 1 + myfcn(a, b) + ...
+             b;
+end
+  #+end_src
+  No buffer modifications

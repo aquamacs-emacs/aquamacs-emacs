@@ -1,0 +1,100 @@
+# -*- t-utils-ts-parse-tree -*-
+(source_file<1,734> (comment[1,26]@{% -*- mode: matlab-ts -*-}@) \n[26,27]
+ (function_definition<27,637> function[27,35]
+  (function_output<36,56>
+   (multioutput_variable<36,54> [[36,37] (identifier[37,41]@{out1}@) ,[41,42] (identifier[43,47]@{out2}@) ,[47,48] (identifier[49,53]@{out3}@) ][53,54])
+   =[55,56])
+  name: (identifier[57,80]@{font_lock_pragma_in_fcn}@)
+  (function_arguments<80,95> ([80,81] arguments: (identifier[81,84]@{in1}@) ,[84,85] (identifier[86,89]@{in2}@) ,[89,90] (identifier[91,94]@{in3}@) )[94,95])
+  (comment[96,132]@{% help comment\n% help comment line 2}@) \n[132,134]
+  (block<138,634>
+   (function_call<138,150> name: (identifier[138,142]@{disp}@) ([142,143]
+    (arguments<143,149>
+     argument: (string<143,149> '[143,144] (string_content[144,148]@{here}@) '[148,149]))
+    )[149,150])
+   (comment[156,211]@{%#codegen some text here\n    %comment here in sam...}@) \n[211,212]
+   (assignment<221,230> left: (identifier[221,222]@{x}@) =[223,224]
+    right: (binary_operator<225,230> left: (identifier[225,226]@{a}@) +[227,228] right: (identifier[229,230]@{b}@)))
+   ;[230,231] (comment[232,299]@{%#ok<NASGU> some comment here\n               % an...}@) (comment[310,324]@{% code comment}@) \n[324,325]
+   (if_statement<329,439> if[329,331]
+    condition: 
+     (comparison_operator<332,347> (identifier[332,335]@{in1}@) >[336,337]
+      (function_call<338,347> name: (identifier[338,344]@{double}@) ([344,345]
+       (arguments<345,346> argument: (number[345,346]@{5}@))
+       )[346,347]))
+    (comment[348,361]@{%#some-pragma}@)
+    (block<369,396>
+     (assignment<369,394> left: (identifier[369,373]@{out1}@) =[374,375]
+      right: 
+       (binary_operator<376,394>
+        left: 
+         (function_call<376,383> name: (identifier[376,379]@{sin}@) ([379,380]
+          (arguments<380,382> argument: (number[380,382]@{10}@))
+          )[382,383])
+        +[384,385]
+        right: 
+         (binary_operator<386,394> left: (identifier[386,388]@{in}@) *[389,390]
+          right: 
+           (matrix<391,394> [[391,392]
+            (row<392,393> (number[392,393]@{2}@))
+            ][393,394]))))
+     ;[394,395] \n[395,396])
+    (else_clause<400,432> else[400,404]
+     (block<412,432>
+      (assignment<412,430> left: (identifier[412,416]@{out1}@) =[417,418]
+       right: 
+        (binary_operator<419,430>
+         left: (binary_operator<419,426> left: (identifier[419,422]@{in1}@) *[423,424] right: (number[425,426]@{3}@))
+         +[427,428] right: (number[429,430]@{2}@)))
+      ;[430,431] \n[431,432]))
+    end[436,439])
+   \n[439,441]
+   (assignment<445,471> left: (identifier[445,449]@{qStr}@) =[450,451]
+    right: (string<452,471> "[452,453] (string_content[453,470]@{asdf asdf' asdf '}@) "[470,471]))
+   ;[471,472]
+   (assignment<477,494> left: (identifier[477,481]@{out2}@) =[482,483]
+    right: 
+     (function_call<484,494> name: (identifier[484,488]@{foo2}@) ([488,489]
+      (arguments<489,493> argument: (identifier[489,493]@{qStr}@))
+      )[493,494]))
+   ;[494,495]
+   (assignment<501,521> left: (identifier[501,505]@{sStr}@) =[506,507]
+    right: (string<508,521> '[508,509] (string_content[509,520]@{asdf''asdf"}@) '[520,521]))
+   ;[521,522]
+   (assignment<527,544> left: (identifier[527,531]@{out3}@) =[532,533]
+    right: 
+     (function_call<534,544> name: (identifier[534,538]@{foo3}@) ([538,539]
+      (arguments<539,543> argument: (identifier[539,543]@{sStr}@))
+      )[543,544]))
+   ;[544,545] (comment[551,572]@{%-indent-mode=minimal}@)
+   (assignment<577,609> left: (identifier[577,581]@{mat1}@) =[582,583]
+    right: 
+     (matrix<584,609> [[584,585]
+      (row<585,589> (number[585,586]@{1}@) ,[586,587] (number[588,589]@{2}@))
+      (row<602,608> (number[602,605]@{300}@) ,[605,606] (number[607,608]@{4}@))
+      ][608,609]))
+   ;[609,610] (comment[615,633]@{%-indent-mode=full}@) \n[633,634])
+  end[634,637])
+ \n[637,639]
+ (function_definition<639,684> function[639,647]
+  (function_output<648,654> (identifier[648,652]@{out1}@) =[653,654])
+  name: (identifier[655,659]@{foo2}@)
+  (function_arguments<659,664> ([659,660] arguments: (identifier[660,663]@{in1}@) )[663,664])
+  \n[664,665]
+  (block<669,681>
+   (assignment<669,679> left: (identifier[669,673]@{out1}@) =[674,675] right: (identifier[676,679]@{in1}@))
+   ;[679,680] \n[680,681])
+  end[681,684])
+ \n[684,686]
+ (function_definition<686,733> function[686,694]
+  (function_output<695,703>
+   (multioutput_variable<695,701> [[695,696] (identifier[696,700]@{out1}@) ][700,701])
+   =[702,703])
+  name: (identifier[704,708]@{foo3}@)
+  (function_arguments<708,713> ([708,709] arguments: (identifier[709,712]@{in1}@) )[712,713])
+  \n[713,714]
+  (block<718,730>
+   (assignment<718,728> left: (identifier[718,722]@{out1}@) =[723,724] right: (identifier[725,728]@{in1}@))
+   ;[728,729] \n[729,730])
+  end[730,733])
+ \n[733,734])

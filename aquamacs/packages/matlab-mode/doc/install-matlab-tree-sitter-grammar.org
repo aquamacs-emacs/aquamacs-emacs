@@ -1,0 +1,221 @@
+# | Copyright (C) 2025 Free Software Foundation, Inc.
+# |
+# | This program is free software: you can redistribute it and/or modify
+# | it under the terms of the GNU General Public License as published by
+# | the Free Software Foundation, either version 3 of the License, or
+# | (at your option) any later version.
+# |
+# | This program is distributed in the hope that it will be useful,
+# | but WITHOUT ANY WARRANTY; without even the implied warranty of
+# | MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# | GNU General Public License for more details.
+# |
+# | You should have received a copy of the GNU General Public License
+# | along with this program.  If not, see <http://www.gnu.org/licenses/>.
+# |
+# | Commentary:
+# |   Guidelines for writing a major mode powered by tree-sitter
+
+#+startup: showall
+
+#+html_head_extra: <link rel="stylesheet" type="text/css" href="css/styles-from-org.css"/>
+#+html_head_extra: <link rel="stylesheet" type="text/css" href="css/styles.css"/>
+#+options: ^:{}
+#+options: toc:nil
+#+latex_header: \usepackage[margin=0.5in]{geometry}
+#+latex_header: \usepackage{parskip}
+#+latex_header: \usepackage{tocloft}
+#+latex_header: \advance\cftsecnumwidth 0.5em\relax
+#+latex_header: \advance\cftsubsecindent 0.5em\relax
+#+latex_header: \advance\cftsubsecnumwidth 0.5em\relax
+
+#+title: How to install the MATLAB tree-sitter grammar
+#+author: John Ciolfi
+#+date: [2025-11-13]
+
+The MATLAB tree-sitter grammar requires Emacs 30 or later. This is typically installed in
+=~/.emacs.d/tree-sitter/libtree-sitter-matlab.so= (=.dll= on Windows, =.dylib= on Mac).
+
+* Install the Emacs-MATLAB-Mode pre-built matlab tree-sitter grammar
+
+After installing matlab-mode,
+
+ : M-x matlab-ts-grammar-install
+
+This will download the pre-build matlab tree-sitter grammar from
+https://github.com/mathworks/Emacs-MATLAB-Mode/matlab-ts-bin and save to the tree-sitter
+subdirectory of `user-emacs-directory'. For example,
+=~/.emacs.d/tree-sitter/libtree-sitter-matlab.so= (=.dylib= on Mac, =.dll= on Windows). You can
+visit https://github.com/mathworks/Emacs-MATLAB-Mode/matlab-ts-bin to see what source was used to
+produce these binaries.
+
+In addition, =M-x matlab-ts-grammar-install= will save the customizations required for
+=matlab-ts-mode= which leverages the matlab tree-sitter grammar.
+
+* Alternative: Manual Installation
+
+Below we use the location =~/emacs-projects=. You can change this to another location if desired.
+
+As described below, installation consists of two steps
+
+1. Install the MATLAB tree-sitter grammar
+2. Setup Emacs to use the tree-sitter grammar
+
+For Emacs 30, you need to build the MATLAB tree-sitter grammar for ABI 14 because Emacs 30 uses
+version 14 of the tree-sitter application binary interface and as of Sep-2025, the latest
+tree-sitter ABI is 15. There are different methods for installing this.
+
+** Install MATLAB tree-sitter grammar for Emacs 30
+
+*** Method 1 - Install from abi/14 branch
+
+Oct-29-2025 matlab-ts-mode is known to work with matlab tree-sitter v1.2.3 branch [[https://github.com/acristoffers/tree-sitter-matlab/tree/abi/14][abi/14]] at [[https://github.com/acristoffers/tree-sitter-matlab/tree/9a4e65df4bb08e2b019ca2ef16b2d8f3d95ce978][9a4e65d]].
+
++ _Unix_
+
+  Install the C compiler if not installed.  When installing from source, you need to use the correct
+  compiler.
+
+  Debian Emacs was built using gcc and you can get gcc via:
+
+  #+begin_src bash
+    sudo apt install gcc
+    gcc --version
+     # gcc (Debian 12.2.0-14+deb12u1) 12.2.0
+  #+end_src
+
+  Next, ask Emacs to build the grammar using the ABI 14 branch
+
+  : emacs
+  : M-x treesit-install-language-grammar
+  : Language: matlab
+  : There is no recipe for matlab, do you want to build it interactively? (y or n) y
+  : Enter the URL of the Git repository of the language grammar: https://github.com/acristoffers/tree-sitter-matlab
+  : Enter the tag or branch (default: default branch): abi/14
+  : Enter the subdirectory in which the parser.c file resides (default: "src"):
+  : Enter the C compiler to use (default: auto-detect):
+  : Enter the C++ compiler to use (default: auto-detect):
+  : Install to (default: ~/.emacs.d/tree-sitter):
+
++ _Windows_
+
+  Here we assume you've set HOME=C:\Users\YourUserName (corresponding to ~ within filenames in Emacs).
+
+  1. Create %HOME%\emacs-projects\tree-sitter-matlab on the abi/14 branch:
+
+     #+begin_src bash
+       cd %HOME%\emacs-projects
+       git clone https://github.com/acristoffers/tree-sitter-matlab.git
+       cd tree-sitter-matlab
+       git checkout abi/14
+     #+end_src
+
+  2. Install Visual Studio. The [[https://visualstudio.microsoft.com/vs/community/][community version]] should work. Select "Desktop development with C++".
+
+  3. Build
+
+     We run vcvars64.bat to put the compiler, cl.exe on the path. Adjust the location to vcvars64.bat
+     as needed per your installation.
+
+     #+begin_src bash
+       mkdir %HOME%\.emacs.d\tree-sitter
+       cd %HOME%\emacs-projects\tree-sitter-matlab
+       "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
+       cl /LD /I src\tree_sitter src\parser.c src\scanner.c /link /out:%HOME%\.emacs.d\tree-sitter\libtree-sitter-matlab.dll
+     #+end_src
+
+*** Method 2 - Generate the grammar for ABI 14 and install
+
+1. Install C/C++ compiler if not installed. See Method 2 for tips on installing the C/C++ compiler.
+
+2. Install JavaScript Node.js and npm
+
+   - _Debian_
+
+     #+begin_src bash
+       sudo apt update
+       sudo apt install nodejs npm
+       node --version
+       # v18.19.0
+     #+end_src
+
+   - _Windows_
+
+     See https://nodejs.org/ to install Node.js and npm.
+
+3. Download and extract the tree-sitter CLI, https://github.com/tree-sitter/tree-sitter/releases into some
+   location. For example, place it in:
+
+   : ~/emacs-projects/tree-sitter-cli/            (Linux)
+   : %HOME%\emacs-projects\tree-sitter-cli\       (Windows)
+
+   Here we assume you've set HOME=C:\Users\YourUserName (corresponding to ~ within filenames in Emacs).
+
+4. Generate the grammar for ABI 14:
+
+   #+begin_src bash
+     cd ~/emacs-projects           # Unix
+     cd %HOME%\emacs-projects      # Windows
+     git clone https://github.com/acristoffers/tree-sitter-matlab.git
+
+     cd tree-sitter-matlab
+     ~/emacs-projects/tree-sitter-cli/tree-sitter generate --abi 14            # Unix
+     %HOME%/emacs-projects/tree-sitter-cli/tree-sitter generate --abi 14       # Windows
+   #+end_src
+
+5. Build
+
+   - _Unix_
+
+     Ask Emacs to build it:
+
+     : emacs
+     : M-x treesit-install-language-grammar
+     : Language: matlab
+     : There is no recipe for matlab, do you want to build it interactively? (y or n) y
+     : Enter the URL of the Git repository of the language grammar: ~/emacs-projects/tree-sitter-matlab
+     : Enter the tag or branch (default: default branch):
+     : Enter the subdirectory in which the parser.c file resides (default: "src"):
+     : Enter the C compiler to use (default: auto-detect):
+     : Enter the C++ compiler to use (default: auto-detect):
+     : Install to (default: ~/.emacs.d/tree-sitter):
+
+     Alternatively, you can manually build it. For example, on Linux
+
+     #+begin_src bash
+     cd tree-sitter-matlab/src
+     cc -fPIC -O -c -I. parser.c
+     cc -fPIC -O -c -I. scanner.c
+     cc -fPIC -shared parser.o scanner.o -o ~/.emacs.d/tree-sitter/libtree-sitter-matlab.so
+     #+end_src
+
+   - _Windows_
+
+     Follow the same Windows build step as in Method 1.
+
+** Setup Emacs to use the MATLAB tree-sitter grammar
+
+Tell Emacs to use *matlab-ts-mode* for MATLAB files by adding the following to your
+=user-init-file= which is typically =~/.emacs=, or add it to your =site-run-file=
+
+1. Map =matlab-mode= to =matlab-ts-mode=
+
+   : M-x customize-variable RET major-mode-remap-alist RET
+
+   and INS (insert):
+
+   : Key: matlab-mode
+   :    Value: matlab-ts-mode
+
+2. Tell =org-mode= that =#+begin_src matlab ... #end_src= blocks should use *matlab-ts-mode*
+
+   : M-x customize-variable RET org-src-lang-modes RET
+
+   and map matlab to matlab-ts:
+
+    : Language name: matlab
+    : Major mode: matlab-ts
+
+# LocalWords:  showall usepackage parskip tocloft cftsecnumwidth cftsubsecindent cftsubsecnumwidth
+# LocalWords:  libtree dylib workarea ABI langs abi MSys sudo treesit nodejs npm alist lang MELPA
+# LocalWords:  vcvars VC CLI cli

@@ -1,0 +1,157 @@
+#+startup: showall
+
+* Executing commands from electric_pair_single_quote.m:5:9:
+
+  Case1: (t-utils-xr (re-search-forward "'") (print (matlab-ts-mode--electric-pair-inhibit-predicate (char-before))))
+
+- Invoking      : (re-search-forward "'")
+  Start point   :  151
+  Moved to point:  154
+  : 6:2: a'
+  :        ^
+  No buffer modifications
+
+- Invoking      : (print (matlab-ts-mode--electric-pair-inhibit-predicate (char-before)))
+  Start point   :  154
+  No point movement
+  standard-output:
+  #+begin_example
+t
+  #+end_example
+  No buffer modifications
+
+* Executing commands from electric_pair_single_quote.m:8:9:
+
+  Case2: (t-utils-xr (re-search-forward "'") (print (matlab-ts-mode--electric-pair-inhibit-predicate (char-before))))
+
+- Invoking      : (re-search-forward "'")
+  Start point   :  273
+  Moved to point:  283
+  : 9:9: b = "foo'bar"
+  :               ^
+  No buffer modifications
+
+- Invoking      : (print (matlab-ts-mode--electric-pair-inhibit-predicate (char-before)))
+  Start point   :  283
+  No point movement
+  standard-output:
+  #+begin_example
+t
+  #+end_example
+  No buffer modifications
+
+* Executing commands from electric_pair_single_quote.m:11:9:
+
+  Case3: (t-utils-xr (re-search-forward "foo") (insert "'") (print (matlab-ts-mode--electric-pair-inhibit-predicate (char-before))) (delete-region (1- (point)) (point)))
+
+- Invoking      : (re-search-forward "foo")
+  Start point   :  458
+  Moved to point:  465
+  : 12:6: s='foobar'
+  :             ^
+  No buffer modifications
+
+- Invoking      : (insert "'")
+  Start point   :  465
+  Moved to point:  466
+  : 12:7: s='foo'bar'
+  :              ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -9,7 +9,7 @@
+ b = "foo'bar"
+ 
+ % Case3: (t-utils-xr (re-search-forward "foo") (insert "'") (print (matlab-ts-mode--electric-pair-inhibit-predicate (char-before))) (delete-region (1- (point)) (point)))
+-s='foobar'
++s='foo'bar'
+ 
+ % Start string: s2 = ''
+ % Case4: (t-utils-xr (re-search-forward "s2") (insert " = '") (print (matlab-ts-mode--electric-pair-inhibit-predicate (char-before))) (delete-region (- (point) 4) (point)))
+  #+end_src diff
+
+- Invoking      : (print (matlab-ts-mode--electric-pair-inhibit-predicate (char-before)))
+  Start point   :  466
+  No point movement
+  standard-output:
+  #+begin_example
+t
+  #+end_example
+  No buffer modifications
+
+- Invoking      : (delete-region (1- (point)) (point))
+  Start point   :  466
+  Moved to point:  465
+  : 12:6: s='foobar'
+  :             ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -9,7 +9,7 @@
+ b = "foo'bar"
+ 
+ % Case3: (t-utils-xr (re-search-forward "foo") (insert "'") (print (matlab-ts-mode--electric-pair-inhibit-predicate (char-before))) (delete-region (1- (point)) (point)))
+-s='foo'bar'
++s='foobar'
+ 
+ % Start string: s2 = ''
+ % Case4: (t-utils-xr (re-search-forward "s2") (insert " = '") (print (matlab-ts-mode--electric-pair-inhibit-predicate (char-before))) (delete-region (- (point) 4) (point)))
+  #+end_src diff
+
+* Executing commands from electric_pair_single_quote.m:15:9:
+
+  Case4: (t-utils-xr (re-search-forward "s2") (insert " = '") (print (matlab-ts-mode--electric-pair-inhibit-predicate (char-before))) (delete-region (- (point) 4) (point)))
+
+- Invoking      : (re-search-forward "s2")
+  Start point   :  667
+  Moved to point:  670
+  : 16:2: s2
+  :         ^
+  No buffer modifications
+
+- Invoking      : (insert " = '")
+  Start point   :  670
+  Moved to point:  674
+  : 16:6: s2 = '
+  :             ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -13,5 +13,5 @@
+ 
+ % Start string: s2 = ''
+ % Case4: (t-utils-xr (re-search-forward "s2") (insert " = '") (print (matlab-ts-mode--electric-pair-inhibit-predicate (char-before))) (delete-region (- (point) 4) (point)))
+-s2
++s2 = '
+ 
+  #+end_src diff
+
+- Invoking      : (print (matlab-ts-mode--electric-pair-inhibit-predicate (char-before)))
+  Start point   :  674
+  No point movement
+  standard-output:
+  #+begin_example
+nil
+  #+end_example
+  No buffer modifications
+
+- Invoking      : (delete-region (- (point) 4) (point))
+  Start point   :  674
+  Moved to point:  670
+  : 16:2: s2
+  :         ^
+  Buffer modified:
+  #+begin_src diff
+--- start_contents
++++ end_contents
+@@ -13,5 +13,5 @@
+ 
+ % Start string: s2 = ''
+ % Case4: (t-utils-xr (re-search-forward "s2") (insert " = '") (print (matlab-ts-mode--electric-pair-inhibit-predicate (char-before))) (delete-region (- (point) 4) (point)))
+-s2 = '
++s2
+ 
+  #+end_src diff
