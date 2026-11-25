@@ -8,8 +8,9 @@
 ;;
 ;; For each entry in PACKAGES-DIR/packages.el, build an ELPA-style
 ;; package tar from the source directory (leaving out what the
-;; package's .elpaignore lists, moving the contents of :lisp-dir to the
-;; top level as ELPA does, adding NAME-pkg.el and the info manuals),
+;; package's .elpaignore and the :ignored-files of its entry list,
+;; moving the contents of :lisp-dir to the top level as ELPA does,
+;; adding NAME-pkg.el and the info manuals),
 ;; then install it with `package-install-file', which
 ;; generates the autoloads and byte-compiles, as for a package
 ;; downloaded from an archive.  Any error makes Emacs exit non-zero.
@@ -29,16 +30,23 @@
   (or (executable-find name) (error "Program not found: %s" name)))
 
 (defun aquamacs-pkg--entries (dir &optional except)
-  "Top-level entries of DIR as \"./NAME\", leaving out EXCEPT."
+  "Top-level entries of DIR as \"./NAME\", leaving out the names in EXCEPT."
   (mapcar (lambda (f) (concat "./" f))
-          (remove except (directory-files
-                          dir nil directory-files-no-dot-files-regexp))))
+          (seq-difference (directory-files
+                           dir nil directory-files-no-dot-files-regexp)
+                          except)))
 
-(defun aquamacs-pkg--build-tar (name src lisp-dir doc-files tmp)
+(defun aquamacs-pkg--build-tar (name src lisp-dir ignored doc-files tmp)
   "Build NAME's package tar from SRC in directory TMP.
 If LISP-DIR is non-nil, its contents go at the top level of the
-package instead of SRC/LISP-DIR, as in ELPA's tarballs.
+package instead of SRC/LISP-DIR, as in ELPA's tarballs.  IGNORED is
+a file name or a list of them: top-level entries of SRC to leave out
+\(ELPA's :ignored-files).
 Return (TAR . FILES), FILES being the other temporary files created."
+  (setq ignored (ensure-list ignored))
+  (dolist (f ignored)
+    (when (string-search "/" f)
+      (error "%s: only top-level :ignored-files are supported: %s" name f)))
   (let* ((lisp-src (if lisp-dir
                        (file-name-as-directory (expand-file-name lisp-dir src))
                      src))
@@ -83,7 +91,9 @@ Return (TAR . FILES), FILES being the other temporary files created."
                ,@(and lisp-dir
                       `("-C" ,lisp-src ,@(aquamacs-pkg--entries lisp-src)))
                "-C" ,src ,@(aquamacs-pkg--entries
-                            src (and lisp-dir (directory-file-name lisp-dir)))
+                            src (if lisp-dir
+                                    (cons (directory-file-name lisp-dir) ignored)
+                                  ignored))
                "-C" ,tmp ,@(mapcar (lambda (f) (concat "./" (file-name-nondirectory f)))
                                    created))))
     (cons tar created)))
@@ -111,6 +121,7 @@ Return (TAR . FILES), FILES being the other temporary files created."
              (tmp (make-temp-file "aquamacs-pkg-" t))
              (result (aquamacs-pkg--build-tar
                       name src (plist-get (cdr entry) :lisp-dir)
+                      (plist-get (cdr entry) :ignored-files)
                       (plist-get (cdr entry) :doc) tmp)))
         (message "Installing bundled package %s from %s" name (car result))
         (package-install-file (car result))
