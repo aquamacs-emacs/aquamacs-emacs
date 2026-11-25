@@ -376,26 +376,10 @@ specified in `shell-file-name'."
 		     "info:")
   	     (getenv "INFOPATH"))
       (setenv "INFOPATH"))
-  
-;; when INFOPATH is set from outside, it will only load INFOPATH
-
-  (let ((extra-dirs (list
-		     "~/Library/Application Support/Emacs/info"
-		     "/Library/Application Support/Emacs/info"
-		     (concat (mac-resources-path)
-			     "lisp/aquamacs/edit-modes/info")
-		     (concat (mac-resources-path)
-			     "info"))))
-    
-    (setq Info-default-directory-list (append extra-dirs
-				       Info-default-directory-list
-				       ))
-    (setq Info-directory-list nil) ; force reinitialization
-
-    (when (getenv "INFOPATH")
-      (setenv "INFOPATH" (apply 'concat (getenv "INFOPATH")
-				(mapcar (lambda (x) (concat ":" x))
-					extra-dirs))))))
+  ;; The Info directories are set up before packages are activated, in
+  ;; `aquamacs-add-info-directories'.  INFOPATH imported from the login
+  ;; shell is not used, as in GNU Emacs.
+  )
 
 
 (defun mac-add-path-to-exec-path ()

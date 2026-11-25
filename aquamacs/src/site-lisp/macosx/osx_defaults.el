@@ -248,6 +248,23 @@ it should not create any files or directories itself."
      (mail-default-directory
       "~/Library/Application Support/Aquamacs Emacs/Temporary Files"))))
 
+(defun aquamacs-add-info-directories ()
+  "Add the Aquamacs directories to `Info-default-directory-list'.
+This must run before packages are activated: package.el initializes
+`Info-directory-list' from this list when it adds the directories of
+packages that have manuals.  Directories that don't exist are left out
+by `info-initialize'."
+  (let ((resources (file-name-directory (directory-file-name data-directory))))
+    (setq Info-default-directory-list
+          (append (list "~/Library/Application Support/Emacs/info"
+                        "/Library/Application Support/Emacs/info"
+                        (expand-file-name "lisp/aquamacs/edit-modes/info" resources)
+                        (expand-file-name "info" resources)
+                        ;; Homebrew on Apple Silicon (`brew shellenv' puts
+                        ;; it in INFOPATH, which Aquamacs doesn't use).
+                        "/opt/homebrew/share/info")
+                  Info-default-directory-list))))
+
 (defun aquamacs-prepare-filesystem-settings ()
   "Set up file and directory names for Aquamacs.
 This should be called before the user's early-init file in the
@@ -256,6 +273,7 @@ loading the site-start file."
   ;; This was constructed to match the previous code as closely as
   ;; possible.
   (aquamacs-set-file-location-defaults)
+  (aquamacs-add-info-directories)
   (ats "create preference directory and file")
   (aquamacs-create-preferences-dirs)
   (aquamacs-create-preferences-file)
