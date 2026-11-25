@@ -47,16 +47,11 @@
 		       "/usr/local/teTeX/bin/*-apple-darwin-current")
 		      'string<))))
 
-;; make sure auctex is loaded from the correct place,
-;; i.e. the first file in load-path
-;; load the right auctex.el (first one in load-path)
-;; (locate-library "auctex.el" t)
-(load "tex-site" nil nil nil)
-(load "auctex" nil nil nil)
-(load "preview-latex" nil nil nil)
-;; this is not done by default
-;; maybe add a menu option?
-;;(load "preview-latex.el" nil t t)
+;; AUCTeX itself is bundled as a package (aquamacs/packages/auctex,
+;; installed in Contents/Resources/site-lisp/elpa) and set up by
+;; package.el before this file is loaded.  A newer AUCTeX installed by
+;; the user from ELPA takes its place.  This file only holds Aquamacs
+;; defaults and additions.
 
 (aquamacs-set-defaults '(
 			 ( TeX-parse-self t)
@@ -111,29 +106,8 @@
 ;; 		      (split-string (getenv "TEXINPUTS") ":")
 ;; 		      ))))))
 
-(defvar aq-preview-latex-checked nil)
-(defun load-preview-if-ghostscript ()
-  "Loads preview-latex.el in case Ghostscript is installed.
-Only checks once - subsequent calls will not result in any action."
-  (unless aq-preview-latex-checked
-    (with-temp-buffer
-      (shell-command "which pdf2dsc " t)
-      (if (string-match "^no " (buffer-string))
-	   (message
-	    "No Ghostscript (pdf2dsc) found - preview-latex not activated.")
-	(load "preview-latex" nil nil nil)))
-    (setq aq-preview-latex-checked t)) nil)
-
-;; must be done here do initialize
-;; can't be loaded in hook later on.
-(load-preview-if-ghostscript)
-
-;;(autoload 'preview-mode-setup "preview")
-
-
 (defvar LaTeX-mode-hook nil) ;; make sure it's defined
 
-;; (add-hook 'LaTeX-mode-hook 'load-preview-if-ghostscript)
 (add-hook 'LaTeX-mode-hook 'turn-on-reftex)
 (add-hook 'LaTeX-mode-hook 'turn-on-bib-cite)
 (add-hook 'LaTeX-mode-hook (lambda () (TeX-fold-mode t)))
@@ -141,11 +115,6 @@ Only checks once - subsequent calls will not result in any action."
 
 (aquamacs-set-defaults `((LaTeX-mode-hook ,LaTeX-mode-hook)
 			 (TeX-mode-hook ,TeX-mode-hook)))
-
-;; Allow open buffers in latex-mode to be processed identically to new
-;; buffers processed according to text-mode-hook (specifically for
-;; Flyspell)
-(put 'latex-mode 'derived-mode-parent 'text-mode)
 
 ;; this is much slower
 ;; (defun fln (&optional buffer-pos)
@@ -187,7 +156,7 @@ no reference is found, execute the LaTeX View command."
 
 (defun aquamacs-check-for-skim ()
 "Show help message if Skim.app is running."
-  (and (equal major-mode 'latex-mode) (boundp 'TeX-PDF-mode) TeX-PDF-mode
+  (and (memq major-mode '(LaTeX-mode latex-mode)) (boundp 'TeX-PDF-mode) TeX-PDF-mode
        (file-readable-p (expand-file-name
 			 (TeX-master-file (TeX-output-extension))
 			 (and buffer-file-name
@@ -338,5 +307,76 @@ Skim AppleScript protocol."
 
 (setq preview-tb-icon-specs
   `((:type tiff :file ,(concat data-directory "images/" "prvtex24.tiff"))))
+
+;;; preview-latex additions (formerly edits in the bundled preview.el)
+
+(aquamacs-set-defaults '((preview-auto-cache-preamble t)))
+
+(defun aquamacs-preview-inherited-face-attribute (face attribute &optional inherit)
+  "Like `preview-inherited-face-attribute', respecting `face-remapping-alist'.
+Aquamacs's per-mode faces (`aquamacs-autoface-mode') remap the
+default face to another face, which `face-attribute' ignores, so
+previews would otherwise be sized for the wrong font.  Only
+remappings to a single face are followed."
+  (let ((remap (lambda (f)
+                 (let ((to (cdr (assq f face-remapping-alist))))
+                   (if (and to (symbolp to)) to f)))))
+    (face-attribute (funcall remap face) attribute nil
+                    (if (symbolp inherit) (funcall remap inherit) inherit))))
+
+;; Sharp previews on Retina screens: render bitmap previews at twice
+;; the resolution and display them at half size with the standard
+;; `:scale' image property.  SVG previews are left alone; Emacs already
+;; renders SVG at the screen's backing scale.
+(defvar aquamacs-preview-resolution-factor 2
+  "Factor by which preview bitmaps are rendered larger, then scaled down.")
+
+(defun aquamacs-preview-get-dpi (dpi)
+  "Filter for `preview-get-dpi': multiply DPI by the resolution factor."
+  (cons (* aquamacs-preview-resolution-factor (car dpi))
+        (* aquamacs-preview-resolution-factor (cdr dpi))))
+
+(defun aquamacs-preview-scale-image (image type)
+  "Add `:scale' to IMAGE, an image spec of TYPE, unless TYPE is svg."
+  (if (and (eq (car-safe image) 'image) (not (eq type 'svg))
+           (not (plist-member (cdr image) :scale)))
+      (append image (list :scale (/ 1.0 aquamacs-preview-resolution-factor)))
+    image))
+
+(defun aquamacs-preview-create-icon (icon)
+  "Filter for `preview-create-icon'; ICON is (IMAGE FILE TYPE ASCENT BORDER)."
+  (cons (aquamacs-preview-scale-image (car icon) (nth 2 icon)) (cdr icon)))
+
+(defun aquamacs-preview-import-image (orig image)
+  "Around advice for `preview-import-image' (previews restored from saved state)."
+  (let ((result (funcall orig image)))
+    (if (and (consp image) (not (eq (car image) 'image)))
+        (aquamacs-preview-scale-image result (nth 1 image))
+      result)))
+
+;; Previews made with Ghostscript (the default in PDF mode) fail
+;; without it.  Say so clearly instead of failing with a process error.
+(defvar preview-image-type)
+(defvar preview-gs-command)
+(defun aquamacs-preview-check-ghostscript (&rest _)
+  "Signal a clear error if previews need Ghostscript and it isn't installed."
+  (unless (eq preview-image-type 'dvi*)
+    (let ((program (if (or (null preview-gs-command)
+                           (string= (file-name-base preview-gs-command) "rungs"))
+                       "gs"
+                     preview-gs-command)))
+      (unless (executable-find program)
+        (user-error "Previews need Ghostscript (`%s'), which was not found. \
+Install it with MacTeX or with Homebrew (brew install ghostscript)"
+                    program)))))
+
+(with-eval-after-load 'preview
+  (advice-add 'preview-inherited-face-attribute :override
+              #'aquamacs-preview-inherited-face-attribute)
+  (advice-add 'preview-get-dpi :filter-return #'aquamacs-preview-get-dpi)
+  (advice-add 'preview-create-icon :filter-return #'aquamacs-preview-create-icon)
+  (advice-add 'preview-import-image :around #'aquamacs-preview-import-image)
+  (advice-add 'preview-generate-preview :before
+              #'aquamacs-preview-check-ghostscript))
 
 (provide 'auctex-config)
