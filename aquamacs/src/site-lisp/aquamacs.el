@@ -1397,7 +1397,8 @@ we put it on this frame."
    '((package-archives ;; is part of `package' (not loaded)
       (("melpa-stable" . "https://stable.melpa.org/packages/")
        ("melpa" . "https://melpa.org/packages/")
-       ("gnu" . "http://elpa.gnu.org/packages/")))))
+       ("gnu" . "https://elpa.gnu.org/packages/")
+       ("nongnu" . "https://elpa.nongnu.org/nongnu/")))))
 
   ;; -------- EDITING MODES AND UI -------------
 
