@@ -1081,16 +1081,26 @@ If no rgb.txt file is found, return nil."
     fstruct))
 
 (defun htmlize-face-to-fstruct (face)
-  (let* ((face-list (or (and (symbolp face)
-                             (cdr (assq face face-remapping-alist)))
-                        (list face)))
+  (let* ((remapping (and (symbolp face)
+                         (cdr (assq face face-remapping-alist))))
+         ;; Aquamacs: a remapping may also be a single face name, as
+         ;; in `(default . emacs-lisp-mode-default)' (autoface mode),
+         ;; or a single attribute plist.
+         (face-list (cond ((null remapping) (list face))
+                          ((or (symbolp remapping)
+                               (keywordp (car remapping)))
+                           (list remapping))
+                          (t remapping)))
          (fstruct (htmlize-merge-faces
                    (mapcar (lambda (face)
                              (if (symbolp face)
                                  (or (htmlize-get-override-fstruct face)
                                      (htmlize-face-to-fstruct-1 face))
                                (htmlize-attrlist-to-fstruct face)))
-                           (nreverse face-list)))))
+                           ;; Aquamacs: `reverse', not `nreverse', so
+                           ;; that the buffer's `face-remapping-alist'
+                           ;; is not modified.
+                           (reverse face-list)))))
     (when (symbolp face)
       (setf (htmlize-fstruct-css-name fstruct) (htmlize-face-css-name face)))
     fstruct))
