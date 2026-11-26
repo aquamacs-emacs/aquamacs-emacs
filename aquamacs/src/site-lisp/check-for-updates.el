@@ -32,9 +32,14 @@
 
 (eval-when-compile (require 'aquamacs-macros))
 
-(defvar aquamacs-version-check-url "http://aquamacs.org/cgi-bin/currentversion.cgi"
+(defcustom aquamacs-version-check-url "https://aquamacs.org/cgi-bin/currentversion.cgi"
   "URL to check for updates.
-Set to nil to turn off version check.")
+Set to nil to turn off version check.
+Aquamacs sends no information with the check; see
+`aquamacs-check-version-information'."
+  :type '(choice (const :tag "Don't check for updates" nil)
+                 (string :tag "URL"))
+  :group 'Aquamacs)
 
 (defun aquamacs-check-version-information ()
   "Show information regarding privacy."
@@ -42,46 +47,33 @@ Set to nil to turn off version check.")
   (let ((version-check-message
          "Aquamacs - Version update check
 
-        Aquamacs automatically checks for updates and notifies
-	the user if there's something new.  Your privacy: While
-	checking for a new version, Aquamacs contacts an internet
-	server to get the version number - this happens once
-	every 3 days. The server will receive and store the
-	following anonymous connection data: an anonymous but
-	user-specific ID, the number of program starts, the
-	versions of Aquamacs and OS X and the processor type that
-	you're using.  We also receive information about some
-	settings: currently, this is whether you've got
-	`one-buffer-one-frame-mode', `tabbar-mode',
-	`global-smart-spacing-mode' and `smart-spacing-mode'
-	turned on, and the major mode currently used.  Just as
-	during any access to an Internet server, connection
-	details (your IP address and the time of your inquiry)
-	are logged by the server.  This information is used to
-	produce statistics; we will delete the original data
-	after a period of time. The statistics help us develop
-	the application further -- for example, we may decide to
-	continue support for a particular old operating system
-	version.
+Aquamacs checks for updates once every 3 days and tells you
+when a new version is available.  To do this, it downloads a
+small file with the current version numbers from the Aquamacs
+web site (%s),
+which is hosted on GitHub Pages.
 
-	If you would like to disable this check, add the
-	following line to your Aquamacs Preferences file
-	(%s):
+Your privacy: Aquamacs sends no information about you, your
+settings or your use of Aquamacs.  As with any request to a web
+server, the server sees your IP address and the time of the
+request, and Emacs's standard User-Agent header (the Emacs
+version and operating system).
 
-	(setq aquamacs-version-check-url nil)
+To turn the check off, choose \"Don't check for updates\" in
+M-x customize-variable RET aquamacs-version-check-url RET,
+or add the following line to your Aquamacs Preferences file
+(%s):
 
-        The Aquamacs project will never sell or make accessible
-        to anyone outside the project any information that would
-        permit the correlation of personally identifiable data
-        (IP address and time stamp) with any other information
-        transmitted."))
+(setq aquamacs-version-check-url nil)"))
     (with-output-to-temp-buffer (help-buffer)
       (princ (format version-check-message
-                     (last aquamacs-preference-files))))
+                     (or aquamacs-version-check-url "turned off")
+                     (car (last aquamacs-preference-files)))))
     nil))
 
 (defun aquamacs-version--read-xml-tag (tag)
   "Read an XML value for TAG from an XML document string."
+  (goto-char (point-min))
   (condition-case nil
       (if (re-search-forward (format "<%s>\\(.*\\)</%s>" tag tag)
 			     (buffer-end 1) t)
@@ -107,10 +99,10 @@ is a plist of what has happened in the request, as described in
 docstring for `url-retrieve'.  Optional INTERACTIVE-REQUEST
 indicates whether the check was invoked interactively by the user
 or not."
-  ;; guard against failed retrievals/redirects
-  (if (and (buffer-live-p aquamacs-version-check-buffer)
-           (not (plist-member plist :redirect)))
-      (with-current-buffer aquamacs-version-check-buffer
+  ;; guard against failed retrievals; `url-retrieve' calls this in
+  ;; the buffer with the response (after following any redirects)
+  (if (not (plist-get plist :error))
+      (progn
         (let* ((beta-str (if (> aquamacs-user-likes-beta 0) "beta-" "") )
                (server-version (aquamacs-version--read-xml-tag
                                 (concat beta-str "version")))
@@ -164,7 +156,7 @@ or not."
 	(global-set-key  [(control h) (u)] 'aquamacs-download-release))
     (error nil))
 
-  (let ((msg (format "Get the new Aquamacs %s %s now from http://aquamacs.org!%s" v (if beta beta "")
+  (let ((msg (format "Get the new Aquamacs %s %s now from https://aquamacs.org!%s" v (if beta beta "")
 		     (if url (substitute-command-keys "
 Press \\[aquamacs-download-release] to download it.") "")
 		     )))
@@ -284,8 +276,7 @@ transfered data."
 
      (if (or force-check (>= (- today last-update-check)  aquamacs-check-update-time-period))
 	 (progn
-	   (aquamacs-check-for-updates-internal session-id call-number
-						interactively)
+	   (aquamacs-check-for-updates-internal interactively)
 	   (setq last-update-check today)))
      (write-region (concat (number-to-string (+ (if no-new-start 0 1)
 						(or call-number 0))) "\n"
@@ -309,56 +300,22 @@ transfered data."
 ;; "&afpf=" (if aquamacs-auto-frame-parameters-flag "1" "0")
 ;; "&sfpm=" (if smart-frame-positioning-mode "1" "0")
 
-(defun aquamacs-check-for-updates-internal (session-id calls &optional interactively)
+(defun aquamacs-check-for-updates-internal (&optional interactively)
     (when aquamacs-version-check-url
-      ;; do not autoload (avoid messages)
-      (require 'mail-utils)
       (require 'url)
-      (require 'url-parse)
-      (require 'url-methods)
-      (require 'url-cache)
       (condition-case nil
-	    (let ((url (url-generic-parse-url
-			 (concat
-			  aquamacs-version-check-url
-			  "?sess=" (number-to-string (or session-id 0))
-			  "&seq=" (number-to-string (or calls 0))
-			  "&beta=" (number-to-string (or aquamacs-user-likes-beta 0))
-			  "&ver=" (url-encode-string (concat (or aquamacs-version "unknown")
-							     (or aquamacs-minor-version "-")))
-			  "&vbt=" (format-time-string "%Y-%m-%d" emacs-build-time)
-			  "&obof=" (if one-buffer-one-frame-mode "1" "0")
-			  "&tab=" (if tabbar-mode "1" "0")
-			  "&gssm=" (if global-smart-spacing-mode "1" "0")
-			  "&tgssm=" (if (memq 'smart-spacing-mode text-mode-hook) "1" "0")
-			  (if (and buffer-file-name (not (eq major-mode 'fundamental-mode)))
-			      (concat
-			       "&ssm=" (if smart-spacing-mode "1" "0")
-			       "&mm=" (or (symbol-name major-mode) "none"))
-			    "")
-			  "&os="
-			  (url-encode-string
-			   (replace-regexp-in-string
-			    "\[\r\n\]" ""
-			    (with-temp-buffer
-			      (call-process "/usr/bin/uname" nil t nil "-r")
-			      (substring (buffer-string) 0 (min (1- (point-max)) 10)))))
-			  "&cpu="
-			  (url-encode-string
-			   (replace-regexp-in-string
-			    "\[\r\n\]" ""
-			    (with-temp-buffer
-			      (call-process "/usr/bin/uname" nil t nil "-p")
-			      (substring (buffer-string) 0 (min (1- (point-max)) 10)))))))))
-	; HTTP-GET
-	(setq aquamacs-version-check-buffer
-	      (url-http url
-			'aquamacs-compare-version (list nil interactively))) ; nil is empty plist as required
-	; now make sure that the Emacs won't ask to kill this
-	; process when quitting
-	(dolist ( p (process-list))
-	  (if (string-match (elt url 3) (process-name p))
-	      (set-process-query-on-exit-flag p nil))))
+	  (progn
+	    ;; Plain GET without a query string or cookies: the check
+	    ;; sends no information about the user.
+	    (setq aquamacs-version-check-buffer
+		  (url-retrieve aquamacs-version-check-url
+				'aquamacs-compare-version (list interactively)
+				'silent 'inhibit-cookies))
+	    ;; Make sure that Emacs won't ask to kill this process
+	    ;; when quitting.
+	    (let ((p (get-buffer-process aquamacs-version-check-buffer)))
+	      (when p
+		(set-process-query-on-exit-flag p nil))))
 	(error nil)))
   nil)
 
