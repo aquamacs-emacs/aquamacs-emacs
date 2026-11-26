@@ -72,13 +72,6 @@ or `CVS', and any subdirectory that contains a file named `.nosearch'."
 		'nxml-mode 'auto-mode-alist)
 
 
-;; The following takes 100msec, so it's here
-;; (let* ((nxhtml-install-dir (concat default-directory "../lisp/aquamacs/edit-modes/nxhtml/"))
-;;       (load-path (cons nxhtml-install-dir load-path)))
-;;   ;; does not work
-;;   (load "nxhtml-loaddefs"))
-(autoload 'nxhtml-mode "nxhtml/autostart.el" "Major mode for editing XHTML documents." 'interactive nil)
-(autoload 'nxhtml-menu-mode "nxhtml/autostart.el" "Minor mode providing web project management and more." 'interactive nil)
 
 
 ;; JDEE
@@ -118,28 +111,17 @@ or `CVS', and any subdirectory that contains a file named `.nosearch'."
    (erc-mode-line-format "%s %a. %n on %t (%m,%l) %o")
    (erc-header-line-format nil)))
 
-(assq-set-equal "\\.wiki$" 'wikipedia-mode 'auto-mode-alist) 
-(autoload 'wikipedia-mode "wikipedia-mode.el" "Major mode for editing Wikipedia articles." 'interactive nil)
 
 
 
 
 ;; 
-(autoload 'actr-mode "actr-mode" "ACT-R mode" 'interactive nil)
-(add-to-list (quote auto-mode-alist) (quote ("\\.actr\\'" . actr-mode)))
 
 
 
 
 
 
-(aquamacs-set-defaults 
- '((html-helper-mode-uses-JDE nil)))
-(autoload 'html-helper-mode "html-helper-mode" 
-  "major mode for editing HTML source." t)
-(assq-set-equal "\\.html$" 'html-helper-mode 'auto-mode-alist)
-(assq-set-equal "\\.shtml$" 'html-helper-mode 'auto-mode-alist)
-(assq-set-equal "\\(?:<\\?xml\\s +[^>]*>\\)?\\s *<\\(?:!--\\(?:[^-]\\|-[^-]\\)*-->\\s *<\\)*\\(?:!DOCTYPE\\s +[^>]*>\\s *<\\s *\\(?:!--\\(?:[^-]\\|-[^-]\\)*-->\\s *<\\)*\\)?[Hh][Tt][Mm][Ll]" 'html-helper-mode 'magic-mode-alist)
 (defun smart-dnd-html ()
    (smart-dnd-setup
     '(
@@ -151,12 +133,6 @@ or `CVS', and any subdirectory that contains a file named `.nosearch'."
       (".*" . "<a href=\"%r\">%f</a>\n")
       )))
 (add-hook 'html-mode-hook 'smart-dnd-html)
- 
-(autoload 'javascript-mode "javascript-mode" "JavaScript mode" t)
-(assq-set-equal "\\.js$" 'javascript-mode 'auto-mode-alist)
-
-;; do we need to distinguish?
-(autoload 'rails-minor-mode "rails.el" "Enter Ruby on Rails mode" 'interactive nil)
 
 ;; Objective C
 
@@ -203,22 +179,9 @@ or `CVS', and any subdirectory that contains a file named `.nosearch'."
 
 (add-to-list (quote interpreter-mode-alist) (quote ("jython" . jython-mode)))
 
-(autoload 'prolog-mode "prolog.el" "Major mode for editing Prolog code." 'interactive nil)
 
 
 (autoload (quote jython-mode) "python-mode"
   "Major mode for editing Jython/Jython files." t)
 
-(autoload 'visual-basic-mode "visual-basic-mode" "Visual Basic mode." t)
-(assq-set-equal "\\.\\(frm\\|bas\\|cls\\)$" 
-		'visual-basic-mode 'auto-mode-alist)
 
-(autoload 'enable-paredit-mode "paredit"
-  "Turn on pseudo-structural editing of Lisp code.")
-(autoload 'paredit-mode "paredit"
-  "Minor mode for pseudo-structurally editing Lisp code.")
-
-(autoload 'dart-mode "dart-mode"
-  "Major mode for editing Dart files." t)
-(assq-set-equal "\\.dart$"
-		'dart-mode 'auto-mode-alist)

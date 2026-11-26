@@ -187,8 +187,6 @@ using `aquamacs-recent-major-modes' and `aquamacs-known-major-modes'."
     java-mode
     (javascript-mode . "JavaScript")
     (html-mode . "HTML")
-    (html-helper-mode . "HTML (Helper)")
-    (nxhtml-mode . "nXhtml")
     (latex-mode . "LaTeX")
     lisp-interaction-mode 
     emacs-lisp-mode 
@@ -196,7 +194,6 @@ using `aquamacs-recent-major-modes' and `aquamacs-known-major-modes'."
     c-mode 
     (objc-mode . "Objective C")
     org-mode
-    wikipedia-mode
     c++-mode 
     (cperl-mode . "Perl")
     (php-mode . "PHP")
