@@ -102,7 +102,6 @@ The individual elisp files are listed first, then the subdirectories.
 - aquamacs-tool-bar.el :: Implements the Aquamacs toolbar.
 - aquamacs-tools.el :: Miscellaneous helper functions.
 - aquamacs.el :: Aquamacs startup code.
-- better-buffer-menu.el :: "Better buffer menu code", but says it doesn't work yet. Investigate status.
 - check-for-updates.el :: Checks for new versions.
 - follow-mouse.el :: Automatically select window by where the mouse goes.
 - load-emacs-plugins.el :: Part of the initialization flow to load plugin code
@@ -110,7 +109,6 @@ The individual elisp files are listed first, then the subdirectories.
 - localization.el :: Localization hooks for Aquamacs, mostly for menus and help(?).
 - mode-preloads.el :: Code to prepare for loading mode packages (e.g., ESS)
 - one-buffer-one-frame.el :: Implements the mode of the same name.
-- pager.el :: Implements different method of scrolling.
 - site-start.el :: Starting point for Aquamacs initialization using the site-start machinery.
 - smart-frame-positioning.el :: Tries to be smart about positioning new frames to avoid overlap.
 - subdirs.el :: Adds subdirectories to load-path.
@@ -128,7 +126,6 @@ In general, to update the external packages, the steps are:
 These packages are organized first in a list of those in a single package, then with subheadings for the subdirectories.
 *** Some add-ons that come in a single file, in src/site-lisp
 - edit-modes :: Contains bundled packages from external sources. See that list below.
-- filladapt.el :: Patched version of filladapt. Now on ELPA: http://elpa.gnu.org/packages/filladapt.html. (As of 2021-05-29, updated bundled version to 2.12.2.)
 - smart-dnd.el :: User-configurable drag-n-drop features. Was at EmacsWiki at https://www.emacswiki.org/emacs/smart-dnd.el; now seems to be at https://github.com/zenitani/elisp/blob/master/smart-dnd.el. As of 2021-05-29, updated to latest version. It is possible that some Aquamacs fixes or changes were lost.
 - htmlize.el :: Convert buffer text to HTML. Current version at https://www.emacswiki.org/emacs/Htmlize. Not updated in Aquamacs 3.6, because it's essential to Aquamacs printing and I don't want to risk getting the merge wrong now.
 *** color-theme: a group of files in src/site-lisp
@@ -185,17 +182,14 @@ These are Mac-specific code needed for Aquamacs.
 - aquamacs-mac-fontsets.el :: Fontsets for Aquamacs on the Mac
 - aquamacs-menu.el :: Redefines the menu bar.
 - aquamacs-mule.el :: Language-specific settings for Aquamacs
-- carbon-font.el :: Defines multilingual fontsets for Carbon Emacs
 - cocoa-compatibility.el :: Some compatibility functions for the Emacs main code. May or may not be applicable at this point.
 - emulate-mac-keyboard-mode.el :: Special emulation mappings for Mac keyboards.
-- fixed-width-fontset.el :: Fixed-width multilingual fontsets for Emacs on Mac and Windows.
 - mac-extra-functions.el :: Additional functions for Emacs on the Mac
 - mac-print.el :: Code for printing on the Mac. Depends on htmlize.
 - osx_defaults.el :: Settings to approximate Mac application standard defaults in Aquamacs
 - osxkeys.el ::  Mac keyboard shortcuts
 *** oneonone
-Elisp files for the oneoneone package, which is just larger than most.
-There's a lot going on with it, at https://www.emacswiki.org/emacs/OneOnOneEmacs. I think this may be more important to out-of-the-box Aquamacs, so I don't want to touch it without more care. Deferring for now.
+Drew Adams libraries from EmacsWiki (https://www.emacswiki.org/emacs/OneOnOneEmacs). Aquamacs uses fit-frame and frame-cmds (with frame-fns, and strings, misc-fns and thingatpt+, which frame-cmds loads if present); the copies are from 2015-2016 and frame-cmds has Aquamacs changes. The unused ones (oneonone itself, autofit-frame, frame+, hexrgb, files+, icomplete+) were removed for Aquamacs 4. Replacing the rest with built-in functions is planned after Aquamacs 4 (aq-notes 20261127T130000).
 *** tabbar
 Implementation of the tabbar for Aquamacs. For some reason, the revive.el package is also in this directory.
 *** util/nlinum
