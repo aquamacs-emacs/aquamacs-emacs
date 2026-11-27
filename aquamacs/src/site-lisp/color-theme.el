@@ -153,7 +153,7 @@ of a color theme."
   "Regexp that matches variable names.
 Only variables that match this regexp can be changed as part of a color
 theme.  In addition to matching this name, the variables have to be user
-variables (see function `user-variable-p')."
+variables (see function `custom-variable-p')."
   :type 'regexp
   :group 'color-theme)
 
@@ -881,12 +881,12 @@ frame parameters returned must match `color-theme-legal-frame-parameters'."
   "Return a list of variable settings usable in a color theme.
 Such an alist may be installed by `color-theme-install-variables'.
 The variable names must match `color-theme-legal-variables', and the
-variable must be a user variable according to `user-variable-p'."
+variable must be a user variable according to `custom-variable-p'."
   (let ((vars)
 	(val))
     (mapatoms (lambda (v)
 		(and (boundp v)
-		     (user-variable-p v)
+		     (custom-variable-p v)
 		     (string-match color-theme-legal-variables
 				   (symbol-name v))
 		     (setq val (eval v))
