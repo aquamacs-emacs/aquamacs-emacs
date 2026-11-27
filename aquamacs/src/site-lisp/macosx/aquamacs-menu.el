@@ -1447,6 +1447,11 @@ that should be represented in the Aquamacs menus."
                 (defun show-refcard-fr-refcard () 
                   (interactive)
                   (show-refcard "fr-refcard.pdf"))))
+(define-key menu-bar-help-refcards-menu [fr-survival]
+             (list 'menu-item "Carte de survie pour GNU Emacs"
+                (defun show-refcard-fr-survival ()
+                  (interactive)
+                  (show-refcard "fr-survival.pdf"))))
 (define-key menu-bar-help-refcards-menu [dired-ref]
              (list 'menu-item "Dired Reference Card"
                 (defun show-refcard-dired-ref () 
@@ -1472,19 +1477,34 @@ that should be represented in the Aquamacs menus."
                 (defun show-refcard-refcard () 
                   (interactive)
                   (show-refcard "refcard.pdf"))))
+(define-key menu-bar-help-refcards-menu [survival]
+             (list 'menu-item "GNU Emacs Survival Card"
+                (defun show-refcard-survival ()
+                  (interactive)
+                  (show-refcard "survival.pdf"))))
 (define-key menu-bar-help-refcards-menu [pt-br-refcard]
              (list 'menu-item "GNU Emacs: Cart\~ao de Refer\^encia"
                 (defun show-refcard-pt-br-refcard () 
                   (interactive)
                   (show-refcard "pt-br-refcard.pdf"))))
-(define-key menu-bar-help-refcards-menu [orgcard]
-             (list 'menu-item "Org-Mode Reference Card (1/2)"
-                (defun show-refcard-orgcard () 
+(define-key menu-bar-help-refcards-menu [gnus-refcard]
+             (list 'menu-item "Gnus Reference Card"
+                (defun show-refcard-gnus-refcard ()
                   (interactive)
-                  (show-refcard "orgcard.pdf"))))
+                  (show-refcard "gnus-refcard.pdf"))))
+(define-key menu-bar-help-refcards-menu [sk-survival]
+             (list 'menu-item "Karta pre prežitie s GNU Emacsom"
+                (defun show-refcard-sk-survival ()
+                  (interactive)
+                  (show-refcard "sk-survival.pdf"))))
+(define-key menu-bar-help-refcards-menu [cs-survival]
+             (list 'menu-item "Karta pro přežití s GNU Emacsem"
+                (defun show-refcard-cs-survival ()
+                  (interactive)
+                  (show-refcard "cs-survival.pdf"))))
 (define-key menu-bar-help-refcards-menu [orgcard]
-             (list 'menu-item "Org-Mode Reference Card (2/2)"
-                (defun show-refcard-orgcard () 
+             (list 'menu-item "Org-Mode Reference Card"
+                (defun show-refcard-orgcard ()
                   (interactive)
                   (show-refcard "orgcard.pdf"))))
 (define-key menu-bar-help-refcards-menu [pl-refcard]
@@ -1507,6 +1527,11 @@ that should be represented in the Aquamacs menus."
                 (defun show-refcard-cs-dired-ref () 
                   (interactive)
                   (show-refcard "cs-dired-ref.pdf"))))
+(define-key menu-bar-help-refcards-menu [ru-refcard]
+             (list 'menu-item "Справочник команд GNU Emacs"
+                (defun show-refcard-ru-refcard ()
+                  (interactive)
+                  (show-refcard "ru-refcard.pdf"))))
 
 (define-key-after menu-bar-help-menu [menu-refcards]
   `(menu-item "Printable Reference Cards" 
