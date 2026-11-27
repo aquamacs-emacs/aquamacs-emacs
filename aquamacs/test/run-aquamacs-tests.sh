@@ -59,6 +59,9 @@ cat > "${DRIVER}" <<'EOF'
                     (write-region (concat (apply #'format-message fmt args) "\n")
                                   nil report t 'silent)))
                 '((name . aquamacs-test-driver--report)))
+    ;; When a test fails, ERT visits the test file to report its line;
+    ;; a local-variables prompt there would block the run.
+    (setq enable-local-variables :safe)
     (condition-case err
         (progn
           (require 'ert)
