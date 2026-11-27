@@ -192,8 +192,17 @@ This variable is changed to reflect the needed fontsets."
      (setq aquamacs-additional-fontsets standard-fontsets))
    (aquamacs-create-additional-fontsets)))
 
-(if (or (not (boundp 'aquamacs-additional-fontsets)) aquamacs-additional-fontsets)
-    (add-hook 'after-init-hook 'aquamacs-create-customization-fontsets))
+;; Aquamacs 4: `create-aquamacs-fontset' has done nothing since the
+;; Carbon port was dropped (Aquamacs 2.0): it calls
+;; `create-fontset-from-mac-roman-font', which no longer exists, and
+;; the error is ignored.  The functions stay defined so that old
+;; Preferences files that call them don't fail, but nothing runs at
+;; startup any more.  This file is to be removed after the Aquamacs 4
+;; release.
+(dolist (fn '(create-aquamacs-fontset
+              aquamacs-create-additional-fontsets
+              aquamacs-create-customization-fontsets))
+  (make-obsolete fn nil "Aquamacs 4.0"))
   
 ;; want more fonts? 
 ;; (print-elements-of-list (x-list-fonts "*arial*"))

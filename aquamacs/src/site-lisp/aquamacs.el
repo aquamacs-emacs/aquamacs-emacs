@@ -233,23 +233,6 @@ Separate paths from file names with --."
 
 ;; add to default-frame-alist:  (internal-border-width . 0)
 
-  ;; create fontsets where needed
-    (mapc
-     (lambda (font-string)
-       (when (and font-string (string-match "^fontset-\\([a-z]+\\)\\([0-9]+\\)$" font-string))
-         (let ((font (intern (match-string 1 font-string)))
-               (size (list (string-to-number (match-string 2 font-string)))))
-
-           (let ((font-alist  '((monaco "apple" "Monaco*" "medium" "r" "normal")
-                                (lucida  "apple" "Lucida Grande*" "medium" "r" "normal")
-                                (lucida_typewriter "apple" "Lucida sans typewrite*" "medium" "r" "normal")
-                                (lucida_console  "apple" "Lucida console*" "medium" "r")
-                                (courier "courier*" "medium" "r" nil)
-                                (vera_mono "bitstream vera sans mono" "medium" "r" "normal"))))
-             (require 'aquamacs-mac-fontsets)
-             (apply #'create-aquamacs-fontset (append (cdr (assq font font-alist)) (list size) (list (symbol-name font))))))))
-     (list (cdr-safe (assq 'font default-frame-alist)) (cdr-safe (assq 'font special-display-frame-alist))))
-
 
     (if (boundp 'mac-reverse-ctrl-meta)
         (message "Warning: `mac-reverse-ctrl-meta' is not used any more from
