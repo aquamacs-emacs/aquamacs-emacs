@@ -1732,7 +1732,7 @@ be a cons cell (LINENUMBER . COLUMNNUMBER)."
       ;; OK, we know next-buffer is live, let's display and select it.
       (if (functionp server-window)
 	  (funcall server-window next-buffer)
-	(let ((win (if (eq (window-buffer (selected-frame)) next-buffer)
+	(let ((win (if (eq (window-buffer (selected-window)) next-buffer)
                        (selected-window)
                      (get-buffer-window next-buffer
                                         (if this-frame-only nil 0)))))
