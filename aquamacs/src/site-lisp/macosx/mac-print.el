@@ -289,9 +289,11 @@ copied into the clipboard for use in another application."
 (defun copy-as-pdf (beg end)
   "Copies the region formatted into the clipboard.
 The region is rendered as PDF and is
-copied into the clipboard for use in another application."
+copied into the clipboard for use in another application,
+together with the HTML and the plain text."
    (interactive "r")
-   (aquamacs-copy-formatted-internal beg end '(pdf)))
+   ;; `pdf' must come first: it replaces the clipboard contents.
+   (aquamacs-copy-formatted-internal beg end '(pdf text)))
 
 (defun aquamacs-copy-formatted-internal (beg end formats)
   "Copies the region formatted in FORMATS into the clipboard.
@@ -302,24 +304,28 @@ FORMATS is a list of `text', `html', `rtf', or `pdf'."
       (let ((text (buffer-substring beg end))
             (select-enable-clipboard t)
             (buf (aquamacs-convert-to-html-buffer beg end)))
-	;; externally store text as text
-	(with-current-buffer buf	
-	  ;; internally (not externally) store the HTML
+	(with-current-buffer buf
+	  ;; Put the plain text in the kill ring (not on the clipboard;
+	  ;; the formats below go there), so that yanking in Aquamacs
+	  ;; gives the text, not the HTML source.
 	  (let ((interprogram-cut-function nil))
-	    (copy-region-as-kill (point-min) (point-max)))
+	    (kill-new text))
 	  ;; externally add formats to the pasteboard
           (ns-store-selection-internal 'CLIPBOARD nil nil) ;; delete pasteboard
 	  ;; HTML first, then RTF  (MS Word fails to paste otherwise)
           (mapc (lambda (type)
                   (cond ((eq 'text type)
-                         (ns-store-selection-internal 'CLIPBOARD text 'text))
+                         ;; `TEXT' is the plain-text pasteboard type;
+                         ;; lower-case `text' would be a type named "text".
+                         (ns-store-selection-internal 'CLIPBOARD text 'TEXT))
                         ((eq 'html type)
                          (ns-store-selection-internal 'CLIPBOARD (buffer-string) 'html))
                         ((eq 'rtf type)
                          (ns-store-selection-internal 'CLIPBOARD (aquamacs-html-to-rtf (buffer-string)) 'rtf))
                         ((eq 'pdf type)
-                         ;; to do, return PDF as a string as with the others
-                         ;; this overwrites the clipboard, so we cannot combine PDF and other formats
+                         ;; This replaces the clipboard contents with
+                         ;; PDF and HTML, so it must come first in
+                         ;; FORMATS; later formats are added to it.
                          (aquamacs-render-to-pdf (current-buffer) (window-pixel-width (selected-window)) 100))))
                 formats)
 	(kill-buffer buf))

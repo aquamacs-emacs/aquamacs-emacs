@@ -142,14 +142,67 @@ DEFUN ("aquamacs-html-to-rtf", Faquamacs_html_to_rtf,
 }
 
 
+/* Aquamacs: aquamacs-render-to-pdf uses WKWebView.  The legacy
+   WebView it used before produces an empty PDF on current macOS.
+   WKWebView loads and renders asynchronously; this delegate records
+   when loading has finished.  */
+@interface AquamacsPDFLoadDelegate : NSObject <WKNavigationDelegate>
+{
+@public
+  BOOL done;
+  BOOL failed;
+}
+@end
+
+@implementation AquamacsPDFLoadDelegate
+- (void)webView: (WKWebView *)webView
+didFinishNavigation: (WKNavigation *)navigation
+{
+  done = YES;
+}
+
+- (void)webView: (WKWebView *)webView
+didFailNavigation: (WKNavigation *)navigation
+      withError: (NSError *)error
+{
+  failed = YES;
+  done = YES;
+}
+
+- (void)webView: (WKWebView *)webView
+didFailProvisionalNavigation: (WKNavigation *)navigation
+      withError: (NSError *)error
+{
+  failed = YES;
+  done = YES;
+}
+@end
+
+/* Run the run loop until CONDITION returns true or TIMEOUT seconds
+   have passed.  Return whether CONDITION became true.  */
+static BOOL
+aquamacs_run_loop_until (BOOL (^condition) (void), double timeout)
+{
+  NSDate *limit = [NSDate dateWithTimeIntervalSinceNow: timeout];
+  while (!condition ())
+    {
+      if ([limit timeIntervalSinceNow] <= 0)
+	return NO;
+      [[NSRunLoop currentRunLoop]
+	runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.02]];
+    }
+  return YES;
+}
+
 DEFUN ("aquamacs-render-to-pdf", Faquamacs_render_to_pdf, Saquamacs_render_to_pdf,
        0, 3, "",
        doc: /* Render HTML buffer SOURCE to PDF.
-               If successful, resulting PDF (and the input HTML) are put
-               on the pasteboard.*/)
+               The page is WIDTH pixels wide and as tall as the content
+               (at least HEIGHT).  If successful, the resulting PDF (and
+               the input HTML) are put on the pasteboard, replacing its
+               contents.*/)
   (Lisp_Object source, Lisp_Object width, Lisp_Object height)
 {
-  struct frame *f;
   check_window_system (NULL);
   CHECK_FIXNAT(width);
   CHECK_FIXNAT(height);
@@ -158,13 +211,6 @@ DEFUN ("aquamacs-render-to-pdf", Faquamacs_render_to_pdf, Saquamacs_render_to_pd
       error ("Must give buffer as source for aquamacs-render-to-pdf.");
     }
 
-  block_input();
-
-  WebView *htmlPage = [[WebView alloc] initWithFrame:NSMakeRect(0,0,XFIXNUM (width),XFIXNUM (height))
-					   frameName:@"myFrame"
-					   groupName:@"myGroup"];
-
-  /* Render HTML */
   struct buffer *old_buffer = NULL;
   if (XBUFFER (source) != current_buffer)
     {
@@ -175,71 +221,73 @@ DEFUN ("aquamacs-render-to-pdf", Faquamacs_render_to_pdf, Saquamacs_render_to_pd
   if (old_buffer)
     set_buffer_internal_1 (old_buffer);
 
-  [[htmlPage mainFrame] loadHTMLString:
-	[NSString stringWithUTF8String: SDATA (string)] /* is copied */
-			       baseURL:[NSURL fileURLWithPath: [[NSBundle mainBundle] resourcePath]]];
+  block_input();
 
-  /* In this case, let's just wait until it's finished. */
-  double current_time = [[NSDate date] timeIntervalSinceReferenceDate];
-  while ([htmlPage  estimatedProgress] > 0.00) {
-    if ([[NSDate date] timeIntervalSinceReferenceDate] - current_time >= .6)
-      break;
-    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
-  }
-  if ([htmlPage  estimatedProgress] > 0.00)
+  NSString *html = [NSString stringWithLispString: string];
+  double page_width = XFIXNUM (width);
+  WKWebView *htmlPage
+    = [[WKWebView alloc] initWithFrame: NSMakeRect (0, 0, page_width,
+						    XFIXNUM (height))];
+  AquamacsPDFLoadDelegate *delegate = [[AquamacsPDFLoadDelegate alloc] init];
+  htmlPage.navigationDelegate = delegate;
+
+  [htmlPage loadHTMLString: html
+		   baseURL: [NSURL fileURLWithPath:
+				     [[NSBundle mainBundle] resourcePath]]];
+  BOOL loaded = aquamacs_run_loop_until (^{ return delegate->done; }, 5.0)
+    && !delegate->failed;
+
+  /* Make the view as tall as the content, so that the PDF is a single
+     page with all of it.  */
+  __block double content_height = 0;
+  if (loaded)
     {
-      unblock_input();
-      [htmlPage release];
-      error ("Rendering failed (timeout).");
+      __block BOOL measured = NO;
+      [htmlPage evaluateJavaScript:
+		  @"Math.max(document.body.scrollHeight,"
+		  " document.documentElement.scrollHeight)"
+		 completionHandler: ^(id result, NSError *err) {
+	  if ([result isKindOfClass: [NSNumber class]])
+	    content_height = [result doubleValue];
+	  measured = YES;
+	}];
+      aquamacs_run_loop_until (^{ return measured; }, 5.0);
+    }
+  if (content_height < XFIXNUM (height))
+    content_height = XFIXNUM (height);
+
+  __block NSData *pdfData = nil;
+  if (loaded)
+    {
+      __block BOOL finished = NO;
+      [htmlPage setFrameSize: NSMakeSize (page_width, content_height)];
+      WKPDFConfiguration *config = [[WKPDFConfiguration alloc] init];
+      config.rect = NSMakeRect (0, 0, page_width, content_height);
+      [htmlPage createPDFWithConfiguration: config
+			 completionHandler: ^(NSData *data, NSError *err) {
+	  pdfData = [data retain];
+	  finished = YES;
+	}];
+      aquamacs_run_loop_until (^{ return finished; }, 10.0);
+      [config release];
     }
 
-  //get the rect for the rendered frame
-  NSRect webFrameRect = [[[[htmlPage mainFrame] frameView] documentView] frame];
-  //get the rect of the current webview
-  NSRect webViewRect = [htmlPage frame];
+  htmlPage.navigationDelegate = nil;
+  [htmlPage release];
+  [delegate release];
 
-  //calculate the new frame
-  NSRect newWebViewRect = NSMakeRect(webViewRect.origin.x,
-                                     webViewRect.origin.y - (NSHeight(webFrameRect) - NSHeight(webViewRect)),
-				     NSWidth(webViewRect),
-				     NSHeight(webFrameRect));
-  //set the frame
-  [htmlPage setFrame:newWebViewRect];
+  if (pdfData == nil)
+    {
+      unblock_input();
+      error (loaded ? "Rendering failed." : "Rendering failed (timeout).");
+    }
 
-  NSRect bounds = [[[[htmlPage mainFrame]frameView]documentView]
-                    bounds];
-
-  /* Alternative way of doing this, via Javascript ...
-     NSString *actualHeightStr = [htmlPage stringByEvaluatingJavaScriptFromString:@"(function(){var a=document.body,b=document.documentElement;return Math.max(a.scrollHeight,b.scrollHeight)})();"];
-     int actualHeight = [actualHeightStr integerValue];
-     NSString *actualWidthStr = [htmlPage stringByEvaluatingJavaScriptFromString:@"(function(){var a=document.body,b=document.documentElement;return Math.max(a.scrollWidth,b.scrollWidth)})();"];
-     int actualWidth = [actualWidthStr integerValue];
-     NSLog(actualWidthStr);
-     NSLog(actualHeightStr);
-     if (actualHeight > 0) // JS above worked as intended
-     {
-     bounds.size.height = actualHeight;
-     }
-     if (actualWidth > 0) // JS above worked as intended
-     {
-     bounds.size.width = actualWidth;
-     }
-
-  */
-
-  /* Note: we could also just use writePDFInsideRect:toPasteboard:
-     but we're concurrently writing HTML as well. */
-
-  NSData *viewImageData=[[[[htmlPage mainFrame] frameView] documentView]
-			  dataWithPDFInsideRect:bounds];
-  PDFDocument *pdf = [[PDFDocument alloc] initWithData:viewImageData];
   NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
   [pasteboard clearContents];
-  [pasteboard declareTypes:[NSArray arrayWithObjects:NSPDFPboardType, NSHTMLPboardType, nil] owner:nil];
-  [pasteboard setData:[pdf dataRepresentation] forType:NSPDFPboardType];
-  [pasteboard setData:[NSData dataWithBytes: SDATA (string) length:strlen(SDATA (string))] forType:NSHTMLPboardType];
-  [pdf release];
-  [htmlPage release];
+  [pasteboard declareTypes:[NSArray arrayWithObjects:NSPasteboardTypePDF, NSPasteboardTypeHTML, nil] owner:nil];
+  [pasteboard setData:pdfData forType:NSPasteboardTypePDF];
+  [pasteboard setString:html forType:NSPasteboardTypeHTML];
+  [pdfData release];
   unblock_input();
   return Qnil;
 }
