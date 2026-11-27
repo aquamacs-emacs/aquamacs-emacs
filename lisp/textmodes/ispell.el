@@ -2528,7 +2528,7 @@ quit          spell session exited."
 
 (defun ispell--run-on-word (word)
   "Run ispell on WORD."
-  (if (string= ispell-program-name "NSSpellCheck")
+  (if (string= ispell-program-name "NSSpellChecker")
       (ns-spellchecker-parse-output word)
     (ispell-send-string "%\n")	; Put the speller in verbose mode.
     (ispell-send-string (concat "^" word "\n"))
@@ -4756,8 +4756,8 @@ Both should not be used to define a buffer-local dictionary."
       (ispell-kill-ispell t))
   ;; Actually start a new ispell process, because we need
   ;; to send commands now to specify the local words to it.
-  (if (not (string= ispell-program-name "NSSpellChecker"))
-      (ispell-init-process)
+  (unless (string= ispell-program-name "NSSpellChecker")
+    (ispell-init-process)
     (dolist (session-localword ispell-buffer-session-localwords)
       (ispell-send-string (concat "@" session-localword "\n")))
     (or ispell-buffer-local-name
@@ -4839,10 +4839,9 @@ Both should not be used to define a buffer-local dictionary."
 ;;; Add support for using the Mac OS spellchecker
 ;;; defvars are near the top of the file
 
-;; Forward declaration: this variable is defined in flyspell.el.
-;; Declaring it here ensures the byte compiler treats it as a
-;; dynamic (special) variable, not a free lexical variable.
-(defvar flyspell-ns-session-words)
+;; Documented in flyspell.el.  Defined here as well because
+;; `ns-spellchecker-parse-output' uses it before flyspell is loaded.
+(defvar flyspell-ns-session-words nil)
 
 (defun ns-spellchecker-parse-output (word)
   "NSSpellChecker replacement for ispell-parse-output.  Spellcheck WORD
