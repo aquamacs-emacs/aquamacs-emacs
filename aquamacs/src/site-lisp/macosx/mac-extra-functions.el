@@ -286,6 +286,11 @@ end tell"
 specified in `shell-file-name'."
   
   (setq environment-temp-file (make-temp-file "envvar-"))
+  ;; `make-temp-file' creates the file, but the file must only exist
+  ;; once the shell has finished (it writes FILE.tmp, then renames it),
+  ;; or `mac-read-environment-vars-from-shell-2' reads it empty and the
+  ;; retry in `aquamacs-setup' never runs.
+  (delete-file environment-temp-file)
   ;; running the shell with -l (to load the environment)
   (let ((default-directory "~/"))	; ensure it can be executed
   
