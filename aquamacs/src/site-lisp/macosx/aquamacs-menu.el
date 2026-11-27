@@ -770,41 +770,26 @@ contains `turn-on-auto-fill', `turn-on-word-wrap' or `auto-detect-wrap'."
 
 ;; in edit menu
 
-(when (< emacs-major-version 23)
-  (define-key menu-bar-search-menu [case-fold-search]
-    (menu-bar-make-toggle toggle-case-fold-search case-fold-search
-			  "Case-Insensitive Search"
-			  "Case-Insensitive Search %s"
-			  "Ignore letter-case in search")))
-
 (when initial-window-system
-    (require 'aquamacs-frame-setup)
-    (define-key-after menu-bar-options-menu [tabbar]
-      (menu-bar-make-mm-toggle
-       tabbar-mode
-       "Show Tabs"
-       "Open a new tab for each new buffer.") 'edit-options-separator)
-    (define-key-after menu-bar-options-menu [oneonone]
-      (menu-bar-make-mm-toggle 
-       one-buffer-one-frame-mode
-       "Show Buffers in New Frames"
-       "Make new frames to switch or pop to other buffers.") 'tabbar)
-    ;; (define-key-after menu-bar-options-menu [obof-separator] '(menu-item "--") 'oneonone)
-    )
+  (require 'aquamacs-frame-setup)
+  (define-key-after menu-bar-options-menu [tabbar]
+    (menu-bar-make-mm-toggle
+     tabbar-mode
+     "Show Tabs"
+     "Open a new tab for each new buffer.") 'edit-options-separator)
+  (define-key-after menu-bar-options-menu [oneonone]
+    (menu-bar-make-mm-toggle
+     one-buffer-one-frame-mode
+     "Show Buffers in New Frames"
+     "Make new frames to switch or pop to other buffers.") 'tabbar)
+  ;; (define-key-after menu-bar-options-menu [obof-separator] '(menu-item "--") 'oneonone)
+  )
 
 (define-key menu-bar-options-menu [showhide]
   (list 'menu-item "User Interface" menu-bar-showhide-menu))
 
 (define-key menu-bar-showhide-menu [mac-font-panel-mode] nil)
 
-(when (< emacs-major-version 23)
-  (define-key menu-bar-options-menu [highlight-paren-mode] nil)
-  (define-key menu-bar-options-menu [highlight-separator] nil)
-  (define-key-after menu-bar-showhide-menu [highlight-separator] '("--"))
-  (define-key-after menu-bar-showhide-menu [highlight-paren-mode]
-    (menu-bar-make-mm-toggle show-paren-mode
-			     "Paren Match Highlighting"
-			     "Highlight matching/mismatched parentheses at cursor (Show Paren mode)")))
 (define-key-after menu-bar-showhide-menu [hl-line-mode]
   (menu-bar-make-mm-toggle global-hl-line-mode
 			   "Line Highlighting"
@@ -816,12 +801,6 @@ contains `turn-on-auto-fill', `turn-on-word-wrap' or `auto-detect-wrap'."
       (menu-bar-make-mm-toggle global-show-newlines-mode
 			       "Show Newlines"
 			       "Show hard newlines") 'highlight-paren-mode))
-
-
-(when (< emacs-major-version 23)
-  (define-key menu-bar-options-menu [blink-cursor-mode] nil)
-  (define-key menu-bar-options-menu [cursor-separator] nil))
-
 
 ;; Small Fringe
 
@@ -884,16 +863,10 @@ contains `turn-on-auto-fill', `turn-on-word-wrap' or `auto-detect-wrap'."
    "Making backup files: %s"
    "Create a backup file when saving") 'mule)
 
-;; not important enough to warrant a menu entry
-(when (< emacs-major-version 23)
-  (define-key menu-bar-options-menu [save-place]
-    nil))
- 
-
 ;; remove this entry, because in Aquamacs, no global tool-bar-mode
 ;; is present
 ;; (define-key menu-bar-showhide-menu [showhide-tool-bar]
-    ;; nil)
+;; nil)
 
 (define-key menu-bar-custom-menu [customize]
   `(menu-item "Top-level Customization Group" 
