@@ -129,6 +129,10 @@ CONFIG_PACKAGES="--with-gnutls \
 # MIN_VERSION can be overridden by setting it as an environment
 # variable. If set to the empty string, no backward compatibility is
 # implied.
+#
+# Keep the default in sync with MIN_VERSION in
+# ../aquamacs-deps/build-lib-common.sh and LSMinimumSystemVersion in
+# nextstep/templates/Info.plist.in.
 
 MIN_VERSION=${MIN_VERSION:="12"}
 export MACOSX_DEPLOYMENT_TARGET="${MIN_VERSION}"
