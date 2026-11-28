@@ -274,10 +274,16 @@ loading the site-start file."
   ;; possible.
   (aquamacs-set-file-location-defaults)
   (aquamacs-add-info-directories)
-  (ats "create preference directory and file")
-  (aquamacs-create-preferences-dirs)
-  (aquamacs-create-preferences-file)
-  (ats "create prefs done"))
+  ;; Batch runs (builds, scripts, tests) only need the file names.
+  ;; Creating the directories there writes into the user's
+  ;; preferences, can migrate 3.6 preferences or leave a stub
+  ;; Preferences.el before the first real launch, and prints an
+  ;; error when HOME isn't writable.
+  (unless noninteractive
+    (ats "create preference directory and file")
+    (aquamacs-create-preferences-dirs)
+    (aquamacs-create-preferences-file)
+    (ats "create prefs done")))
 
 (defun aquamacs-osx-defaults-setup ()
   "Configure Aquamacs default settings."
