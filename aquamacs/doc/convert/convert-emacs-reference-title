@@ -1,6 +1,6 @@
 #!/usr/bin/perl
 
-open M, "/tmp/manual.html";
+open M, ($ENV{MANUAL_HTML} || "/tmp/manual.html");
 $m = join("", <M>);
 close M;
 

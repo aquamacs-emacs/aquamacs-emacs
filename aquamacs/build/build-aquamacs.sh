@@ -18,6 +18,9 @@
 # - DEBUG_CONFIG_OPTS is for debugging options passed to configure.
 # - DEBUG_CFLAGS is for debugging options passed to the compiler.
 # See build-debug.sh for an example of how they are used.
+#
+# AQUAMACS_BUILD_DOCS=yes also builds the documentation (help book and
+# PDF manuals) with aquamacs/build/build-doc; see below.
 
 # Note: In practice, gnutls is required for being able to make network
 # connections, including for Aquamacs update checks and installing
@@ -159,6 +162,15 @@ test -e configure || ./autogen.sh
             CFLAGS="-DAQUAMACS_EMACS ${OPT_FLAGS} ${COMPAT_CFLAGS} ${DEBUG_CFLAGS} ${CPPFLAGS}" \
             LDFLAGS="${LDFLAGS} ${COMPAT_LDFLAGS}" \
     || exit 1
+
+# The help book and PDF manuals take a while and need MacTeX,
+# latex2html and tidy-html5, so they are only built when asked for
+# (release builds set this).  `make install' below copies the help
+# book into the app if it exists.  They need the configured tree, so
+# this comes after configure.
+if [ "${AQUAMACS_BUILD_DOCS:-no}" = "yes" ]; then
+    aquamacs/build/build-doc || exit 1
+fi
 
 gnumake clean || exit 1
 gnumake -j -l $(($(sysctl -n hw.logicalcpu) - 1)) || exit 1

@@ -86,18 +86,12 @@ echo ""
 
 echo "Begin building Aquamacs at" $(date)
 
-# Build the documentation.
-# This requires LaTeX and assumes that MacTeX is installed with the
-# latex command on the system standard path.
+# Build the application, including the documentation (help book and
+# PDF manuals).  The documentation needs MacTeX, latex2html and
+# tidy-html5 (see aquamacs/build/install-build-tools), and is built by
+# build-aquamacs.sh after configure; its output is in the build log.
 
-echo "Building Aquamacs documentation."
-echo "Log in ${DOC_LOG}"
-
-bash aquamacs/build/build-doc &> ${DOC_LOG}
-
-echo "Building Aquamacs documentation...done"
-
-# Build the application
+export AQUAMACS_BUILD_DOCS=yes
 
 echo "Building Aquamacs application..."
 

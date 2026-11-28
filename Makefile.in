@@ -673,7 +673,11 @@ install-aquamacs: install-arch-dep
 	  cp -r $(AQUAMACS_DIR)/src/themes/*.el $(ns_appresdir)/etc/themes/ ; \
 	  cp $(AQUAMACS_DIR)/src/etc/aquamacs-logo.tiff $(ns_appresdir)/etc/images/ ; \
 	  rm -r "$(ns_appresdir)/Aquamacs Help" 2>/dev/null ; \
-	  cp -r $(AQUAMACS_DIR)"/doc/Aquamacs Help" "$(ns_appresdir)/Aquamacs Help" ; \
+	  if test -d $(AQUAMACS_DIR)"/doc/Aquamacs Help" ; then \
+	    cp -r $(AQUAMACS_DIR)"/doc/Aquamacs Help" "$(ns_appresdir)/Aquamacs Help" ; \
+	  else \
+	    echo "No help book (run make aquamacs-docs, or build with AQUAMACS_BUILD_DOCS=yes)" ; \
+	  fi ; \
 	  rm $(ns_appresdir)/English.lproj/InfoPlist.strings 2>/dev/null ; \
 	  ( echo "Setting Aquamacs version: $(AQUAMACS_VERSION)" ; \
 	    perl -p0777i -e 's/!EMACS_VERSION!/$(version)/sg' ${ns_appbindir}/../Info.plist ; \
@@ -693,6 +697,13 @@ install-aquamacs: install-arch-dep
 	  touch $(ns_appbindir)/../.. ; \
 	  echo "Find the Aquamacs build in nextstep/Aquamacs.app" ) ; \
 	  else echo "install-aquamacs: nextstep/Aquamacs.app not found." ; fi ; \
+
+## Build the Aquamacs help book and PDF manuals (needs MacTeX,
+## latex2html and tidy-html5; see aquamacs/build/install-build-tools).
+## Run `make install' afterwards to copy the help book into the app.
+.PHONY: aquamacs-docs
+aquamacs-docs:
+	cd $(srcdir) && aquamacs/build/build-doc
 
 ## https://lists.gnu.org/r/emacs-devel/2007-10/msg01672.html
 ## Needs to be the user running install, so configure can't set it.

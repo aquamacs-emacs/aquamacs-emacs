@@ -1,14 +1,56 @@
 #!/bin/bash
 #
-# Build Aquamacs documentation
+# Build the Aquamacs documentation: the help book in
+# "aquamacs/doc/Aquamacs Help" (the Aquamacs manual, the GNU Emacs
+# Manual and the Emacs Lisp Reference, indexed for Help Viewer) and the
+# PDF manuals in aquamacs/doc/latex.
+#
+# Run from the top-level source directory, in a configured tree (the
+# Emacs manuals are made from doc/, which configure sets up):
+#
+#   aquamacs/build/build-doc
+#
+# ./build-aquamacs runs this when AQUAMACS_BUILD_DOCS=yes; the result
+# is copied into the app by `make install'.  The help book is build
+# output and is not kept in git.
 
-if [ $(basename $(pwd) != "latex") ]; then
-    if [ -f CHANGELOG.Aquamacs.tex ]; then
-        cd aquamacs/doc/LaTeX
-    else
-        echo -n "Run this script from the top-level Aquamacs"
-        echo " source directory as aquamacs/build/build-doc"
+set -e
+
+if [ ! -f CHANGELOG.Aquamacs.tex ] || [ ! -d aquamacs/doc/latex ]; then
+    echo -n "Run this script from the top-level Aquamacs"
+    echo " source directory as aquamacs/build/build-doc"
+    exit 1
+fi
+
+for tool in pdflatex latex2html hiutil makeinfo; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        echo "Error: $tool is not installed" >&2
+        echo "See aquamacs/build/install-build-tools and aquamacs/doc/README.txt" >&2
         exit 1
     fi
+done
+
+# HTML Tidy by full path: a `tidy' on PATH may be something else.
+TIDY="$(brew --prefix tidy-html5 2>/dev/null)/bin/tidy"
+if [ ! -x "$TIDY" ]; then
+    echo "Error: tidy-html5 is not installed (brew install tidy-html5)" >&2
+    echo "See aquamacs/build/install-build-tools" >&2
+    exit 1
 fi
-make
+export TIDY
+
+if [ ! -f doc/emacs/Makefile ]; then
+    echo "Error: the source tree is not configured (no doc/emacs/Makefile)." >&2
+    echo "Run ./build-aquamacs first, or build with AQUAMACS_BUILD_DOCS=yes." >&2
+    exit 1
+fi
+
+# Start the help book from scratch.
+rm -rf "aquamacs/doc/Aquamacs Help"
+mkdir "aquamacs/doc/Aquamacs Help"
+
+aquamacs/doc/convert/make-emacs-manuals.sh "aquamacs/doc/Aquamacs Help"
+
+# The Aquamacs manual (PDF and HTML); the html target also builds the
+# help index for the whole book, so it runs last.
+make -C aquamacs/doc/latex

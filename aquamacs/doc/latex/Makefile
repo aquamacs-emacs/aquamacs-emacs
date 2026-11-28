@@ -8,6 +8,10 @@ newdir=$(srcdir)/aquamacs
 destdir="$(srcdir)/../Aquamacs Help"
 AQUAMACS_DIR=$(srcdir)/../..
 AQUAMACS_MAJOR_VERSION=$(shell perl -ne 'print $$1 if (/defvar *aquamacs-version *\"(.*?)\"/);' < $(AQUAMACS_DIR)/src/site-lisp/site-start.el)
+# HTML Tidy (tidy-html5) by full path: a `tidy' on PATH may be
+# something else.
+TIDY=$(shell brew --prefix tidy-html5 2>/dev/null)/bin/tidy
+export TIDY
 
 
 phrase=''
@@ -37,13 +41,11 @@ html: aquamacs.tex *.pdf
 	sips -s format png aquamacs-logo.pdf --out $(newdir)/image.png; \
 	echo "$(fname) converted to HTML."					     ; \
 	cp aquamacs.css $(newdir)/aquamacs.css					     ; \
-	sed 's/<META NAME="description" CONTENT="/<META NAME="AppleTitle" content="Aquamacs Help ('"${AQUAMACS_MAJOR_VERSION}"')"><META NAME="AppleFont" content="Lucida Grande,Helvetica"><META NAME="description" CONTENT="Aquamacs Emacs - /' <$(newdir)/index.html >$(newdir)/index2.html	     ; \
+	perl -0pi -e 's|</TITLE>|</TITLE>\n<META NAME="AppleTitle" CONTENT="Aquamacs Help ($(AQUAMACS_MAJOR_VERSION))">\n<META NAME="AppleFont" CONTENT="Lucida Grande,Helvetica">|i' $(newdir)/index.html ; \
 	echo "HTML conversion completed."		     ; \
 	echo $(phrase) ; \
-	mv $(newdir)/index2.html $(newdir)/index.html ; \
 	sed 's|<BODY >|<BODY ><a name="AquamacsIndex"></a>|' <$(newdir)/index.html >$(newdir)/index2.html; \
 	mv $(newdir)/index2.html $(newdir)/index.html ; \
-	tidy -asxhtml -m *.html ; \
 	(cd $(srcdir) ; ./fix-changelog.sh $(newdir)) ; \
 	echo "Removing extra files." ; \
 	cd $(newdir) ; \
