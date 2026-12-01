@@ -589,6 +589,10 @@ left and right margin"))
 			   (menu-bar-non-minibuffer-window-p))
 	      :help "Print current buffer or region"))
 
+;; One way to print: the Mac print panel (Print Buffer/Region...).
+;; Remove upstream's lpr/PostScript Print submenu (GH #259, #260).
+(define-key menu-bar-file-menu [print] nil)
+
 
 
 ;; Printing (redefinition for :enable)

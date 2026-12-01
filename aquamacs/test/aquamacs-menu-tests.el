@@ -97,6 +97,10 @@ Otherwise return nil."
   (should (eq (aquamacs-menu-test--command menu-bar-file-menu [aquamacs-print])
               'aquamacs-print)))
 
+(ert-deftest aquamacs-menu-file-no-print-submenu ()
+  "File menu has no upstream lpr/PostScript Print submenu (GH #259, #260)."
+  (should-not (lookup-key menu-bar-file-menu [print])))
+
 ;;; Edit menu
 
 (ert-deftest aquamacs-menu-edit-undo ()
