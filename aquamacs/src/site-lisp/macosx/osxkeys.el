@@ -452,15 +452,31 @@ Wraps around after throwing and error once."
       (goto-char (region-beginning)))
   (aquamacs-repeat-isearch 'backward))
 
+(defun aquamacs-isearch--paste-replaces-match-p ()
+  "Non-nil if pasting during isearch should replace the selected match.
+That is the case right after `aquamacs-repeat-isearch' or
+`aquamacs-repeat-isearch-backward' has selected the match.
+Don't test the region here: `delete-selection-mode' deletes it before
+the command runs."
+  (and isearch-mode
+       (memq last-command '(aquamacs-repeat-isearch
+                            aquamacs-repeat-isearch-backward))))
+
 (defun aquamacs-isearch-yank-kill ()
-  (interactive)			
-  (if (and isearch-mode isearch-string (> (length isearch-string) 0))
+  "Paste the clipboard during isearch.
+After \\[aquamacs-repeat-isearch] has selected a match, replace the
+match with the clipboard.  Otherwise, add the clipboard to the search
+string, like `isearch-yank-kill'."
+  (interactive)
+  (if (aquamacs-isearch--paste-replaces-match-p)
      (call-interactively (if cua-mode 'cua-paste
 			     'clipboard-yank))
     (let ((select-enable-clipboard t))
       (call-interactively 'isearch-yank-kill))))
 
-(put 'aquamacs-isearch-yank-kill 'delete-selection 'yank)
+;; Delete the selection only when the paste replaces it (GH #272).
+(put 'aquamacs-isearch-yank-kill 'delete-selection
+     (lambda () (and (aquamacs-isearch--paste-replaces-match-p) 'yank)))
 
 (defmacro allow-line-as-region-for-function (orig-function)
 `(defun ,(intern (concat (symbol-name orig-function) "-or-line")) 
