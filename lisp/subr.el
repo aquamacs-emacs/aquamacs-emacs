@@ -6945,7 +6945,7 @@ seconds."
 This is intended for very simple filling while bootstrapping
 Emacs itself, and does not support all the customization options
 of fill.el (for example `fill-region')."
-  (if (< (length str) fill-column)
+  (if (or (< fill-column 1) (< (length str) fill-column))
       str
     (let* ((limit (min fill-column (length str)))
            (fst (substring str 0 limit))
