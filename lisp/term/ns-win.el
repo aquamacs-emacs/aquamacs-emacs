@@ -434,6 +434,9 @@ If OPEN-FILE is non-nil, always open the file."
   (interactive)
   (while (car ns-input-file)
     (let ((uri (concat "file://"
+		       ;; dnd decodes %XX escapes, so escape literal %.
+		       (string-replace
+			"%" "%25"
 		       (if (file-name-absolute-p (car ns-input-file))
 			   (car ns-input-file)
 			 ;; file may be relative when coming from command line
@@ -441,7 +444,7 @@ If OPEN-FILE is non-nil, always open the file."
 			 ;; in addition to the command line argument.)
 			 (expand-file-name
 			  (car ns-input-file)
-			  command-line-default-directory)))))
+			  command-line-default-directory))))))
       (unwind-protect
 	  (progn
 	    ;; we should really leave it to dnd to
@@ -619,7 +622,8 @@ string dropped into the current buffer."
              ;; Perform the default/copy action.
              (dolist (data objects)
                (dnd-handle-one-url window 'private (if (eq type 'file)
-                                                       (concat "file:" data)
+                                                       ;; Escape literal % for dnd.
+                                                       (concat "file:" (string-replace "%" "%25" data))
                                                      data))))
             (t
              ;; Insert the text as is.
