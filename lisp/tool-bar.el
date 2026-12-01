@@ -239,6 +239,8 @@ To define items in any other map, use `tool-bar-local-item'."
 
 (defun tool-bar--image-expression (icon)
   "Return an expression that evaluates to an image spec for ICON."
+  (if tool-bar-load-png-only ;; Aquamacs: TIFF/PNG icon set
+      (cdr (tool-bar--image-expression-2 icon))
   (let* ((fg (face-attribute 'tool-bar :foreground))
 	 (bg (face-attribute 'tool-bar :background))
 	 (colors (nconc (if (eq fg 'unspecified) nil (list :foreground fg))
@@ -256,7 +258,7 @@ To define items in any other map, use `tool-bar-local-item'."
 			',(list xpm-lo-spec xpm-spec pbm-spec xbm-spec))
 		       (t
 			',(list xpm-spec pbm-spec xbm-spec)))
-                 t)))
+                 t))))
 
 ;;;###autoload
 (defun tool-bar-local-item (icon def key map &rest props)

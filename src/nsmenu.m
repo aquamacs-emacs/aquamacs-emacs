@@ -1419,7 +1419,7 @@ update_frame_tool_bar (struct frame *f)
 
   self = [super initWithIdentifier: identifier];
   emacsView = view;
-  [self setDisplayMode: NSToolbarDisplayModeIconOnly];
+  [self setDisplayMode: NSToolbarDisplayModeIconAndLabel];
   [self setSizeMode: NSToolbarSizeModeSmall];
   [self setDelegate: self];
   identifierToItem = [[NSMutableDictionary alloc] initWithCapacity: 10];
@@ -1475,6 +1475,15 @@ update_frame_tool_bar (struct frame *f)
                          enabled: (BOOL)enabled
 {
   NSTRACE ("[EmacsToolbar addDisplayItemWithImage: ...]");
+
+  /* Aquamacs: items labeled "--" are spacers (as in Aquamacs 3.6).
+     A flexible space may appear more than once in a toolbar.  */
+  if ([label isEqualToString: @"--"])
+    {
+      [activeIdentifiers addObject: NSToolbarFlexibleSpaceItemIdentifier];
+      enablement = (enablement << 1);
+      return;
+    }
 
   /* 1) come up w/identifier */
   NSString *identifier = [NSString stringWithFormat: @"%lu%@",
