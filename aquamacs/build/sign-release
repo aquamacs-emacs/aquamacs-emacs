@@ -10,14 +10,18 @@ RESDIR="${APPDIR}/Contents/Resources"
 NEWBIN="${RESDIR}/bin"
 MACDIR="${APPDIR}/Contents/MacOS"
 BUILDTOOLS="${SRCDIR}/aquamacs/build"
+status=0
 
 # Move scripts out of the MacOS directory in the bundle, because Apple doesn't like that.
-mkdir ${NEWBIN}
-mv ${MACDIR}/bin/{aquamacs,emacs} ${NEWBIN}
-mv ${MACDIR}/libexec/rcs2log ${NEWBIN}
-ln -s ../../Resources/bin/aquamacs ${MACDIR}/bin/aquamacs
-ln -s ../../Resources/bin/emacs ${MACDIR}/bin/emacs
-ln -s ../../Resources/bin/rcs2log ${MACDIR}/libexec/rcs2log
+# Skip if already done (e.g. the merged universal bundle is signed again).
+if [ ! -L "${MACDIR}/bin/aquamacs" ]; then
+    mkdir -p ${NEWBIN}
+    mv ${MACDIR}/bin/{aquamacs,emacs} ${NEWBIN}
+    mv ${MACDIR}/libexec/rcs2log ${NEWBIN}
+    ln -s ../../Resources/bin/aquamacs ${MACDIR}/bin/aquamacs
+    ln -s ../../Resources/bin/emacs ${MACDIR}/bin/emacs
+    ln -s ../../Resources/bin/rcs2log ${MACDIR}/libexec/rcs2log
+fi
 
 
 if [[ "${AQUAMACS_CERT}" != "" ]]; then
@@ -29,8 +33,11 @@ if [[ "${AQUAMACS_CERT}" != "" ]]; then
         codesign -s "$AQUAMACS_CERT" --force --timestamp \
                  --options=runtime \
                  --entitlements "${BUILDTOOLS}/entitlements.plist" \
-                 "${f}"
+                 "${f}" || status=1
     done
+    if [ $status -ne 0 ]; then
+        echo "sign-release: codesign failed for at least one file" >&2
+    fi
 else
     echo
     echo "No signing identity given with AQUAMACS_CERT"
@@ -47,4 +54,4 @@ else
     echo "(https://developer.apple.com/library/archive/documentation/Security/Conceptual/CodeSigningGuide/Procedures/Procedures.html)"
 fi
 
-exit 0
+exit $status
