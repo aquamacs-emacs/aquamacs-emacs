@@ -721,7 +721,7 @@ that many lines. Otherwise, simply scroll up AMT lines."
 ;; restore *scratch*
 
 (defcustom aquamacs-scratch-file
-  "~/Library/Application Support/Aquamacs Emacs/scratch buffer"
+  "~/Library/Application Support/Aquamacs Emacs 4/scratch buffer"
   "File name to save the scratch file. Set to nil to not save it."
   :group 'Aquamacs
   :version "22.0"

@@ -59,7 +59,7 @@ a separate preferences directory:
 
 (defvar aquamacs-preference-files
   (list "/Library/Preferences/Emacs/Preferences"
-        "/Library/Preferences/Aquamacs Emacs/Preferences"
+        "/Library/Preferences/Aquamacs Emacs 4/Preferences"
         "~/Library/Preferences/Emacs/Preferences"
         (concat (file-name-as-directory aquamacs-preferences-directory)
                 "Preferences"))
@@ -245,7 +245,7 @@ it should not create any files or directories itself."
      (recentf-save-file ,(aquamacs-in-prefs-dir "Recent Files.el"))
      (abbrev-file-name ,(aquamacs-in-prefs-dir "Abbreviations"))
      (mail-default-directory
-      "~/Library/Application Support/Aquamacs Emacs/Temporary Files"))))
+      "~/Library/Application Support/Aquamacs Emacs 4/Temporary Files"))))
 
 (defun aquamacs-add-info-directories ()
   "Add the Aquamacs directories to `Info-default-directory-list'.
@@ -399,7 +399,7 @@ loading the site-start file."
   (ats "recentf done")
 
   ;; create autosave directory if necessary
-  (defvar aquamacs-autosave-directory "~/Library/Caches/Aquamacs Emacs/AutoSave/"
+  (defvar aquamacs-autosave-directory "~/Library/Application Support/Aquamacs Emacs 4/Auto-Save/"
     "Autosave directory.
 Setting this has no effect w.r.t. where autosave files are written.
 Only used for purging.
