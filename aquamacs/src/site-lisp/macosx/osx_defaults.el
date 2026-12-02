@@ -44,7 +44,7 @@
 (defvar aquamacs-preferences-directory
   (file-name-as-directory
    (or (getenv "AQUAMACS_PREFERENCES_DIR")
-       "~/Library/Preferences/Aquamacs Emacs 4"))
+       "~/Library/Preferences/Aquamacs"))
   "MacOS directory for Aquamacs preferences files.
 Can be overridden by setting the AQUAMACS_PREFERENCES_DIR environment
 variable before launching Aquamacs.  This is useful for testing with
@@ -53,13 +53,20 @@ a separate preferences directory:
   AQUAMACS_PREFERENCES_DIR=~/aquamacs-test-prefs \\
     nextstep/Aquamacs.app/Contents/MacOS/Aquamacs")
 
-(defvar aquamacs-3.6-preferences-directory
-  (file-name-as-directory"~/Library/Preferences/Aquamacs Emacs")
-  "MacOS directory for Aquamacs preferences files in Aquamacs 3.6 and earlier.")
+(defvar aquamacs-application-support-directory
+  "~/Library/Application Support/Aquamacs/"
+  "MacOS directory for files that Aquamacs saves, such as backups.")
+
+(defvar aquamacs-previous-preferences-directories
+  '("~/Library/Preferences/Aquamacs Emacs 4/" ; Aquamacs 4 alpha builds
+    "~/Library/Preferences/Aquamacs Emacs/")  ; Aquamacs 3.6 and earlier
+  "Preferences directories of earlier Aquamacs versions, newest first.
+On the first launch, the first of them that exists is copied to
+`aquamacs-preferences-directory'.")
 
 (defvar aquamacs-preference-files
   (list "/Library/Preferences/Emacs/Preferences"
-        "/Library/Preferences/Aquamacs Emacs 4/Preferences"
+        "/Library/Preferences/Aquamacs/Preferences"
         "~/Library/Preferences/Emacs/Preferences"
         (concat (file-name-as-directory aquamacs-preferences-directory)
                 "Preferences"))
@@ -84,21 +91,23 @@ of `user-emacs-directory'."
     ;; XXX the name Preferences.el should not be hardcoded here, but
     ;; we don't have a variable for it elsewhere.
     ;; Check to see if we need to migrate the Preferences directory
-    (when (and (not (file-exists-p (file-name-concat aquamacs-preferences-directory
-                                                     "Preferences.el")))
-               (file-exists-p aquamacs-3.6-preferences-directory))
-      (message "Migrating Aquamacs 3.6 preferences to Aquamacs 4")
-      (condition-case dir-err
-          ;; We pass 'copy-contents as non-nil because Emacs
-          ;; thinks that aquamacs-preferences-directory
-          ;; already exists as indicated by its trailing slash.
-          (copy-directory aquamacs-3.6-preferences-directory
-                          aquamacs-preferences-directory
-                          'keep-times
-                          'make-parents
-                          'copy-contents)
-        (error (message "Error copying Aquamacs preferences directory: %s"
-                        dir-err))))
+    (let ((previous (seq-find #'file-directory-p
+                              aquamacs-previous-preferences-directories)))
+      (when (and previous
+                 (not (file-exists-p (file-name-concat aquamacs-preferences-directory
+                                                       "Preferences.el"))))
+        (message "Migrating Aquamacs preferences from %s" previous)
+        (condition-case dir-err
+            ;; We pass 'copy-contents as non-nil because Emacs
+            ;; thinks that aquamacs-preferences-directory
+            ;; already exists as indicated by its trailing slash.
+            (copy-directory previous
+                            aquamacs-preferences-directory
+                            'keep-times
+                            'make-parents
+                            'copy-contents)
+          (error (message "Error copying Aquamacs preferences directory: %s"
+                          dir-err)))))
     ;; Ensure some important directories exist
     (condition-case nil
         (progn
@@ -245,7 +254,8 @@ it should not create any files or directories itself."
      (recentf-save-file ,(aquamacs-in-prefs-dir "Recent Files.el"))
      (abbrev-file-name ,(aquamacs-in-prefs-dir "Abbreviations"))
      (mail-default-directory
-      "~/Library/Application Support/Aquamacs Emacs 4/Temporary Files"))))
+      ,(file-name-concat aquamacs-application-support-directory
+                         "Temporary Files")))))
 
 (defun aquamacs-add-info-directories ()
   "Add the Aquamacs directories to `Info-default-directory-list'.
@@ -399,7 +409,8 @@ loading the site-start file."
   (ats "recentf done")
 
   ;; create autosave directory if necessary
-  (defvar aquamacs-autosave-directory "~/Library/Application Support/Aquamacs Emacs 4/Auto-Save/"
+  (defvar aquamacs-autosave-directory
+    (file-name-concat aquamacs-application-support-directory "Auto-Save/")
     "Autosave directory.
 Setting this has no effect w.r.t. where autosave files are written.
 Only used for purging.

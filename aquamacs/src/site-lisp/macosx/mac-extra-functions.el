@@ -215,12 +215,12 @@ end tell"
       (let ((ddir default-directory)
 	    (directories `("/Library/Application Support/Emacs"
 					;"/Library/Application Support/Emacs/site-lisp"
-		           "/Library/Application Support/Aquamacs Emacs 4"
+		           "/Library/Application Support/Aquamacs"
 		           "~/Library/Application Support/Emacs"
 					;"~/Library/Application Support/Emacs/site-lisp"
-		           "~/Library/Application Support/Aquamacs Emacs 4"
+		           ,aquamacs-application-support-directory
 		           "/Library/Preferences/Emacs"	    ; for all Emacsen
-		           "/Library/Preferences/Aquamacs Emacs 4" ; for Aquamacs
+		           "/Library/Preferences/Aquamacs" ; for Aquamacs
 		           "~/Library/Preferences/Emacs"	; for all Emacsen (user-specific):
                            ,aquamacs-preferences-directory ; for Aquamacs (user-specific)
 		           )))
