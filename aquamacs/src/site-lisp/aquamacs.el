@@ -1366,6 +1366,8 @@ we put it on this frame."
      (savehist-mode 1)
      ;; do not create backups
      (make-backup-files nil)
+     ;; Dired and interactive deletes go to the Finder Trash
+     (delete-by-moving-to-trash t)
      ))
 
   ;; do not skip redisplays - tabbar (header line) and other things

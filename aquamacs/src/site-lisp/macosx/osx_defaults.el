@@ -241,7 +241,6 @@ it should not create any files or directories itself."
      (ede-simple-save-directory ,(aquamacs-in-prefs-dir "EDE"))
      (savehist-file ,(aquamacs-in-prefs-dir "minibuffer-history.el"))
      (desktop-path (,aquamacs-preferences-directory "." "~"))
-     (trash-directory "~/.Trash")
      (save-place-file ,(aquamacs-in-prefs-dir "places.el"))
      (recentf-save-file ,(aquamacs-in-prefs-dir "Recent Files.el"))
      (abbrev-file-name ,(aquamacs-in-prefs-dir "Abbreviations"))
