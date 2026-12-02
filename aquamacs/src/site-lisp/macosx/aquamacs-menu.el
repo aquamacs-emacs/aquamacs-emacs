@@ -1282,8 +1282,6 @@ called using the mouse."
 
 ;;; ONE TIME SETUP
 
-(global-set-key "\C-x\ \C-r" 'recentf-open-files)  
-(global-set-key "\C-xw" 'toggle-word-wrap)
 
 ; 
 ;; we will set the following ones directly

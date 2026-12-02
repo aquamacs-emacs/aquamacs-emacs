@@ -833,8 +833,6 @@ set to `aquamacs-popup-context-menu' or nil"
     (define-key map `[(,osxkeys-command-key next)] 'end-of-buffer)  ; PageDown
     (define-key map `[(,osxkeys-command-key left)] 'left-of-visual-line)
     (define-key map `[(,osxkeys-command-key right)] 'right-of-visual-line)
-    (define-key map `[(control left)] 'beginning-of-visual-line)
-    (define-key map `[(control right)] 'end-of-visual-line)
 
     (define-key map `[(control z)] 'ignore) ;; hit by mistake often enough
 
@@ -870,6 +868,7 @@ which key is mapped to command. The value of
     (define-key map `[(,osxkeys-command-key s)] 'mac-key-save-file)
     (define-key map `[(,osxkeys-command-key shift s)] 'mac-key-save-file-as)
     (define-key map `[(,osxkeys-command-key shift o)] 'mac-key-open-file-other-frame) 
+    (define-key map `[(meta ,osxkeys-command-key o)] 'recentf-open-files)
 
     (define-key map `[(,osxkeys-command-key a)] 'mark-whole-buffer)
     (define-key map `[(,osxkeys-command-key v)] 'clipboard-yank) 
