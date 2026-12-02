@@ -255,7 +255,10 @@ it should not create any files or directories itself."
      (abbrev-file-name ,(aquamacs-in-prefs-dir "Abbreviations"))
      (mail-default-directory
       ,(file-name-concat aquamacs-application-support-directory
-                         "Temporary Files")))))
+                         "Temporary Files"))
+     (backup-directory-alist
+      (("." . ,(file-name-concat aquamacs-application-support-directory
+                                 "Backups/")))))))
 
 (defun aquamacs-add-info-directories ()
   "Add the Aquamacs directories to `Info-default-directory-list'.

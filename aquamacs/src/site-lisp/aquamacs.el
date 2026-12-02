@@ -1358,8 +1358,8 @@ we put it on this frame."
      (echo-keystrokes 0.1)
      ;; save minibuffer history
      (savehist-mode 1)
-     ;; do not create backups
-     (make-backup-files nil)
+     ;; make backups (in one folder, see backup-directory-alist)
+     (make-backup-files t)
      ;; Dired and interactive deletes go to the Finder Trash
      (delete-by-moving-to-trash t)
      ))
