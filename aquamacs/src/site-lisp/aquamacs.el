@@ -1101,12 +1101,6 @@ yes-or-no prompts - y or n will do."
        "mac-input-method-mode not available without window system.")))
 
 
-  ;; set a nntp server if there's none
-  (if (getenv "NNTPSERVER") ;; (gnus-getenv-nntpserver)
-      nil
-    (aquamacs-set-defaults '((setq gnus-select-method
-                                   '(nntp "news.readfreenews.net")))))
-
   ;; activate the modes now
   (save-place-mode 1)
   (global-font-lock-mode 1)
@@ -1369,12 +1363,6 @@ we put it on this frame."
      ;; Dired and interactive deletes go to the Finder Trash
      (delete-by-moving-to-trash t)
      ))
-
-  ;; do not skip redisplays - tabbar (header line) and other things
-  ;; are slower in the NS port.
-  (when (eq initial-window-system 'ns)
-    (aquamacs-set-defaults
-     '((redisplay-dont-pause t))))
 
   ;; -------- PACKAGES -------------
 
