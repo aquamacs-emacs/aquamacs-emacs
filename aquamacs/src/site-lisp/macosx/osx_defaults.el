@@ -72,8 +72,87 @@ Set `auto-save-file-name-transforms' instead.")
   '("~/Library/Preferences/Aquamacs Emacs 4/" ; Aquamacs 4 alpha builds
     "~/Library/Preferences/Aquamacs Emacs/")  ; Aquamacs 3.6 and earlier
   "Preferences directories of earlier Aquamacs versions, newest first.
-On the first launch, the first of them that exists is copied to
-`aquamacs-preferences-directory'.")
+On the first launch, the files of the first of them that exists are
+copied by `aquamacs-migrate-user-files'.  Installed packages are
+copied only from the first directory in this list.")
+
+(defvar aquamacs-previous-application-support-directory
+  "~/Library/Application Support/Aquamacs Emacs/"
+  "Application Support directory of Aquamacs 3.6 and the Aquamacs 4 alphas.
+Its saved scratch buffer is copied on the first launch.")
+
+(defvar aquamacs-migration-state-files
+  '("Recent Files.el" "minibuffer-history.el" "places.el"
+    "frame-positions.el" ".id" "SessionDesktop.el" ".emacs.desktop"
+    "auto-save-list" "EDE"
+    ;; Left at the top level by a bug in early Aquamacs 4 alphas.
+    "elpa")
+  "Files at the top of an old preferences directory that hold state.
+`aquamacs-migrate-user-files' copies them to the Application Support
+directory.  Everything else there is treated as configuration.")
+
+(defvar aquamacs-migration-configuration-files
+  '("init.el" "early-init.el" "bookmarks")
+  "Files in an old Packages directory that the user created on purpose.
+`aquamacs-migrate-user-files' copies them to the preferences directory.
+Everything else in Packages is state.")
+
+(defvar aquamacs-migration-skipped-files
+  '("eln-cache" "Temporary Files" ".nosearch")
+  "Files of an old preferences directory that are not copied.")
+
+(defun aquamacs--migrate-copy (file target-dir)
+  "Copy FILE (a file or directory) into TARGET-DIR, keeping its name.
+Do nothing if TARGET-DIR already has a file of that name.  Report
+errors as messages instead of signaling them."
+  (let ((target (file-name-concat target-dir (file-name-nondirectory file))))
+    (unless (or (file-exists-p target) (file-symlink-p target))
+      (condition-case err
+          (progn
+            (make-directory target-dir t)
+            (if (and (file-directory-p file) (not (file-symlink-p file)))
+                (copy-directory file target t t)
+              (copy-file file target nil t nil t)))
+        (error (message "Error copying %s: %s" file
+                        (error-message-string err)))))))
+
+(defun aquamacs-migrate-user-files (source prefs-dir app-support-dir
+                                           &optional skip-packages
+                                           old-app-support-dir)
+  "Copy the files of an earlier Aquamacs version to the current folders.
+SOURCE is the earlier version's preferences directory.  Configuration
+goes to PREFS-DIR and state to APP-SUPPORT-DIR, as described by
+`aquamacs-migration-state-files' and
+`aquamacs-migration-configuration-files'; the contents of SOURCE's
+Packages directory (the earlier `user-emacs-directory') are state.
+Files in `aquamacs-migration-skipped-files' are not copied, nor are
+installed packages (Packages/elpa) if SKIP-PACKAGES is non-nil.  A
+saved scratch buffer in OLD-APP-SUPPORT-DIR is copied too.
+
+Existing files are never overwritten, and SOURCE is not changed."
+  (message "Copying Aquamacs files from %s" source)
+  (dolist (file (directory-files source t directory-files-no-dot-files-regexp))
+    (let ((name (file-name-nondirectory file)))
+      (cond
+       ((member name aquamacs-migration-skipped-files))
+       ((and skip-packages (equal name "elpa")))
+       ((and (equal name "Packages") (file-directory-p file))
+        (dolist (pfile (directory-files file t
+                                        directory-files-no-dot-files-regexp))
+          (let ((pname (file-name-nondirectory pfile)))
+            (cond
+             ((member pname aquamacs-migration-skipped-files))
+             ((and skip-packages (equal pname "elpa")))
+             ((member pname aquamacs-migration-configuration-files)
+              (aquamacs--migrate-copy pfile prefs-dir))
+             (t (aquamacs--migrate-copy pfile app-support-dir))))))
+       ((member name aquamacs-migration-state-files)
+        (aquamacs--migrate-copy file app-support-dir))
+       (t (aquamacs--migrate-copy file prefs-dir)))))
+  (when old-app-support-dir
+    (let ((scratch (file-name-concat old-app-support-dir "scratch buffer")))
+      (when (file-exists-p scratch)
+        (aquamacs--migrate-copy scratch app-support-dir)))))
 
 (defvar aquamacs-preference-files
   (list "/Library/Preferences/Emacs/Preferences"
@@ -94,28 +173,21 @@ value of `user-emacs-directory'."
         (make-directory aquamacs-preferences-directory t)
       (error (message "Error creating Aquamacs preferences directory: %s"
                       err)))
-    ;; either previously initialized things or migrated from
-
     ;; XXX the name Preferences.el should not be hardcoded here, but
     ;; we don't have a variable for it elsewhere.
-    ;; Check to see if we need to migrate the Preferences directory
+    ;; On the first launch, copy the files of an earlier version.
     (let ((previous (seq-find #'file-directory-p
                               aquamacs-previous-preferences-directories)))
       (when (and previous
                  (not (file-exists-p (file-name-concat aquamacs-preferences-directory
                                                        "Preferences.el"))))
-        (message "Migrating Aquamacs preferences from %s" previous)
-        (condition-case dir-err
-            ;; We pass 'copy-contents as non-nil because Emacs
-            ;; thinks that aquamacs-preferences-directory
-            ;; already exists as indicated by its trailing slash.
-            (copy-directory previous
-                            aquamacs-preferences-directory
-                            'keep-times
-                            'make-parents
-                            'copy-contents)
-          (error (message "Error copying Aquamacs preferences directory: %s"
-                          dir-err)))))
+        (aquamacs-migrate-user-files
+         previous aquamacs-preferences-directory
+         aquamacs-application-support-directory
+         ;; Only the newest earlier version's packages were compiled
+         ;; by a compatible Emacs.
+         (not (equal previous (car aquamacs-previous-preferences-directories)))
+         aquamacs-previous-application-support-directory)))
     ;; Ensure some important directories exist
     (condition-case nil
         (progn
