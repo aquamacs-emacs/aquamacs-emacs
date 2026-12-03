@@ -55,7 +55,11 @@ a separate preferences directory:
 
 (defvar aquamacs-application-support-directory
   "~/Library/Application Support/Aquamacs/"
-  "MacOS directory for files that Aquamacs saves, such as backups.")
+  "MacOS directory for files that Aquamacs and packages keep on their own.
+This is `user-emacs-directory': installed packages, history, recent
+files, backups and similar state.  Files the user creates on purpose,
+such as Preferences.el, customizations, abbrevs and bookmarks, are in
+`aquamacs-preferences-directory'.")
 
 (defvar aquamacs-autosave-directory
   (file-name-concat aquamacs-application-support-directory "Auto-Save/")
@@ -116,13 +120,6 @@ value of `user-emacs-directory'."
     (condition-case nil
         (progn
           (make-directory user-emacs-directory t)
-          ;; Keep `mac-add-standard-directories' from adding the
-          ;; package manager trees under user-emacs-directory to
-          ;; load-path (e.g., straight.el's versions/default.el
-          ;; would be loaded as default.el at startup).
-          (let ((nosearch-file (expand-file-name ".nosearch" user-emacs-directory)))
-            (unless (file-exists-p nosearch-file)
-              (write-region "" nil nosearch-file nil 'silent)))
           (make-directory mail-default-directory t))
       (error nil))
     user-emacs-directory))
@@ -238,6 +235,10 @@ from earlier versions of the distribution."
   "Return FILE-OR-DIRECTORY as full path relative to`aquamacs-preferences-directory'."
   (file-name-concat aquamacs-preferences-directory file-or-directory))
 
+(defun aquamacs-in-app-support-dir (file-or-directory)
+  "Return FILE-OR-DIRECTORY inside `aquamacs-application-support-directory'."
+  (file-name-concat aquamacs-application-support-directory file-or-directory))
+
 (defun aquamacs-set-file-location-defaults ()
   "Set Aquamacs locations for various Emacs configuration files.
 This function should only set variables to their correct values;
@@ -245,17 +246,20 @@ it should not create any files or directories itself."
   (aquamacs-set-defaults
    `((mailclient-place-body-on-clipboard-flag ,(gmail-mailclient-p))
      (recentf-menu-action aquamacs-find-file-2)
+     ;; State that Emacs keeps on its own goes in Application
+     ;; Support; files the user creates on purpose stay in Preferences.
      ;; Must end in a slash: code builds file names with
      ;; (concat user-emacs-directory "file").
      (user-emacs-directory
-      ,(file-name-as-directory (aquamacs-in-prefs-dir "Packages")))
-     (package-user-dir ,(aquamacs-in-prefs-dir "Packages/elpa"))
-     (ede-simple-save-directory ,(aquamacs-in-prefs-dir "EDE"))
-     (savehist-file ,(aquamacs-in-prefs-dir "minibuffer-history.el"))
-     (desktop-path (,aquamacs-preferences-directory "." "~"))
-     (save-place-file ,(aquamacs-in-prefs-dir "places.el"))
-     (recentf-save-file ,(aquamacs-in-prefs-dir "Recent Files.el"))
+      ,(file-name-as-directory aquamacs-application-support-directory))
+     (package-user-dir ,(aquamacs-in-app-support-dir "elpa"))
+     (ede-simple-save-directory ,(aquamacs-in-app-support-dir "EDE"))
+     (savehist-file ,(aquamacs-in-app-support-dir "minibuffer-history.el"))
+     (save-place-file ,(aquamacs-in-app-support-dir "places.el"))
+     (recentf-save-file ,(aquamacs-in-app-support-dir "Recent Files.el"))
+     (desktop-path (,aquamacs-application-support-directory "." "~"))
      (abbrev-file-name ,(aquamacs-in-prefs-dir "Abbreviations"))
+     (bookmark-default-file ,(aquamacs-in-prefs-dir "bookmarks"))
      ;; Mail mode auto-saves its buffers here (they visit no file).
      (mail-default-directory ,aquamacs-autosave-directory)
      (backup-directory-alist
@@ -431,8 +435,7 @@ loading the site-start file."
      ;; (auto-save-file-name-postfix "")
      ;; leave this there for historical reasons (todo: reconsider)
      (auto-save-list-file-prefix
-      ,(file-name-concat aquamacs-preferences-directory
-                         "auto-save-list/.saves-"))))
+      ,(aquamacs-in-app-support-dir "auto-save-list/.saves-"))))
 
   ;; this is run at runtime - not during preloading
   (run-with-timer (* 60 60) (* 60 60 24 3) 'purge-session-and-auto-save-files)

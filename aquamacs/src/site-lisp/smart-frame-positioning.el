@@ -57,7 +57,7 @@
 
 (defcustom save-frame-position-file
   (convert-standard-filename
-   (file-name-concat aquamacs-preferences-directory "frame-positions.el"))
+   (file-name-concat aquamacs-application-support-directory "frame-positions.el"))
   "Name of the file that records `smart-frame-prior-positions' value."
   :type 'file
   :require 'smart-frame-positioning

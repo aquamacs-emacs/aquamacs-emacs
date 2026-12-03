@@ -1027,8 +1027,8 @@ See also `revive-desktop-after-launching'."
 (defun revive:setup ()
   (unless revive:app-restore-path
     (setq revive:app-restore-path
-	  (if (boundp 'aquamacs-preferences-directory)
-	      aquamacs-preferences-directory
+	  (if (boundp 'aquamacs-application-support-directory)
+	      aquamacs-application-support-directory
 	    user-emacs-directory)))
   (when (not noninteractive)
     (add-hook 'kill-emacs-hook #'revive:auto-save-desktop)

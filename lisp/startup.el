@@ -1373,6 +1373,10 @@ please check its value")
 	  ;; to calculate it.
 	  (setq xdg-dir (concat "~" init-file-user "/.config/emacs/"))
 	  (startup--xdg-or-homedot xdg-dir init-file-user)))
+  ;; Aquamacs: init files are configuration, so they live in the
+  ;; Preferences folder, not in `user-emacs-directory' (Application Support).
+  (when (boundp 'aquamacs-preferences-directory)
+    (setq startup-init-directory aquamacs-preferences-directory))
 
   ;; Load the early init file, if found.
   (startup--load-user-init-file

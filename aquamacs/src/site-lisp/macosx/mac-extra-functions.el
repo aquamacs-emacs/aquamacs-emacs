@@ -218,7 +218,6 @@ end tell"
 		           "/Library/Application Support/Aquamacs"
 		           "~/Library/Application Support/Emacs"
 					;"~/Library/Application Support/Emacs/site-lisp"
-		           ,aquamacs-application-support-directory
 		           "/Library/Preferences/Emacs"	    ; for all Emacsen
 		           "/Library/Preferences/Aquamacs" ; for Aquamacs
 		           "~/Library/Preferences/Emacs"	; for all Emacsen (user-specific):

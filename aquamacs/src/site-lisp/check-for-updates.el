@@ -81,7 +81,7 @@ or add the following line to your Aquamacs Preferences file
     (error nil)))
 
 ; the following is internal - shouldn't be set
-(setq aquamacs-id-file (file-name-concat aquamacs-preferences-directory
+(setq aquamacs-id-file (file-name-concat aquamacs-application-support-directory
                                          ".id"))
 (setq aquamacs-user-likes-beta 0) ;; this is 0 or 1, not nil / t
 (setq aquamacs-version-check-buffer nil)
