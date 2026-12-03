@@ -57,6 +57,13 @@ a separate preferences directory:
   "~/Library/Application Support/Aquamacs/"
   "MacOS directory for files that Aquamacs saves, such as backups.")
 
+(defvar aquamacs-autosave-directory
+  (file-name-concat aquamacs-application-support-directory "Auto-Save/")
+  "Autosave directory.
+Setting this has no effect w.r.t. where autosave files are written.
+Only used for purging.
+Set `auto-save-file-name-transforms' instead.")
+
 (defvar aquamacs-previous-preferences-directories
   '("~/Library/Preferences/Aquamacs Emacs 4/" ; Aquamacs 4 alpha builds
     "~/Library/Preferences/Aquamacs Emacs/")  ; Aquamacs 3.6 and earlier
@@ -76,12 +83,9 @@ list may override settings from earlier files.")
 
 (defun aquamacs-create-preferences-dirs ()
   "Create the directory for Aquamacs preferences files if needed.
-Also create the directory for temporary files if needed.  Returns
-the name of user's init directory set for Aquamacs as the value
-of `user-emacs-directory'."
-  (let* ((temp-files-dir
-          (concat (file-name-as-directory aquamacs-preferences-directory)
-                  "Temporary Files")))
+Returns the name of user's init directory set for Aquamacs as the
+value of `user-emacs-directory'."
+  (progn
     (condition-case err
         (make-directory aquamacs-preferences-directory t)
       (error (message "Error creating Aquamacs preferences directory: %s"
@@ -119,7 +123,6 @@ of `user-emacs-directory'."
           (let ((nosearch-file (expand-file-name ".nosearch" user-emacs-directory)))
             (unless (file-exists-p nosearch-file)
               (write-region "" nil nosearch-file nil 'silent)))
-          (make-directory temp-files-dir)
           (make-directory mail-default-directory t))
       (error nil))
     user-emacs-directory))
@@ -253,9 +256,8 @@ it should not create any files or directories itself."
      (save-place-file ,(aquamacs-in-prefs-dir "places.el"))
      (recentf-save-file ,(aquamacs-in-prefs-dir "Recent Files.el"))
      (abbrev-file-name ,(aquamacs-in-prefs-dir "Abbreviations"))
-     (mail-default-directory
-      ,(file-name-concat aquamacs-application-support-directory
-                         "Temporary Files"))
+     ;; Mail mode auto-saves its buffers here (they visit no file).
+     (mail-default-directory ,aquamacs-autosave-directory)
      (backup-directory-alist
       (("." . ,(file-name-concat aquamacs-application-support-directory
                                  "Backups/")))))))
@@ -412,13 +414,6 @@ loading the site-start file."
   (ats "recentf done")
 
   ;; create autosave directory if necessary
-  (defvar aquamacs-autosave-directory
-    (file-name-concat aquamacs-application-support-directory "Auto-Save/")
-    "Autosave directory.
-Setting this has no effect w.r.t. where autosave files are written.
-Only used for purging.
-Set `auto-save-file-name-transforms' instead.")
-
   (protect
    (make-directory aquamacs-autosave-directory t))
   (aquamacs-set-defaults
