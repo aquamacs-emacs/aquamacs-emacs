@@ -603,8 +603,6 @@ Call `tabbar-tab-label-function' to obtain a label for TAB."
 			'tabbar-unselected))
 	   (close-button
 	    (propertize "[x]"
-			'tabbar-tab tab
-			'local-map (tabbar-make-tab-keymap tab)
 			'tabbar-action 'close-tab
 			;;	  'help-echo 'tabbar-help-on-tab ;; no help echo: it's redundant
 			'mouse-face mouse-face
@@ -616,8 +614,6 @@ Call `tabbar-tab-label-function' to obtain a label for TAB."
 	    (propertize (if tabbar-tab-label-function
 			    (funcall tabbar-tab-label-function tab)
 			  tab)
-			'tabbar-tab tab
-			'local-map (tabbar-make-tab-keymap tab)	 
 			;;	  'help-echo 'tabbar-help-on-tab ;; no help echo: it's redundant
 			'mouse-face mouse-face
 			'face (cond ((and selected-p
@@ -646,7 +642,12 @@ Call `tabbar-tab-label-function' to obtain a label for TAB."
 		       ) 
 		    "")
 		  ) "")))
-      (concat close-button display-label key-label tabbar-separator-value)))
+      (concat (propertize (concat close-button display-label key-label)
+			  'tabbar-tab tab
+			  'keymap (tabbar-make-tab-keymap tab)
+			  ;; A link at point must not turn a tab click into mouse-2.
+			  'follow-link 'ignore)
+	      tabbar-separator-value)))
 
 (defun tabbar-dummy-line-buttons (&optional noscroll)
   "Return a list of propertized strings for placeholders for the tab bar buttons.
