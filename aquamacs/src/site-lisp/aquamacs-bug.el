@@ -45,16 +45,33 @@
 
 )
 
+(defun aquamacs-bug-set-subject (topic)
+  "Set the Subject header of the current mail buffer for TOPIC.
+The subject names the Aquamacs and Emacs versions, followed by
+TOPIC, or \"bug report\" if TOPIC is nil or empty."
+  (save-excursion
+    (goto-char (point-min))
+    (let ((eoh (save-excursion
+		 (re-search-forward
+		  (concat "^" (regexp-quote mail-header-separator) "$")
+		  nil t))))
+      (when (re-search-forward "^Subject:.*$" eoh t)
+	(replace-match
+	 (concat "Subject: Aquamacs " aquamacs-version aquamacs-minor-version
+		 " (Emacs " emacs-version ")"
+		 (if (and topic (not (string= topic "")))
+		     (concat ": " topic)
+		   " bug report"))
+	 t t)))))
+
 ; (report-aquamacs-bug)
 (defun report-aquamacs-bug (topic &optional recent-keys insert-file)
   "Report a bug in Aquamacs Emacs.
 Prompts for bug subject.  Leaves you in a mail buffer."
   ;; This strange form ensures that (recent-keys) is the value before
   ;; the bug subject string is read.
-  (interactive 
-   (reverse (list (recent-keys) 
-		  (if (eq send-mail-function 'mailclient-send-it)
-		      nil (read-string "Bug Subject: ")))))
+  (interactive
+   (reverse (list (recent-keys) (read-string "Bug Subject: "))))
   ;; If there are four numbers in emacs-version, this is a pretest
   ;; version.
 
@@ -70,7 +87,9 @@ Prompts for bug subject.  Leaves you in a mail buffer."
 	 (report-emacs-bug-no-confirmation t))
  
     (if (not (eq send-mail-function 'mailclient-send-it))
-	(report-emacs-bug topic recent-keys)
+	(progn
+	  (report-emacs-bug topic recent-keys)
+	  (aquamacs-bug-set-subject topic))
 					; else
     
       (let ((one-buffer-one-frame nil)
@@ -81,6 +100,7 @@ Prompts for bug subject.  Leaves you in a mail buffer."
 	      (with-current-buffer (get-buffer "*mail*")
 		(setq backup-buffer (rename-buffer "mail-backup" t))))
 	    (report-emacs-bug topic recent-keys)
+	    (aquamacs-bug-set-subject topic)
 	    (insert "Enter your bug report here.")
 	    (when insert-file
 	      (search-forward "Major mode:" nil 'move-to-limit-if-not-found)
