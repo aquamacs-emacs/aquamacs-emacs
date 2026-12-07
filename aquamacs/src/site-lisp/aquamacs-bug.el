@@ -65,9 +65,13 @@ TOPIC, or \"bug report\" if TOPIC is nil or empty."
 	 t t)))))
 
 ; (report-aquamacs-bug)
-(defun report-aquamacs-bug (topic &optional recent-keys insert-file)
+(defun report-aquamacs-bug (topic &optional recent-keys crash-files)
   "Report a bug in Aquamacs Emacs.
-Prompts for bug subject.  Leaves you in a mail buffer."
+Prompts for bug subject.  Leaves you in a mail buffer.
+CRASH-FILES is a list of macOS crash reports to send with the
+report: they are attached when the mail is composed in Aquamacs,
+and shown in Finder for the user to attach when it is sent with
+the mail app."
   ;; This strange form ensures that (recent-keys) is the value before
   ;; the bug subject string is read.
   (interactive
@@ -89,7 +93,18 @@ Prompts for bug subject.  Leaves you in a mail buffer."
     (if (not (eq send-mail-function 'mailclient-send-it))
 	(progn
 	  (report-emacs-bug topic recent-keys)
-	  (aquamacs-bug-set-subject topic))
+	  (aquamacs-bug-set-subject topic)
+	  (when crash-files
+	    (insert "Aquamacs crashed.  Please describe briefly what you were\n"
+		    "doing when it happened.\n\n")
+	    (if (derived-mode-p 'message-mode)
+		(let ((mml-attach-file-at-the-end t))
+		  (dolist (file crash-files)
+		    (mml-attach-file file "text/plain" nil "attachment")))
+	      (insert "Please attach the crash report"
+		      (if (cdr crash-files) "s" "") ":\n")
+	      (dolist (file crash-files)
+		(insert "  " (abbreviate-file-name file) "\n")))))
 					; else
     
       (let ((one-buffer-one-frame nil)
@@ -101,18 +116,27 @@ Prompts for bug subject.  Leaves you in a mail buffer."
 		(setq backup-buffer (rename-buffer "mail-backup" t))))
 	    (report-emacs-bug topic recent-keys)
 	    (aquamacs-bug-set-subject topic)
-	    (insert "Enter your bug report here.")
-	    (when insert-file
+	    (if (not crash-files)
+		(insert "Enter your bug report here.")
+	      (insert (format "Aquamacs crashed.  Finder shows the crash report%s:\n\n"
+			      (if (cdr crash-files) "s" "")))
+	      (dolist (file crash-files)
+		(insert "  " (abbreviate-file-name file) "\n"))
+	      (insert (format "\nPlease drag %s into this message to attach %s,\n"
+			      (if (cdr crash-files) "them" "it")
+			      (if (cdr crash-files) "them" "it"))
+		      "and describe briefly what you were doing when Aquamacs crashed.\n")
 	      (search-forward "Major mode:" nil 'move-to-limit-if-not-found)
 	      (beginning-of-line)
 	      (delete-region (point) (point-max)))
 	    (end-of-buffer)
-	    (insert (format "\nCommand line: %s\n\nPATH: %s\n\nexec-path: %s" 
+	    (insert (format "\nCommand line: %s\n\nPATH: %s\n\nexec-path: %s"
 			    command-line-args (getenv "PATH") exec-path))
-	    (when insert-file
-	      (end-of-buffer)
-	      (insert "\n\n")
-	      (insert-file-contents insert-file))
+	    (when crash-files
+	      ;; The mail body goes into a mailto: URL, too small for a
+	      ;; crash report; let the user attach the files instead.
+	      (apply #'call-process "/usr/bin/open" nil 0 nil "-R"
+		     (mapcar #'expand-file-name crash-files)))
 	    (set-buffer-modified-p t)
 	    (let ((buf (current-buffer))
 		  (kill-buffer-query-functions nil))
@@ -125,36 +149,63 @@ Prompts for bug subject.  Leaves you in a mail buffer."
 	    ))))))
 
 
+(defvar aquamacs-crash-report-directory "~/Library/Logs/DiagnosticReports"
+  "Directory where macOS saves the user's crash reports.")
+
+(defun aquamacs-crash-report-header (file)
+  "Return the header of the macOS crash report FILE as an alist.
+The header is the JSON object on the first line of a .ips file.
+Return nil if it can't be read."
+  (require 'json)
+  (condition-case nil
+      (with-temp-buffer
+	(insert-file-contents file nil 0 4096)
+	(goto-char (point-min))
+	(json-read-from-string
+	 (buffer-substring (point-min) (line-end-position))))
+    (error nil)))
+
+(defun aquamacs-crash-reports (&optional old-ones)
+  "Return Aquamacs crash reports written since Aquamacs last started.
+Return at most the three most recent, oldest first.  With OLD-ONES,
+return the three most recent regardless of age.  Before the first
+start there is no `aquamacs-id-file', and no report counts as new."
+  (let ((dir aquamacs-crash-report-directory))
+    (when (and (file-directory-p dir)
+	       (or old-ones (file-exists-p aquamacs-id-file)))
+      (last
+       (seq-filter
+	(lambda (file)
+	  (and (or old-ones (file-newer-than-file-p file aquamacs-id-file))
+	       ;; 309 is a crash (not a hang or other diagnostic).
+	       (equal (alist-get 'bug_type (aquamacs-crash-report-header file))
+		      "309")))
+	;; Names contain the date, so this is in chronological order.
+	(directory-files dir t "\\`Aquamacs-.*\\.ips\\'"))
+       3))))
+
 (defun check-for-aquamacs-crashes (&optional old-ones)
   "Check for crashes of Aquamacs since last start.
-Offer to send a bug report."
+Offer to send a bug report.  With prefix argument OLD-ONES, offer
+the most recent crash reports even if they are older."
   (interactive "P")
   (protect
-   (let* ((logfiles (append
-		    (directory-files "~/Library/Logs/CrashReporter" t "^Aquamacs.*")
-		    (directory-files "~/Library/Logs/DiagnosticReports" t "^Aquamacs.*.crash$")))
-	  (reportable-crashes nil)
-	  (ln (length logfiles))
-	  (last-nonmenu-event nil)
-	  (shell-file-name "/bin/bash"))
-     (mapc
-      (lambda (file)
-	(when (or old-ones (file-newer-than-file-p file aquamacs-id-file))
-	  (push file reportable-crashes)))
-      (if (> ln 4)
-	  (nthcdr (- (length logfiles) 3) logfiles)
-	logfiles))
-     (and reportable-crashes
-	  (aquamacs-ask-for-confirmation (format "Aquamacs crashed the last time you ran it.  Send report%s? 
-Please send a simple bug report by e-mailing the automatically generated crash report to the Aquamacs developers. If possible, please describe briefly what you were doing when it happened." 
-						 (if (cdr reportable-crashes) "s" "")) nil nil nil nil t)
-	   (mapc (lambda (file)
-     (let* ((locations (aquamacs-get-crash-location file))
-	    (location (car locations))
-	    (last-lisp-location (cdr locations)))
-       (report-aquamacs-bug (concat "Crash in " location 
-				    (if last-lisp-location (concat " / " last-lisp-location) ""))
-			    nil file))) reportable-crashes))
+   (let ((reports (aquamacs-crash-reports old-ones))
+	 (last-nonmenu-event nil))
+     (when (and reports
+		(aquamacs-ask-for-confirmation
+		 (format "Aquamacs crashed the last time you ran it.  Send a report to the Aquamacs developers?
+Your mail app opens a new message, and Finder shows the crash report%s for you to attach. If possible, please describe briefly what you were doing when it happened."
+			 (if (cdr reports) "s" ""))
+		 nil "Send Report" "Don't Send"))
+       (let ((time (alist-get 'timestamp
+			      (aquamacs-crash-report-header (car (last reports))))))
+	 (report-aquamacs-bug
+	  (concat "Crash"
+		  (if (and (stringp time) (>= (length time) 16))
+		      (concat " on " (substring time 0 16))
+		    ""))
+	  nil reports)))
      nil)))
 
 (defun aquamacs-get-crash-location (file)
