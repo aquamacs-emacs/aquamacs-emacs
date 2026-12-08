@@ -1155,7 +1155,9 @@ yes-or-no prompts - y or n will do."
   (assq-set 'width 75 'special-display-frame-alist)
   (assq-set 'user-position nil 'special-display-frame-alist)
 
-  (assq-set 'cursor-color "Red" 'default-frame-alist)
+  ;; Red cursor by default.  Set it in the face's default spec, not
+  ;; as a cursor-color frame parameter, so that themes can override it.
+  (face-spec-set 'cursor '((t :background "Red")) 'face-defface-spec)
 
 
   ;; set some defaults which will be set by other functions anyways

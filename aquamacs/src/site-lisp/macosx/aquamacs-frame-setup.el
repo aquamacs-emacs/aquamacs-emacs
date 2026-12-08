@@ -92,11 +92,13 @@ even when minimal fringes are used. (Aquamacs)"
      (;;  These are default anyways.  Do not set them in
       ;; d-f-a to allow better customization with themes etc.
       ;; (foreground-color . "Black") (background-color . "White")
-      (cursor-color . "Red")
+      ;; The red cursor is set in the cursor face (aquamacs.el).
       ;; default anyway (vertical-scroll-bars . right)
       ;; default anyway (tool-bar-lines . 1 )
       (internal-border-width . 0)
-      (left-fringe . 1) (right-fringe . nil) (fringe . nil)))
+      ;; 8 (the Emacs default) keeps text clear of the rounded
+      ;; window corners of macOS 26.
+      (left-fringe . 8) (right-fringe . nil) (fringe . nil)))
 
    (special-display-frame-alist
     ((unsplittable . nil)
