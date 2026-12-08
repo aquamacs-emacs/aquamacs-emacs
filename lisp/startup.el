@@ -507,12 +507,18 @@ DIRS are relative."
 ;; USER-NAME is nil or "", use the current user.  Prefer the XDG
 ;; location only if the .emacs.d location does not exist.
 (defun startup--xdg-or-homedot (xdg-dir user-name)
-  (let ((emacs-d-dir (if (fboundp 'aquamacs-load-preferences)
-                         aquamacs-preferences-directory
-                       (concat "~" user-name
+  ;; Aquamacs: `user-emacs-directory' is the Application Support
+  ;; folder, whether or not it exists yet.  Defaults computed from it
+  ;; early in startup (e.g. `package-user-dir', and through it
+  ;; `package-gnupghome-dir') must not end up in ~/.config/emacs or
+  ;; in the Preferences folder.  Init files are found through
+  ;; `startup-init-directory' instead (see `command-line').
+  (if (fboundp 'aquamacs-load-preferences)
+      aquamacs-application-support-directory
+  (let ((emacs-d-dir (concat "~" user-name
                               (if (eq system-type 'ms-dos)
                                   "/_emacs.d/"
-                                "/.emacs.d/")))))
+                                "/.emacs.d/"))))
     (cond
      ((or (file-exists-p emacs-d-dir)
           (if (eq system-type 'windows-nt)
@@ -526,7 +532,7 @@ DIRS are relative."
       emacs-d-dir)
      ((file-exists-p xdg-dir)
       xdg-dir)
-     (t emacs-d-dir))))
+     (t emacs-d-dir)))))
 
 (defvar comp--compilable)
 (defvar comp--delayed-sources)

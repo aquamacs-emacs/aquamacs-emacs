@@ -50,7 +50,7 @@ directories are not created.  The root is deleted afterwards."
      old "Preferences.el" "customizations.el" "Abbreviations" "my-lisp.el"
      "lisp/mine.el" "Recent Files.el" "minibuffer-history.el" "places.el"
      "frame-positions.el" ".id" "SessionDesktop.el" ".emacs.desktop"
-     "auto-save-list/.saves-1" "EDE/x"
+     "emacs-desktop" "auto-save-list/.saves-1" "EDE/x"
      "Packages/init.el" "Packages/early-init.el" "Packages/bookmarks"
      "Packages/elpa/foo-1.0/foo.el" "Packages/transient/history.el"
      "Packages/snippets/org-mode/x")
@@ -63,7 +63,7 @@ directories are not created.  The root is deleted afterwards."
                      (concat "Packages/" f))))
     (dolist (f '("Recent Files.el" "minibuffer-history.el" "places.el"
                  "frame-positions.el" ".id" "SessionDesktop.el" ".emacs.desktop"
-                 "auto-save-list/.saves-1" "EDE/x"))
+                 "emacs-desktop" "auto-save-list/.saves-1" "EDE/x"))
       (should (equal (aquamacs-paths-test--contents (expand-file-name f app)) f)))
     (dolist (f '("elpa/foo-1.0/foo.el" "transient/history.el" "snippets/org-mode/x"))
       (should (equal (aquamacs-paths-test--contents (expand-file-name f app))
@@ -76,14 +76,16 @@ directories are not created.  The root is deleted afterwards."
     (should-not (file-exists-p (expand-file-name "init.el" app)))))
 
 (ert-deftest aquamacs-paths-skipped ()
-  "The native-compilation cache and dead folders are not copied."
+  "The native-compilation cache, dead folders and stray caches are not copied."
   (aquamacs-paths-test--with-dirs ((old "old") (prefs "prefs") (app "app"))
     (aquamacs-paths-test--make
      old "Preferences.el" "Temporary Files/x" "Packages/eln-cache/x.eln"
-     "Packages/.nosearch")
+     "Packages/.nosearch" "Packages.cache/x")
     (aquamacs-paths-test--migrate old prefs app)
     (should (file-exists-p (expand-file-name "Preferences.el" prefs)))
     (should-not (file-exists-p (expand-file-name "Temporary Files" prefs)))
+    (should-not (file-exists-p (expand-file-name "Packages.cache" prefs)))
+    (should-not (file-exists-p (expand-file-name "Packages.cache" app)))
     (should-not (file-exists-p (expand-file-name "eln-cache" app)))
     (should-not (file-exists-p (expand-file-name ".nosearch" app)))))
 

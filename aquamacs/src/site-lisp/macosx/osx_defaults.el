@@ -69,8 +69,10 @@ Only used for purging.
 Set `auto-save-file-name-transforms' instead.")
 
 (defvar aquamacs-previous-preferences-directories
-  '("~/Library/Preferences/Aquamacs Emacs 4/" ; Aquamacs 4 alpha builds
-    "~/Library/Preferences/Aquamacs Emacs/")  ; Aquamacs 3.6 and earlier
+  '(;; Aquamacs 4 alphas (version string 3.9.x alphaN, 2025-2026)
+    "~/Library/Preferences/Aquamacs Emacs 4/"
+    ;; Aquamacs 3.6 and all earlier versions
+    "~/Library/Preferences/Aquamacs Emacs/")
   "Preferences directories of earlier Aquamacs versions, newest first.
 On the first launch, the files of the first of them that exists are
 copied by `aquamacs-migrate-user-files'.  Installed packages are
@@ -84,8 +86,10 @@ Its saved scratch buffer is copied on the first launch.")
 (defvar aquamacs-migration-state-files
   '("Recent Files.el" "minibuffer-history.el" "places.el"
     "frame-positions.el" ".id" "SessionDesktop.el" ".emacs.desktop"
-    "auto-save-list" "EDE"
-    ;; Left at the top level by a bug in early Aquamacs 4 alphas.
+    "emacs-desktop" "auto-save-list" "EDE"
+    ;; The package keyring (elpa/gnupg), put at the top level by a
+    ;; startup bug in the Aquamacs 4 alphas (version string 3.9.x
+    ;; alphaN).  Can be removed once alpha users have upgraded.
     "elpa")
   "Files at the top of an old preferences directory that hold state.
 `aquamacs-migrate-user-files' copies them to the Application Support
@@ -98,7 +102,10 @@ directory.  Everything else there is treated as configuration.")
 Everything else in Packages is state.")
 
 (defvar aquamacs-migration-skipped-files
-  '("eln-cache" "Temporary Files" ".nosearch")
+  '("eln-cache" "Temporary Files" ".nosearch"
+    ;; A stray package cache of the Aquamacs 4 alphas (version string
+    ;; 3.9.x alphaN).  Can be removed once alpha users have upgraded.
+    "Packages.cache")
   "Files of an old preferences directory that are not copied.")
 
 (defun aquamacs--migrate-copy (file target-dir)
@@ -330,6 +337,9 @@ it should not create any files or directories itself."
      (save-place-file ,(aquamacs-in-app-support-dir "places.el"))
      (recentf-save-file ,(aquamacs-in-app-support-dir "Recent Files.el"))
      (desktop-path (,aquamacs-application-support-directory "." "~"))
+     ;; Themes the user writes are configuration.
+     (custom-theme-directory
+      ,(file-name-as-directory aquamacs-preferences-directory))
      (abbrev-file-name ,(aquamacs-in-prefs-dir "Abbreviations"))
      (bookmark-default-file ,(aquamacs-in-prefs-dir "bookmarks"))
      ;; Mail mode auto-saves its buffers here (they visit no file).
