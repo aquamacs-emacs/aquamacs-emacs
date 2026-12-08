@@ -85,13 +85,4 @@
 ;; (autoload 'nxhtml-mode "autostart.el" "Major mode for editing XHTML documents." 'interactive nil)
 ;; (autoload 'nxhtml-menu-mode "autostart.el" "Minor mode providing web project management and more." 'interactive nil)
 
-;; JDEE
-;; in mode-preloads
-
-
-;; SLIME
-;; in mode-preloads
-
-
-
 (provide 'aquamacs-mode-defaults)

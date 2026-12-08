@@ -413,16 +413,7 @@ specified in `shell-file-name'."
 	(mac-new-buffer-name name n)
 	))
     )
-  ) 
-(defun aq-run-python-command (cmd)
-  (let ((f (make-temp-file "emacs-command")))
-    	(let ((coding-system-for-write 'no-conversion))
-	  (write-region 
-	   cmd nil f nil 'shut-up))
-	(call-process "python" f (list (get-buffer "*Messages*") t))
-	(condition-case nil 
-	    (delete-file (car f))
-	  (error nil))))
+  )
 
 ; Call up help book
 

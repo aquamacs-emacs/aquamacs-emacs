@@ -74,39 +74,14 @@ or `CVS', and any subdirectory that contains a file named `.nosearch'."
 
 
 
-;; JDEE
-;; in mode-preloads
-
-(defun aquamacs-announce-jdee ()
-  "Notify users of the JDEE plugin."
-  (unless (boundp 'jde-jdk)
-    (message "For the best Java editing environment, get the JDEE plugin at http://aquamacs.org."))
-  (remove-hook 'jde-mode-hook 'aquamacs-announce-jdee))
-
-(add-hook 'jde-mode-hook 'aquamacs-announce-jdee)
-
-
-
-
-;; SLIME
-;; in mode-preloads
-
-(defun aquamacs-announce-slime ()
-  "Notify users of the SLIME plugin."
-  (unless (fboundp 'slime-setup)
-    (message "For superior Lisp interaction, get the SLIME plugin at http://aquamacs.org."))
-  (remove-hook 'lisp-mode-hook 'aquamacs-announce-slime))
-
-(add-hook 'lisp-mode-hook 'aquamacs-announce-slime)
-
-
-
 ;;; HEADER LINES
 
 
 ;; we don't want header lines (tab uses them)
-(aquamacs-set-defaults 
+(aquamacs-set-defaults
  '((Info-use-header-line nil)
+   ;; Only matters if the user installs SLIME: keeps its header line
+   ;; from replacing the tabs in SLIME buffers.
    (slime-header-line-p nil)
    (erc-mode-line-format "%s %a. %n on %t (%m,%l) %o")
    (erc-header-line-format nil)))
@@ -177,11 +152,6 @@ or `CVS', and any subdirectory that contains a file named `.nosearch'."
           )
 	 auto-mode-alist))
 
-(add-to-list (quote interpreter-mode-alist) (quote ("jython" . jython-mode)))
-
-
-
-(autoload (quote jython-mode) "python-mode"
-  "Major mode for editing Jython/Jython files." t)
+(add-to-list (quote interpreter-mode-alist) (quote ("jython" . python-mode)))
 
 
