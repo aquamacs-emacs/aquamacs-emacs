@@ -284,6 +284,16 @@ customization buffer."
  
 (define-key menu-bar-file-menu [recover-session] nil)
 
+;; These upstream items get their shortcut from ns-win.el's s- keys,
+;; which are dead here (Command is Alt): show ⌘U, and no shortcut
+;; for the font panel (⌘T is New Tab).
+(define-key menu-bar-file-menu [revert-buffer]
+  (append (cdr (assq 'revert-buffer menu-bar-file-menu))
+	  `(:key-sequence [(,osxkeys-command-key u)])))
+(define-key menu-bar-options-menu [menu-set-font]
+  (append (cdr (assq 'menu-set-font menu-bar-options-menu))
+	  '(:keys "")))
+
 (define-key menu-bar-edit-menu [copy]
   `(menu-item "Copy" 
 	      clipboard-kill-ring-save

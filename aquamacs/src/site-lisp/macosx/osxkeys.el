@@ -890,6 +890,7 @@ which key is mapped to command. The value of
 	(define-key map `[(,osxkeys-command-key meta h)] 'ns-do-hide-others))
     (define-key map `[(,osxkeys-command-key e)] 'aquamacs-use-selection-for-find)
     (define-key map `[(,osxkeys-command-key w)] 'close-window)
+    (define-key map `[(,osxkeys-command-key u)] 'revert-buffer) ; GNU Emacs: s-u
     (define-key map `[(,osxkeys-command-key m)] 'iconify-or-deiconify-frame) 
     (define-key map `[(,osxkeys-command-key .)] 'keyboard-quit)
     ;; workaround for bug in menu key description
