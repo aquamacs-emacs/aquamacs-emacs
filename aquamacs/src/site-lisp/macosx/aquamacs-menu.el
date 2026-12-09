@@ -332,6 +332,9 @@ customization buffer."
 	      :enable (and (aquamacs-can-redo-p) 
 			   (menu-bar-menu-frame-live-and-visible-p))
 	      :help "Redo undone operation") 'undo)
+;; Emacs 28's Redo (undo-redo) belongs to the standard undo chain,
+;; not to aquamacs-undo; keep only Aquamacs's Redo in the menu.
+(define-key menu-bar-edit-menu [undo-redo] nil)
 
 ;;done
 (define-key menu-bar-edit-menu [cut]
