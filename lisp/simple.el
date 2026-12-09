@@ -5688,6 +5688,8 @@ boundary in the current buffer."
 	 kill-ring
 	 (smart-spacing-string-is-word-boundary
           (substring (car kill-ring) -1) 'left)
+	 ;; Don't add a space if STRING already has one at the seam.
+	 (not (string-match-p (if before-p "[ \t\n]\\'" "\\`[ \t\n]") string))
 	 (setq string (concat (if before-p "" " ")
                               string (if before-p " " ""))))
     (kill-new (if before-p (concat string cur) (concat cur string))

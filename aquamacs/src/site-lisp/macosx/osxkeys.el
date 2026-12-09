@@ -265,9 +265,7 @@ With argument, do this that many times."
   (interactive "p")
   (if (and transient-mark-mode mark-active)
       (kill-region (region-beginning) (region-end))
-    (if smart-spacing-mode
-        (smart-spacing-delete-region (point) (progn (forward-word arg) (point)))
-      (kill-word arg))))
+    (kill-word arg)))
 
     ;; (kill-region (point)
     ;;     	 (let ((at-wb
