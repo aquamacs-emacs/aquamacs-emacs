@@ -235,9 +235,11 @@ Aquamacs also executes compatibility code to allow transitions
 from earlier versions of the distribution."
   (interactive)
   (unless (equal init-file-user nil) ;; no .emacs was read (-q option)
-    (condition-case nil
-	(load custom-file)
-      (error (message "Loading `custom-file' failed.")))
+    ;; A missing custom file is normal (nothing saved yet).
+    (condition-case err
+	(load custom-file t)
+      (error (message "Loading `custom-file' failed: %s"
+                      (error-message-string err))))
     (if init-file-debug
 	;; Do this without a condition-case if the user wants to debug.
 	(mapc (lambda (file)

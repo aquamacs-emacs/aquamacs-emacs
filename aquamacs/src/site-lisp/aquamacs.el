@@ -738,48 +738,57 @@ that many lines. Otherwise, simply scroll up AMT lines."
   (unless (equal aquamacs-scratch-file buffer-file-name)
     (setq buffer-save-without-query nil)))
 
+(defun aquamacs-scratch-file-p (file)
+  "Return non-nil if FILE is `aquamacs-scratch-file'.
+Used in `recentf-exclude'."
+  (and aquamacs-scratch-file
+       (string= (expand-file-name file)
+                (expand-file-name aquamacs-scratch-file))))
+
 (defun aquamacs-load-scratch-file ()
   "Load the scratch buffer.
 The *scratch* buffer is loaded from `aquamacs-scratch-file'.
 No errors are signaled."
   (when (and aquamacs-scratch-file (get-buffer "*scratch*"))
-    (aquamacs-set-defaults
-     '((desktop-buffers-not-to-save
-        "\\(^nn\\.a[0-9]+\\|\\.log\\|\\*scratch\\*\\)$")))
     (with-current-buffer "*scratch*"
-      (condition-case nil
-          (progn
-            (let (;(coding-system-for-read 'utf-8)
-                  (buffer-undo-list t))
-              (if (file-exists-p aquamacs-scratch-file)
-                  ;; if file unreadable, this will trip the condition-case
-                  (insert-file-contents aquamacs-scratch-file
-                                        nil nil nil 'replace))
-              (set-buffer-modified-p nil))
-            (setq buffer-undo-list nil)
-            (setq buffer-file-name (expand-file-name aquamacs-scratch-file))
-            (setq buffer-offer-save nil)
-            ;; Buffer auto save caused severe problems on occasion:
-            ;; Aquamacs would ask about the file being changed upon exit,
-            ;; answering "no" would cancel exiting emacs,
-            ;; answer "yes" would delete the file!
-            (aquamacs-set-defaults
-             `((recentf-exclude ,(append (list
-                                          (expand-file-name aquamacs-scratch-file)
-                                          ;; this is for LaTeX preview
-                                          "\\.*/_region_.tex") recentf-exclude))))
-            (setq buffer-save-without-query t)
-            (put 'buffer-save-without-query 'permanent-local t)
-;           (setq buffer-file-coding-system 'utf-8)
-            (add-hook 'before-save-hook
-                      'aquamacs-do-not-save-without-query-if-saved-elsewhere
-                      nil 'local)
-            (funcall initial-major-mode)) ; ensure mode hooks are run
-      ;; we aso need to avoid asking whether to save this
-      ;; do this here so that we never save the scratch file
-      ;; if it hasn't been successfully loaded initially
-      ;; (or if the file simply doesn't exist yet)
-        (error (insert (format "Scratch file %s could not be read.\nThis buffer will not be saved automatically." aquamacs-scratch-file)) nil)))))
+      (let ((loaded
+             (condition-case err
+                 (let (;(coding-system-for-read 'utf-8)
+                       (buffer-undo-list t))
+                   (if (file-exists-p aquamacs-scratch-file)
+                       (insert-file-contents aquamacs-scratch-file
+                                             nil nil nil 'replace))
+                   (set-buffer-modified-p nil)
+                   t)
+               ;; Report the error without putting it into the buffer,
+               ;; where it would be saved.
+               (error
+                (message "Scratch file %s could not be read (%s); *scratch* will not be saved"
+                         aquamacs-scratch-file (error-message-string err))
+                nil))))
+        (setq buffer-undo-list nil)
+        ;; Run the mode and its hooks after reading the text (some
+        ;; hooks look at it) but before the buffer visits the file:
+        ;; then directory-local variables of the scratch file's folder
+        ;; don't apply, an error in a hook can't cost the scratch
+        ;; file, and the mode's `kill-all-local-variables' can't
+        ;; remove the local settings made below.
+        (with-demoted-errors "Error in *scratch* mode hooks: %S"
+          (funcall initial-major-mode))
+        ;; Never save the scratch file if it couldn't be read.
+        (when loaded
+          (setq buffer-file-name (expand-file-name aquamacs-scratch-file))
+          (setq buffer-offer-save nil)
+          ;; Buffer auto save caused severe problems on occasion:
+          ;; Aquamacs would ask about the file being changed upon exit,
+          ;; answering "no" would cancel exiting emacs,
+          ;; answer "yes" would delete the file!
+          (setq buffer-save-without-query t)
+          (put 'buffer-save-without-query 'permanent-local t)
+;         (setq buffer-file-coding-system 'utf-8)
+          (add-hook 'before-save-hook
+                    'aquamacs-do-not-save-without-query-if-saved-elsewhere
+                    nil 'local))))))
 
 
 (defun toggle-text-mode-smart-spacing (&optional on)
@@ -1037,6 +1046,13 @@ yes-or-no prompts - y or n will do."
                                         ; Make Text mode the default mode for new buffers
                                         ; turn on Auto Fill mode automatically in Text mode
      (initial-major-mode text-mode)
+
+     ;; *scratch* is saved in `aquamacs-scratch-file' instead.
+     (desktop-buffers-not-to-save
+      "\\(^nn\\.a[0-9]+\\|\\.log\\|\\*scratch\\*\\)$")
+     (recentf-exclude (aquamacs-scratch-file-p
+                       ;; this is for LaTeX preview
+                       "\\.*/_region_.tex"))
 
      (frame-resize-pixelwise t)
      (window-resize-pixelwise t)
@@ -1389,12 +1405,15 @@ we put it on this frame."
 ;;; for initial buffer
   (defun aquamacs-turn-on-buffer-offer-save-in-scratch ()
     "On exit, offer to save scratch buffer.
-Skipped if `aquamacs-scratch-file' is nil."
+Skipped if `aquamacs-scratch-file' is nil, or if *scratch* doesn't
+visit it (because it couldn't be loaded)."
     (protect
      (when (and aquamacs-scratch-file
                 (get-buffer "*scratch*"))
        (with-current-buffer "*scratch*"
-         (setq buffer-offer-save t)))))
+         (when (and buffer-file-name
+                    (aquamacs-scratch-file-p buffer-file-name))
+           (setq buffer-offer-save t))))))
   (add-hook 'after-init-hook 'aquamacs-turn-on-buffer-offer-save-in-scratch)
 
   ;; -------- CUSTOMIZATION -------------
