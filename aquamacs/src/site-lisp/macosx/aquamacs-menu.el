@@ -294,6 +294,12 @@ customization buffer."
   (append (cdr (assq 'menu-set-font menu-bar-options-menu))
 	  '(:keys "")))
 
+;; Only useful with more than one monitor.
+(define-key menu-bar-file-menu [make-frame-on-monitor]
+  '(menu-item "New Frame on Monitor..." make-frame-on-monitor
+	      :visible (cdr (display-monitor-attributes-list))
+	      :help "Open a new frame on another monitor"))
+
 (define-key menu-bar-edit-menu [copy]
   `(menu-item "Copy" 
 	      clipboard-kill-ring-save
