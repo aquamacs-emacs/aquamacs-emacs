@@ -1642,6 +1642,9 @@ ns_free_frame_resources (struct frame *f)
   if (f->output_data.ns->miniimage != nil)
     [f->output_data.ns->miniimage release];
 
+  /* The window can outlive the frame (a close animation retains it);
+     stop its delegate methods from using the freed frame.  */
+  [[view window] setDelegate: nil];
   [[view window] close];
   [view removeFromSuperview];
 
