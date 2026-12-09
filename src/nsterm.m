@@ -6025,6 +6025,18 @@ ns_term_shutdown (int sig)
   [super sendEvent: theEvent];
 }
 
+
+/* A menu click whose nil-target action found no EmacsView in the
+   responder chain (no key window, e.g. only the hidden frame is
+   left): pass it to the selected frame, as performKeyEquivalent:
+   does for keys.  */
+- (void)menuDown: (id)sender
+{
+  struct frame *f = SELECTED_FRAME ();
+  if (FRAME_LIVE_P (f) && FRAME_NS_P (f) && FRAME_NS_VIEW (f))
+    [FRAME_NS_VIEW (f) menuDown: sender];
+}
+
 /* Run an AppleScript in the main thread */
 
 - (NSAppleEventDescriptor*) executeApplescript: (NSString *) script
