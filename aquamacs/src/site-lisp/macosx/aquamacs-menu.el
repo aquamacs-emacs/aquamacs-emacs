@@ -285,7 +285,7 @@ customization buffer."
 (define-key menu-bar-file-menu [recover-session] nil)
 
 (define-key menu-bar-edit-menu [copy]
-  `(menu-item "Copy\t\t" 
+  `(menu-item "Copy" 
 	      clipboard-kill-ring-save
 	      :key-sequence [(,osxkeys-command-key c)]
 	      :enable mark-active
@@ -305,7 +305,7 @@ customization buffer."
   'copy)
 
 (define-key menu-bar-edit-menu [paste]
-  `(menu-item "Paste\t\t" 
+  `(menu-item "Paste" 
 	      clipboard-yank
 	      :key-sequence [(,osxkeys-command-key v)]
 	      :enable (and
@@ -318,7 +318,7 @@ customization buffer."
 
 (require 'aquamacs-redo)
 (define-key menu-bar-edit-menu [undo]
-  `(menu-item   "Undo\t\t"
+  `(menu-item   "Undo"
 	      aquamacs-undo
 	      :key-sequence [(,osxkeys-command-key z)]
 	      :enable (and (aquamacs-can-undo-p)
