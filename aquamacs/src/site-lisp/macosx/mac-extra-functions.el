@@ -176,32 +176,23 @@ Finder. "
 
 ;; copied here from osx-key-mode.el by Seiji Zenitani
 ;; modified to work with OS X 10.4 by David Reitter
+(declare-function dired-get-filename "dired")
 (defun mac-key-show-in-finder (&optional file)
-  "Show the open buffer in Finder"
+  "Show FILE in the Finder, selected in its folder.
+FILE defaults to the visited file or, in Dired, the file or
+directory at point (or the Dired directory itself)."
   (interactive)
-  (if (stringp (or file (buffer-file-name)))
-      (do-applescript
-       (format "
-tell application \"Finder\"
-  activate
-  try
-    select posix file \"%s\"
-  on error
-    beep
-  end try
-end tell" 
-               (if (eq selection-coding-system 'sjis-mac)
-                   (replace-regexp-in-string
-                    "\\\\" "\\\\\\\\"
-                    (encode-coding-string
-                     (or file (buffer-file-name))
-                     selection-coding-system))
-                 (encode-coding-string
-		  (or file (buffer-file-name))
-                  selection-coding-system))
-               ))
-    (message "No existing file shown in buffer!")
-    ))
+  (let ((f (or file buffer-file-name
+               (and (derived-mode-p 'dired-mode)
+                    (or (dired-get-filename nil t) default-directory)))))
+    (cond ((null f)
+           (message "No file or directory shown in buffer"))
+          ((file-remote-p f)
+           (message "Can't show a remote file in the Finder"))
+          ((not (file-exists-p f))
+           (message "%s doesn't exist (yet)" (abbreviate-file-name f)))
+          (t
+           (call-process "open" nil 0 nil "-R" (expand-file-name f))))))
 ; (mac-key-show-in-finder "/tmp/")
 
 (defvar aquamacs-mac-add-standard-directories-added-flag nil)

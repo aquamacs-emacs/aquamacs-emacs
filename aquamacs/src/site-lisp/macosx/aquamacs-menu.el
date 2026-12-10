@@ -550,7 +550,8 @@ left and right margin"))
 
 		      :enable (and  (menu-bar-menu-frame-live-and-visible-p)
 				    (menu-bar-non-minibuffer-window-p)
-				    buffer-file-number)
+				    (or buffer-file-number
+					(derived-mode-p 'dired-mode)))
 		      ) 'my-file-separator)
 (define-key-after menu-bar-file-menu [reveal-in-finder-fill]
   '(menu-item "--") 'mac-show-in-finder)
