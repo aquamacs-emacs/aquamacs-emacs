@@ -283,7 +283,10 @@ transfered data."
 						(number-to-string (or last-update-check 0)) "\n"
 						(number-to-string (or session-id 0)) "\n"
 						(if (> aquamacs-user-likes-beta 0) "1" "0") "\n"
-						(number-to-string aquamacs-version-id) "\n"
+						;; Keep the newest version seen, so running an
+						;; older Aquamacs doesn't make the newer one
+						;; show "what's new" again.
+						(number-to-string (max previous-version aquamacs-version-id)) "\n"
 						)
 
 		   nil
