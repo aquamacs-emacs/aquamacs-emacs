@@ -223,6 +223,48 @@ customization buffer."
 (defvar aquamacs-menu-setup-hook nil "Hook run after updating the Aquamacs menu")
 
 
+(defun aquamacs--monitor-place (attrs main)
+  "Describe where monitor ATTRS is relative to MAIN, e.g. \"right of main\".
+ATTRS and MAIN are elements of `display-monitor-attributes-list'."
+  (let* ((g (cdr (assq 'geometry attrs)))
+         (m (cdr (assq 'geometry main)))
+         (dx (- (+ (nth 0 g) (/ (nth 2 g) 2)) (+ (nth 0 m) (/ (nth 2 m) 2))))
+         (dy (- (+ (nth 1 g) (/ (nth 3 g) 2)) (+ (nth 1 m) (/ (nth 3 m) 2)))))
+    (cond ((eq attrs main) "main")
+          ((>= (abs dx) (abs dy)) (if (> dx 0) "right of main" "left of main"))
+          (t (if (> dy 0) "below main" "above main")))))
+
+(defun aquamacs-make-frame-on-monitor (monitor)
+  "Make a new frame on the monitor named MONITOR.
+Interactively, choose the monitor from a pop-up menu shown near the
+middle of the selected frame; the monitor of that frame is checked.
+See also `make-frame-on-monitor'."
+  (interactive
+   (let* ((attrs (display-monitor-attributes-list))
+          (current (cdr (assq 'name (frame-monitor-attributes))))
+          ;; Not at the mouse: after a menu-bar click the mouse is
+          ;; outside the frame, and with several displays NS then
+          ;; silently fails to show the menu.  Put it near the middle
+          ;; of the frame instead (offsets are from its first window).
+          (choice
+           (x-popup-menu
+            (list (list (max 20 (- (/ (frame-inner-width) 2) 100))
+                        (max 20 (/ (frame-inner-height) 3)))
+                  (frame-first-window))
+            (list "New Frame on Monitor"
+                  (cons ""
+                        (mapcar
+                         (lambda (a)
+                           (let ((name (or (cdr (assq 'name a)) "?")))
+                             (cons (format "%s%s   (%s)"
+                                           (if (equal name current) "✓ " "")
+                                           name
+                                           (aquamacs--monitor-place a (car attrs)))
+                                   name)))
+                         attrs))))))
+     (if choice (list choice) (keyboard-quit))))
+  (make-frame-on-monitor monitor))
+
 ; (aquamacs-menu-bar-setup)
 (defun aquamacs-menu-bar-setup ()
 
@@ -302,7 +344,7 @@ customization buffer."
 
 ;; Only useful with more than one monitor.
 (define-key menu-bar-file-menu [make-frame-on-monitor]
-  '(menu-item "New Frame on Monitor..." make-frame-on-monitor
+  '(menu-item "New Frame on Monitor..." aquamacs-make-frame-on-monitor
 	      :visible (cdr (display-monitor-attributes-list))
 	      :help "Open a new frame on another monitor"))
 
