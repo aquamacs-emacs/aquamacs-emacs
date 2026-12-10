@@ -57,19 +57,14 @@ face colors are printed."
   (with-temp-buffer
     (shell-command "rm -f /tmp/Aquamacs\\ Printing\\ * 2>/dev/null" t nil)))
 
-;;;###autoload
-(defun aquamacs-print ()
-  "Prints the current buffer or, if the mark is active, the current region.
-The document is shown in Preview.app and a printing dialog is opened."
-  (interactive)
-  
-  (message "Rendering text ...")
-  
+(defun aquamacs-print-html-buffer ()
+  "Return a new buffer with an HTML rendering for printing.
+The rendering is of the current buffer or, if the mark is active,
+the current region.  The caller should kill the buffer."
   (require 'htmlize) ;; needs to be loaded before let-bindings
   (unless (boundp 'htmlize-white-background)
     (message "Warning - incompatible htmlize package installed. 
-Remove from your load-path for optimal printing / export results.")
-    )
+Remove from your load-path for optimal printing / export results."))
   (let ((htmlize-html-charset 'utf-8)
 	(htmlize-use-rgb-txt nil)
 	(htmlize-before-hook nil)
@@ -78,11 +73,60 @@ Remove from your load-path for optimal printing / export results.")
 	(htmlize-white-background t)
         (htmlize-font-size-scaling-factor
          (or mac-print-font-size-scaling-factor htmlize-font-size-scaling-factor)))
-    (let ((html-buf (aquamacs-convert-to-html-buffer)))
-      (ns-popup-print-panel nil html-buf)
-      (kill-buffer html-buf)))
-  
+    (aquamacs-convert-to-html-buffer)))
+
+;;;###autoload
+(defun aquamacs-print ()
+  "Prints the current buffer or, if the mark is active, the current region.
+The document is shown in Preview.app and a printing dialog is opened."
+  (interactive)
+  (message "Rendering text ...")
+  (let ((html-buf (aquamacs-print-html-buffer)))
+    (ns-popup-print-panel nil html-buf)
+    (kill-buffer html-buf))
   (message nil))
+
+(defun aquamacs-export-pdf--default-file ()
+  "Return the default PDF file name for the current buffer."
+  (expand-file-name
+   (concat (file-name-sans-extension
+            (file-name-nondirectory (or buffer-file-name (buffer-name))))
+           ".pdf")
+   (if buffer-file-name
+       (file-name-directory buffer-file-name)
+     default-directory)))
+
+;;;###autoload
+(defun aquamacs-export-pdf (target-file)
+  "Save the current buffer or, if the mark is active, the region as PDF.
+The text is laid out on pages as for printing, with the fonts and
+colors shown in Emacs (see `mac-print-monochrome-mode') and the
+page layout chosen with File > Page Setup.  TARGET-FILE is the PDF
+file to write."
+  (interactive
+   (let ((default (aquamacs-export-pdf--default-file)))
+     (list (read-file-name
+            (format "Save %s as PDF: " (if mark-active "region" "buffer"))
+            (file-name-directory default) default nil
+            (file-name-nondirectory default)))))
+  (setq target-file (expand-file-name target-file))
+  (when (file-directory-p target-file)
+    (setq target-file
+          (expand-file-name
+           (file-name-nondirectory (aquamacs-export-pdf--default-file))
+           target-file)))
+  (when (and (file-exists-p target-file)
+             (called-interactively-p 'any)
+             (not (y-or-n-p (format "File %s exists; overwrite? "
+                                    (abbreviate-file-name target-file)))))
+    (user-error "Not saved"))
+  (message "Rendering text ...")
+  (let ((html-buf (aquamacs-print-html-buffer)))
+    (unwind-protect
+        (aquamacs-print-to-pdf html-buf target-file)
+      (kill-buffer html-buf)))
+  (message "Saved %s" (abbreviate-file-name target-file))
+  target-file)
 
 ;;;###autoload
 (defun aquamacs-page-setup ()

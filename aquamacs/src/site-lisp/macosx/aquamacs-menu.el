@@ -575,6 +575,21 @@ left and right margin"))
 (autoload 'copy-as-pdf "mac-print" "Copy the region in PDF format into the clipboard." 'interactive nil)
 (autoload 'aquamacs-print "mac-print" "Prints the current buffer or, if the mark is active, the current region." 'interactive nil)
 (autoload 'aquamacs-page-setup "mac-print" "Show the page setup dialog." 'interactive nil)
+(autoload 'aquamacs-export-pdf "mac-print" "Save the current buffer or, if the mark is active, the region as PDF." 'interactive nil)
+
+;; macOS no longer supports PostScript printing (since Ventura), so
+;; replace the PostScript items of File > Print with PDF export.
+(dolist (key '(ps-print-buffer-faces ps-print-region-faces
+               ps-print-buffer ps-print-region))
+  (define-key menu-bar-print-menu (vector key) nil))
+(define-key-after menu-bar-print-menu [aquamacs-export-pdf]
+  '(menu-item (format "Save %s as PDF..."
+                      (if mark-active "Region" "Buffer"))
+              aquamacs-export-pdf
+              :enable (and (menu-bar-menu-frame-live-and-visible-p)
+                           (menu-bar-non-minibuffer-window-p))
+              :help "Save current buffer or region as a PDF file, laid out as for printing")
+  'print-region)
 
 (define-key-after menu-bar-file-menu [aquamacs-page-setup]
   `(menu-item "Page Setup..." 

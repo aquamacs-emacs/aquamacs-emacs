@@ -245,6 +245,78 @@ DEFUN ("aquamacs-render-to-pdf", Faquamacs_render_to_pdf, Saquamacs_render_to_pd
   return Qnil;
 }
 
+DEFUN ("aquamacs-print-to-pdf", Faquamacs_print_to_pdf,
+       Saquamacs_print_to_pdf, 2, 2, 0,
+       doc: /* Print HTML buffer SOURCE to the PDF file FILE.
+The page layout is the one used for printing, as set with
+`ns-popup-page-setup-panel'.  No print panel is shown, and an existing
+FILE is overwritten.  Return FILE.  Available in Aquamacs only.  */)
+  (Lisp_Object source, Lisp_Object file)
+{
+  check_window_system (NULL);
+  if (! BUFFERP (source))
+    error ("Must give buffer as source for aquamacs-print-to-pdf.");
+  CHECK_STRING (file);
+  file = Fexpand_file_name (file, Qnil);
+
+  /* Fetch the HTML before blocking input.  */
+  struct buffer *old_buffer = NULL;
+  if (XBUFFER (source) != current_buffer)
+    {
+      old_buffer = current_buffer;
+      set_buffer_internal_1 (XBUFFER (source));
+    }
+  Lisp_Object string = make_buffer_string (BEGV, ZV, 0);
+  if (old_buffer)
+    set_buffer_internal_1 (old_buffer);
+  string = ENCODE_UTF_8 (string);
+  Lisp_Object encoded_file = ENCODE_FILE (file);
+
+  block_input ();
+
+  WebView *htmlPage = [[WebView alloc] initWithFrame: NSMakeRect (0, 0, 300, 300)
+                                           frameName: @"pdfFrame"
+                                           groupName: @"pdfGroup"];
+  [[htmlPage mainFrame]
+    loadHTMLString: [NSString stringWithUTF8String: SSDATA (string)]
+           baseURL: [NSURL fileURLWithPath: [[NSBundle mainBundle] resourcePath]]];
+
+  /* Wait synchronously until WebKit has finished loading the page.  */
+  NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow: 30.0];
+  while ([htmlPage isLoading]
+         && [deadline timeIntervalSinceNow] > 0)
+    [[NSRunLoop currentRunLoop]
+      runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.02]];
+  if ([htmlPage isLoading])
+    {
+      [htmlPage release];
+      unblock_input ();
+      error ("Rendering for PDF export failed (timeout).");
+    }
+
+  /* Print as for paper, but save the job to FILE instead.  */
+  NSPrintInfo *printInfo = [[[NSPrintInfo sharedPrintInfo] copy] autorelease];
+  [printInfo setVerticallyCentered: NO];
+  [printInfo setJobDisposition: NSPrintSaveJob];
+  [[printInfo dictionary]
+    setObject: [NSURL fileURLWithPath:
+                        [NSString stringWithUTF8String: SSDATA (encoded_file)]]
+       forKey: NSPrintJobSavingURL];
+
+  NSPrintOperation *op
+    = [[[htmlPage mainFrame] frameView] printOperationWithPrintInfo: printInfo];
+  [op setShowsPrintPanel: NO];
+  [op setShowsProgressPanel: NO];
+  BOOL success = [op runOperation];
+
+  [htmlPage release];
+  unblock_input ();
+
+  if (! success)
+    error ("Writing PDF file %s failed.", SSDATA (file));
+  return file;
+}
+
 DEFUN ("ns-popup-print-panel", Fns_popup_print_panel, Sns_popup_print_panel,
        0, 2, "",
        doc: /* Pop up the print panel.  */)
@@ -1333,6 +1405,7 @@ buttons on a one-button mouse.");
   defsubr (&Sns_spellchecker_current_language);
   defsubr (&Sns_spellchecker_set_language);
   defsubr (&Sns_popup_print_panel);
+  defsubr (&Saquamacs_print_to_pdf);
   defsubr (&Sns_popup_page_setup_panel);
   defsubr (&Sns_popup_save_panel);
   defsubr (&Saquamacs_render_to_pdf);
