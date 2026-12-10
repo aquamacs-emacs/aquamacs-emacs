@@ -370,11 +370,14 @@ See also `ns-right-alternate-modifier'."
 	(if (eq 'meta
 		(if (eq ns-right-alternate-modifier 'left)
 		    ns-alternate-modifier ns-right-alternate-modifier))
-	    'left
+	    ;; `none', not `left': with Option as Meta, `left' would
+	    ;; keep the right Option key as Meta (GH #233).
+	    'none
 	  'meta))
   (if interactively (customize-mark-as-set 'ns-right-alternate-modifier))
-  (message "Right Option %s." 
-	   (ns-modifier-setting-description ns-right-alternate-modifier ns-alternate-modifier)))
+  (message (if (eq ns-right-alternate-modifier 'meta)
+	       "Right Option is now Meta (M-)."
+	     "Right Option now types special characters, like é or ü.")))
 
 (defun toggle-mac-right-command-modifier (&optional interactively)
   (interactive "p")
