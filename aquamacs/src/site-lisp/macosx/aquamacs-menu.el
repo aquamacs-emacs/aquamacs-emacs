@@ -792,6 +792,13 @@ contains `turn-on-auto-fill', `turn-on-word-wrap' or `auto-detect-wrap'."
        one-buffer-one-frame-mode
        "Show Buffers in New Frames"
        "Make new frames to switch or pop to other buffers.") 'tabbar)
+    (require 'aquamacs-system-appearance)
+    (define-key-after menu-bar-options-menu [system-appearance]
+      (menu-bar-make-mm-toggle
+       aquamacs-system-appearance-mode
+       "Follow System Light/Dark Appearance"
+       "Switch themes when macOS switches between light and dark appearance.")
+      'oneonone)
     ;; (define-key-after menu-bar-options-menu [obof-separator] '(menu-item "--") 'oneonone)
     )
 

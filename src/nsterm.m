@@ -6142,6 +6142,62 @@ ns_term_shutdown (int sig)
 }
 #endif
 
+#ifdef NS_IMPL_COCOA
+/* Aquamacs: track the system-wide light/dark appearance.  */
+
+static Lisp_Object
+ns_current_system_appearance (void)
+/* --------------------------------------------------------------------------
+     Return `dark' if the application's effective appearance is a dark
+     one (macOS 10.14 and later), `light' otherwise.
+   -------------------------------------------------------------------------- */
+{
+#if MAC_OS_X_VERSION_MAX_ALLOWED >= 101400
+  if ([NSApp respondsToSelector: @selector (effectiveAppearance)])
+    {
+      NSAppearance *appearance = [NSApp effectiveAppearance];
+      if ([appearance respondsToSelector:
+                        @selector (bestMatchFromAppearancesWithNames:)])
+        {
+          NSAppearanceName name
+            = [appearance bestMatchFromAppearancesWithNames:
+                            @[NSAppearanceNameAqua,
+                              NSAppearanceNameDarkAqua]];
+          if ([name isEqualToString: NSAppearanceNameDarkAqua])
+            return Qdark;
+        }
+    }
+#endif
+  return Qlight;
+}
+
+static void
+ns_handle_system_appearance_change (void)
+/* --------------------------------------------------------------------------
+     Update `ns-system-appearance'.  If it changed, arrange for
+     `ns-system-appearance-change-functions' to be run.  The hook is
+     not run here directly, since we may be inside the NS event loop,
+     where running Lisp is not safe; it is queued on `pending_funcalls'
+     and runs at the next timer check.
+   -------------------------------------------------------------------------- */
+{
+  Lisp_Object appearance = ns_current_system_appearance ();
+
+  if (EQ (appearance, Vns_system_appearance))
+    return;
+
+  Vns_system_appearance = appearance;
+  pending_funcalls
+    = Fcons (list3 (Qrun_hook_with_args,
+                    Qns_system_appearance_change_functions,
+                    appearance),
+             pending_funcalls);
+
+  /* Wake up the event loop so the pending call runs promptly.  */
+  ns_send_appdefined (-1);
+}
+#endif /* NS_IMPL_COCOA */
+
 /* **************************************************************************
 
       EmacsApp delegate implementation
@@ -6170,6 +6226,14 @@ ns_term_shutdown (int sig)
        selector:@selector(antialiasThresholdDidChange:)
 	   name:NSAntialiasThresholdChangedNotification
 	 object:nil];
+
+  /* Aquamacs: follow changes between light and dark system appearance.  */
+  Vns_system_appearance = ns_current_system_appearance ();
+  if ([NSApp respondsToSelector: @selector (effectiveAppearance)])
+    [NSApp addObserver: self
+            forKeyPath: @"effectiveAppearance"
+               options: NSKeyValueObservingOptionNew
+               context: nil];
 #endif
 
 #ifdef NS_IMPL_COCOA
@@ -6209,6 +6273,24 @@ ns_term_shutdown (int sig)
   macfont_update_antialias_threshold ();
 #endif
 }
+
+#ifdef NS_IMPL_COCOA
+- (void)observeValueForKeyPath: (NSString *)keyPath
+                      ofObject: (id)object
+                        change: (NSDictionary *)change
+                       context: (void *)context
+{
+  NSTRACE ("[EmacsApp observeValueForKeyPath:ofObject:change:context:]");
+
+  if (object == NSApp && [keyPath isEqualToString: @"effectiveAppearance"])
+    ns_handle_system_appearance_change ();
+  else
+    [super observeValueForKeyPath: keyPath
+                         ofObject: object
+                           change: change
+                          context: context];
+}
+#endif
 
 
 /* Termination sequences:
@@ -11574,6 +11656,26 @@ respectively.  */);
   DEFSYM (Qreverse_italic, "reverse-italic");
   DEFSYM (Qexpanded, "expanded");
   DEFSYM (Qns_in_echo_area, "ns-in-echo-area");
+
+  DEFSYM (Qns_system_appearance_change_functions,
+          "ns-system-appearance-change-functions");
+
+  DEFVAR_LISP ("ns-system-appearance", Vns_system_appearance,
+     doc: /* Current system appearance, either `light' or `dark'.
+On macOS 10.14 (Mojave) and later this reflects the light or dark
+appearance chosen in System Settings, and is updated whenever it
+changes.  On earlier systems it is always `light'.
+See also `ns-system-appearance-change-functions'.  */);
+  Vns_system_appearance = Qlight;
+
+  DEFVAR_LISP ("ns-system-appearance-change-functions",
+               Vns_system_appearance_change_functions,
+     doc: /* Abnormal hook run when the system appearance changes.
+Each function is called with one argument, the new appearance, which
+is `light' or `dark'; it is also the new value of `ns-system-appearance'.
+The functions run from a timer context, shortly after macOS reports the
+change.  */);
+  Vns_system_appearance_change_functions = Qnil;
 
 #ifdef NS_IMPL_COCOA
   Fprovide (Qcocoa, Qnil);
