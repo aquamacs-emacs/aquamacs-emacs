@@ -433,10 +433,10 @@ from secondary selection\\ & kill-secondary &\\
 One of the distinguishing features of Emacs is the degree to which it can be customized by the end user. Emacs includes its own internal scripting language, elisp, which allows the user to customize such things as keyboard shortcuts, window settings, fonts, and more. The Aquamacs customizations themselves are implemented in elisp.\footnote{The Aquamacs customizations are stored in elisp files in the application bundle. It is possible to modify these files directly, but we discourage this practice and provide no support for it.}
 
 
-We recommend that user customizations be placed in {\tt Preferences.el} in the Library folder (see Section~\ref{standardpaths}). The usual {\tt \~/.emacs} file is still loaded for
+We recommend that user customizations be placed in {\tt Preferences.el} in your Aquamacs preferences folder, {\ttfile \textasciitilde{}/Library/Preferences/Aquamacs/} (see Section~\ref{startupfiles}). Settings saved with Customize or ``Save Options'' go to {\tt customizations.el} in the same folder. The usual {\tt \textasciitilde{}/.emacs} file is still loaded for
 compatibility.
 
-Note that Emacs Lisp settings in a Preference.el file take priority over any other defined customizations such as those chosen in the Options menu, in customization buffers (Aquamacs / Preferences and elsewhere), or {\tt \~/.emacs}.
+Note that Emacs Lisp settings in a Preference.el file take priority over any other defined customizations such as those chosen in the Options menu, in customization buffers (Aquamacs / Preferences and elsewhere), or {\tt \textasciitilde{}/.emacs}.
 
 Below are some specific customization options and groups that may be of interest:
 
@@ -613,7 +613,7 @@ PackageMaker). The interface is simple. Adding standard Emacs packages is easy a
 
 \subsection{Plug-in Interface (Deprecated)}
 
-All files named \emph{site-start.el} anywhere in the load-path are loaded at startup, before the user's init files are loaded. For example, such a file may be placed in the user's Library folder, that is in \\  {\ttfile \~/Library/Application~Support/Aquamacs~Emacs/myPlugin}.
+All files named \emph{site-start.el} anywhere in the load-path are loaded at startup, before the user's init files are loaded. For example, such a file may be placed in the user's preferences folder, that is in \\  {\ttfile \textasciitilde{}/Library/Preferences/Aquamacs/myPlugin}.
 
  The load-path is automatically extended to cover all subdirectories in standard paths (see Section \ref {standardpaths}).
 
@@ -631,15 +631,15 @@ from any of the following standard locations (load-path) in Library folders.
 \label{standardpaths}
 
 \begin{itemize}
-  \item  {\ttfile /Library/Application~Support/Aquamacs~Emacs/}
-  \item  {\ttfile /Library/Preferences/Aquamacs~Emacs/ }
+  \item  {\ttfile /Library/Application~Support/Aquamacs/}
+  \item  {\ttfile /Library/Preferences/Aquamacs/ }
 \end{itemize}
-The following paths are available in the load-path for individual preference settings. \emph{They should
+The following path is available in the load-path for individual preference settings. \emph{It should
 not be used if you distribute a point-and-click installer package.}
 \begin{itemize}
-  \item  {\ttfile \~/Library/Application~Support/Aquamacs~Emacs/}
-  \item  {\ttfile \~/Library/Preferences/Aquamacs~Emacs/ }
+  \item  {\ttfile \textasciitilde{}/Library/Preferences/Aquamacs/ }
 \end{itemize}
+Your own {\ttfile \textasciitilde{}/Library/Application~Support/Aquamacs/} folder is deliberately not in the load-path: Aquamacs and packages keep their data there (see Section~\ref{filelocations}), and nothing saved there should be loaded as Lisp by mistake.
 
 
 All subsequent directories are added recursively, so Aquamacs will
@@ -649,8 +649,8 @@ information.\footnote{The following paths are loaded for backward
     \begin{itemize}
 \item  {\ttfile /Library/Application~Support/Emacs/}
 \item  {\ttfile /Library/Preferences/Emacs/ }
-\item {\ttfile \~/Library/Preferences/Emacs/ }
-\item {\ttfile \~/Library/Preferences/Emacs/ }
+\item {\ttfile \textasciitilde{}/Library/Application~Support/Emacs/ }
+\item {\ttfile \textasciitilde{}/Library/Preferences/Emacs/ }
     \end{itemize}
 . Do not use these paths.}\\
 
@@ -664,37 +664,51 @@ subsequent paths to the load-path.
 
 
 
+\subsection{Where Aquamacs keeps your files}
+\label{filelocations}
+Aquamacs keeps your files in two folders, both named ``Aquamacs'' (Aquamacs 3 used ``Aquamacs Emacs''). One holds what you create, the other what Aquamacs keeps track of for you:
+
+\begin{itemize}
+\item {\ttfile \textasciitilde{}/Library/Preferences/Aquamacs/} is your configuration: {\tt Preferences.el}, {\tt customizations.el} (written by Customize and ``Save Options''), {\tt early-init.el} and {\tt init.el} if you use them, your abbrevs ({\tt Abbreviations}), your bookmarks ({\tt bookmarks}), and your own Emacs Lisp files. This folder and its subfolders are in the load-path.
+\item {\ttfile \textasciitilde{}/Library/Application~Support/Aquamacs/} is everything Aquamacs and its packages keep on their own: packages you install with {\tt M-x list-packages} (in {\tt elpa/}), recent files, minibuffer history, places in files, window positions, the saved session, backups ({\tt Backups/}), auto-save files ({\tt Auto-Save/}), the saved {\tt *scratch*} buffer, and whatever other packages save. This folder is what GNU Emacs calls {\tt \textasciitilde{}/.emacs.d} ({\tt user-emacs-directory}). It is not in the load-path.
+\end{itemize}
+
+To move your setup to another Mac, copy the Preferences folder; the Application Support folder only holds history and things that can be reinstalled.
+
 \subsection{Startup files}
+\label{startupfiles}
 In short, most settings are stored in these files:
 
 \begin{itemize}
-\item  {\tt \~/.emacs}
-\item  {\tt \~/Library/Preferences/Aquamacs Emacs/Preferences.el}
-\item  {\tt \~/Library/Preferences/Aquamacs Emacs/customizations.el}
+\item  {\tt \textasciitilde{}/Library/Preferences/Aquamacs/Preferences.el}
+\item  {\tt \textasciitilde{}/Library/Preferences/Aquamacs/customizations.el}
 
-  [Automatically written when you "Save Options"]
+  [Automatically written when you ``Save Options'']
 \end{itemize}
 
 There are further source files that will be loaded.  So, the complete answer is as follows.
 
-At startup, Aquamacs will load this file:
+At startup, Aquamacs loads your init file, the first of these that exists:
 \begin{itemize}
-  \item {\tt \~/.emacs}
+  \item {\tt \textasciitilde{}/.emacs}
+  \item {\tt \textasciitilde{}/.emacs.el}
+  \item {\tt \textasciitilde{}/Library/Preferences/Aquamacs/init.el}
 \end{itemize}
+An {\tt early-init.el} in {\ttfile \textasciitilde{}/Library/Preferences/Aquamacs/} is loaded before that, as in GNU Emacs. Aquamacs does not read {\tt \textasciitilde{}/.emacs.d/init.el} or {\tt \textasciitilde{}/.config/emacs/init.el}.
 
-At startup, by default it will load the following files at startup:
+Then it loads the following files, in this order:
 
 \begin{itemize}
-   \item {\tt \~/Library/Preferences/Aquamacs Emacs/customizations.el}
-   \item {\tt /Library/Application Support/Emacs/Preferences.el}
+   \item {\tt \textasciitilde{}/Library/Preferences/Aquamacs/customizations.el}
+   \item {\tt /Library/Preferences/Emacs/Preferences.el}
 [deprecated: don't use!]
-   \item {\tt /Library/Application Support/Aquamacs Emacs/Preferences.el}
-   \item {\tt \~/Library/Application Support/Emacs/Preferences.el}
+   \item {\tt /Library/Preferences/Aquamacs/Preferences.el}
+   \item {\tt \textasciitilde{}/Library/Preferences/Emacs/Preferences.el}
   [deprecated: don't use!]
-   \item {\tt \~/Library/Application Support/Aquamacs Emacs/Preferences.el}
+   \item {\tt \textasciitilde{}/Library/Preferences/Aquamacs/Preferences.el}
 \end{itemize}
 
-The location of the first customizations file is given by the `custom-file' variable.
+The location of the customizations file is given by the `custom-file' variable.
 
 Aquamacs will also automatically load all files names {\tt site-start.el} in the load path list, which includes the above paths.
 
@@ -710,7 +724,7 @@ If you'd like to tinker with the Emacs lisp source files that come with Aquamacs
 
 However, you may notice that some of your changes aren't active after you've saved your work (into the Aquamacs application bundle) and restart. That is because some of the code is precompiled into the Aquamacs binary and not loaded from the source (or .elc / .el.gz) files. To alleviate that problem, create a
 file\\
-{\ttfile \~/Library/Application~Support/Aquamacs~Emacs/site-prestart.el} \\ with the following content:
+{\ttfile \textasciitilde{}/Library/Preferences/Aquamacs/site-prestart.el} \\ with the following content:
 
 
 \texttt{(setq aquamacs-reload-preloaded-files t)}
