@@ -607,7 +607,13 @@ the C sources, too."
                (push sep string))
              (if (eq (nth 1 elem) 'menu-item)
                  (progn
-                   (push (propertize (nth 2 elem) 'face 'help-key-binding)
+                   ;; The item name may be an expression that
+                   ;; evaluates to the string.
+                   (push (propertize (let ((name (nth 2 elem)))
+                                       (if (stringp name) name
+                                         (or (ignore-errors (eval name t))
+                                             "?")))
+                                     'face 'help-key-binding)
                          string)
                    (setq map (cadddr elem)))
                (push (propertize (nth 1 elem) 'face 'help-key-binding)
