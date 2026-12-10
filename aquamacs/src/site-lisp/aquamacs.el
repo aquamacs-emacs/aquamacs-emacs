@@ -709,11 +709,53 @@ that many lines. Otherwise, simply scroll up AMT lines."
 	(scroll-up amt1))
     (scroll-up)))
 
+;; Modifiers as in GNU Emacs 29: Shift scrolls sideways, Control
+;; changes the text size (Control-Option in all buffers).  Aquamacs 3
+;; used Shift and Control for faster scrolling.
+;; `mouse-wheel-tilt-scroll' is needed because macOS sends Shift-swipes
+;; on a Magic Mouse (and sideways swipes) as wheel-left/right events.
 (aquamacs-set-defaults
  '((mouse-wheel-progressive-speed t)
-   (mouse-wheel-scroll-amount (1 ((shift) . 0.5) ((control) . 0.2) ))
+   (mouse-wheel-scroll-amount
+    (1 ((shift) . hscroll) ((meta)) ((control meta) . global-text-scale)
+       ((control) . text-scale)))
+   (mouse-wheel-tilt-scroll t)
    (mwheel-scroll-up-function aquamacs-wheel-scroll-up)
    (mwheel-scroll-down-function aquamacs-wheel-scroll-down)))
+
+;; Swipes are never exactly vertical, so Control-swipes also send
+;; sideways events; they have no binding and would only complain.
+(dolist (key '([C-wheel-left] [C-wheel-right]
+               [C-M-wheel-left] [C-M-wheel-right]))
+  (global-set-key key #'ignore))
+
+(defcustom aquamacs-mouse-wheel-text-scale-interval 0.15
+  "Pause in seconds that separates mouse-wheel swipes for text size.
+A Magic Mouse or trackpad sends many wheel events per swipe, which
+would otherwise change the text size much too quickly.  The text size
+changes by one step per swipe: only on a wheel event that comes at
+least this long after the previous one.  Set to 0 to change the size
+on every wheel event."
+  :group 'mouse
+  :group 'Aquamacs
+  :type 'number)
+
+(defvar aquamacs--mouse-wheel-text-scale-time 0
+  "Time of the last mouse-wheel event for text size.")
+
+(defun aquamacs--mouse-wheel-text-scale-throttle (orig-fun event)
+  "Call ORIG-FUN with EVENT only for the first event of a swipe.
+See `aquamacs-mouse-wheel-text-scale-interval'."
+  (let ((now (float-time)))
+    (when (>= (- now aquamacs--mouse-wheel-text-scale-time)
+              aquamacs-mouse-wheel-text-scale-interval)
+      (funcall orig-fun event))
+    (setq aquamacs--mouse-wheel-text-scale-time now)))
+
+(advice-add 'mouse-wheel-text-scale :around
+            #'aquamacs--mouse-wheel-text-scale-throttle)
+(advice-add 'mouse-wheel-global-text-scale :around
+            #'aquamacs--mouse-wheel-text-scale-throttle)
 
 ;; -------------
 
