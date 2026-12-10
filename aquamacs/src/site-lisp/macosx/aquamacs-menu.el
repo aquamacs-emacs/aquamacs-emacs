@@ -243,6 +243,12 @@ customization buffer."
 			   (menu-bar-menu-frame-live-and-visible-p)
 			   (menu-bar-non-minibuffer-window-p))
 	      :help "Add a new tab to the window") 'new-file)
+;; Upstream's Close Tab closes an Emacs tab-bar tab (`tab-close');
+;; close the Aquamacs tab instead, like New Buffer in New Tab.
+(define-key menu-bar-file-menu [close-tab]
+  '(menu-item "Close Tab" tabbar-close-tab
+	      :visible (bound-and-true-p tabbar-mode)
+	      :help "Close the selected tab"))
 
 (define-key menu-bar-file-menu [open-file] 
   `(menu-item
