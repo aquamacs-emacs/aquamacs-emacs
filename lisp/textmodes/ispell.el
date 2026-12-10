@@ -1846,8 +1846,76 @@ both existing buffers and buffers that you subsequently create."
   ;; Use `defconst' so as to redo the menu when loading ispell, like the
   ;; previous code did.
 
-  ;; Define commands in menu in opposite order you want them to appear.
-  (let ((map (make-sparse-keymap "Spell")))
+  ;; Aquamacs: with the macOS spell checker (NSSpellChecker, the
+  ;; default), the menu offers the Mac speller first ("Spellcheck Now"
+  ;; and the macOS Spelling panel) and moves the Ispell-style commands
+  ;; into an "Ispell" submenu, as in Aquamacs 3.  With an external
+  ;; program (aspell, hunspell, ...) it shows the usual Emacs commands.
+  ;; The menu is autoloaded, so `ispell-program-name' may still be
+  ;; unbound; then the default, NSSpellChecker, applies.
+  (let* ((map (make-sparse-keymap "Spell"))
+         (ispell-submenu (make-sparse-keymap "Ispell"))
+         (flyspell-modes-submenu (make-sparse-keymap "Flyspell modes"))
+         (ns '(or (not (boundp 'ispell-program-name))
+                  (string= ispell-program-name "NSSpellChecker")))
+         (not-ns `(not ,ns))
+         (continue-enable '(and (boundp 'ispell-region-end)
+                                (marker-position ispell-region-end)
+                                (equal (marker-buffer ispell-region-end)
+                                       (current-buffer)))))
+
+    ;; Submenu with the Ispell-style commands, for NSSpellChecker.
+    (define-key ispell-submenu [ispell-complete-word]
+                `(menu-item ,(purecopy "Complete Word") ispell-complete-word
+                            :help ,(purecopy "Complete word at cursor using dictionary")))
+    (define-key ispell-submenu [ispell-complete-word-interior-frag]
+                `(menu-item ,(purecopy "Complete Word Fragment")
+                            ispell-complete-word-interior-frag
+                            :help ,(purecopy "Complete word fragment at cursor")))
+    (define-key ispell-submenu [ispell-continue]
+                `(menu-item ,(purecopy "Continue Spell-Checking") ispell-continue
+                            :enable ,continue-enable
+                            :help ,(purecopy "Continue spell checking last region")))
+    (define-key ispell-submenu [ispell-word]
+                `(menu-item ,(purecopy "Spell-Check Word") ispell-word
+                            :help ,(purecopy "Spell-check word at cursor")))
+    (define-key ispell-submenu [ispell-comments-and-strings]
+                `(menu-item ,(purecopy "Spell-Check Comments")
+                            ispell-comments-and-strings
+                            :help ,(purecopy "Spell-check only comments and strings")))
+    (define-key ispell-submenu [ispell-region]
+                `(menu-item ,(purecopy "Spell-Check Region") ispell-region
+                            :enable mark-active
+                            :help ,(purecopy "Spell-check text in marked region")))
+    (define-key ispell-submenu [ispell-message]
+                `(menu-item ,(purecopy "Spell-Check Message") ispell-message
+                            :visible (eq major-mode 'mail-mode)
+                            :help ,(purecopy "Skip headers and included message text")))
+    (define-key ispell-submenu [ispell-buffer]
+                `(menu-item ,(purecopy "Spell-Check Buffer") ispell-buffer
+                            :help ,(purecopy "Check spelling of selected buffer")))
+
+    ;; Submenu choosing the modes in which Flyspell is turned on.
+    (define-key flyspell-modes-submenu [flyspell-no-modes]
+                `(menu-item ,(purecopy "No Modes") flyspell-no-modes
+                            :button (:radio . (and (not (memq 'turn-on-flyspell
+                                                              text-mode-hook))
+                                                   (not (bound-and-true-p
+                                                         global-flyspell-mode))))
+                            :help ,(purecopy "Turn off automatic spellchecking by mode")))
+    (define-key flyspell-modes-submenu [flyspell-text-modes]
+                `(menu-item ,(purecopy "Text Modes") flyspell-text-modes
+                            :button (:radio . (and (memq 'turn-on-flyspell
+                                                         text-mode-hook)
+                                                   (not (bound-and-true-p
+                                                         global-flyspell-mode))))
+                            :help ,(purecopy "Turn on flyspell in text modes only")))
+    (define-key flyspell-modes-submenu [flyspell-all-modes]
+                `(menu-item ,(purecopy "All Modes") flyspell-all-modes
+                            :button (:radio . (bound-and-true-p global-flyspell-mode))
+                            :help ,(purecopy "Turn on flyspell in all modes")))
+
+    ;; The main menu.
     (define-key map [ispell-change-dictionary]
                 `(menu-item ,(purecopy "Change Dictionary...") ispell-change-dictionary
 		            :help ,(purecopy "Supply explicit dictionary file name")))
@@ -1856,10 +1924,12 @@ both existing buffers and buffers that you subsequently create."
 		            (lambda () (interactive) (ispell-kill-ispell nil 'clear))
 		            :enable (and (boundp 'ispell-process) ispell-process
 			                 (eq (ispell-process-status) 'run))
+                            :visible ,not-ns
 		            :help ,(purecopy "Terminate Ispell subprocess")))
     (define-key map [ispell-pdict-save]
                 `(menu-item ,(purecopy "Save Dictionary")
 		            (lambda () (interactive) (ispell-pdict-save t t))
+                            :visible ,not-ns
 		            :help ,(purecopy "Save personal dictionary")))
     (define-key map [ispell-customize]
                 `(menu-item ,(purecopy "Customize...")
@@ -1870,45 +1940,79 @@ both existing buffers and buffers that you subsequently create."
                 `(menu-item ,(purecopy "Help")
 		            (lambda () (interactive) (describe-function 'ispell-help))
 		            :help ,(purecopy "Show standard Ispell keybindings and commands")))
+    (define-key map [ispell-submenu]
+                `(menu-item ,(purecopy "Ispell") ,ispell-submenu
+                            :visible ,ns))
+    (define-key map [spellcheck-menu-separator]
+                `(menu-item ,(purecopy "--")))
+
+    (define-key map [flyspell-modes-submenu]
+                `(menu-item ,(purecopy "Check Spelling While Typing in Modes")
+                            ,flyspell-modes-submenu))
     (define-key map [flyspell-mode]
-                `(menu-item ,(purecopy "Automatic spell checking (Flyspell)")
+                `(menu-item ,(purecopy "Check Spelling While Typing (in this buffer)")
 		            flyspell-mode
 		            :help ,(purecopy "Check spelling while you edit the text")
 		            :button (:toggle . (bound-and-true-p flyspell-mode))))
+    (define-key map [flyspell-buffer]
+                `(menu-item ,(purecopy "Mark All Misspellings") flyspell-buffer
+                            :help ,(purecopy "Scan full buffer for misspellings")))
+
+    ;; Ispell-style commands at top level, for external spell checkers.
     (define-key map [ispell-complete-word]
                 `(menu-item ,(purecopy "Complete Word") ispell-complete-word
+                            :visible ,not-ns
 		            :help ,(purecopy "Complete word at cursor using dictionary")))
     (define-key map [ispell-complete-word-interior-frag]
                 `(menu-item ,(purecopy "Complete Word Fragment")
                             ispell-complete-word-interior-frag
+                            :visible ,not-ns
 		            :help ,(purecopy "Complete word fragment at cursor")))
-
     (define-key map [ispell-continue]
                 `(menu-item ,(purecopy "Continue Spell-Checking") ispell-continue
-		            :enable (and (boundp 'ispell-region-end)
-			                 (marker-position ispell-region-end)
-			                 (equal (marker-buffer ispell-region-end)
-				                (current-buffer)))
+		            :enable ,continue-enable
+                            :visible ,not-ns
 		            :help ,(purecopy "Continue spell checking last region")))
     (define-key map [ispell-word]
                 `(menu-item ,(purecopy "Spell-Check Word") ispell-word
+                            :visible ,not-ns
 		            :help ,(purecopy "Spell-check word at cursor")))
     (define-key map [ispell-comments-and-strings]
                 `(menu-item ,(purecopy "Spell-Check Comments")
                             ispell-comments-and-strings
+                            :visible ,not-ns
 		            :help ,(purecopy "Spell-check only comments and strings")))
-
     (define-key map [ispell-region]
                 `(menu-item ,(purecopy "Spell-Check Region") ispell-region
 		            :enable mark-active
+                            :visible ,not-ns
 		            :help ,(purecopy "Spell-check text in marked region")))
     (define-key map [ispell-message]
                 `(menu-item ,(purecopy "Spell-Check Message") ispell-message
-		            :visible (eq major-mode 'mail-mode)
+		            :visible (and (eq major-mode 'mail-mode) ,not-ns)
 		            :help ,(purecopy "Skip headers and included message text")))
     (define-key map [ispell-buffer]
                 `(menu-item ,(purecopy "Spell-Check Buffer") ispell-buffer
+                            :visible ,not-ns
 		            :help ,(purecopy "Check spelling of selected buffer")))
+
+    ;; The macOS spell checker.
+    (define-key map [nsspellchecker-panel-hide]
+                `(menu-item ,(purecopy "Hide Spelling Panel") spellchecker-panel-or-ispell
+                            :visible (and ,ns
+                                          (fboundp 'ns-spellchecker-panel-visible-p)
+                                          (ns-spellchecker-panel-visible-p))
+                            :help ,(purecopy "Toggle macOS spelling panel visibility")))
+    (define-key map [nsspellchecker-panel-show]
+                `(menu-item ,(purecopy "Show Spelling Panel") spellchecker-panel-or-ispell
+                            :visible (and ,ns
+                                          (fboundp 'ns-spellchecker-panel-visible-p)
+                                          (not (ns-spellchecker-panel-visible-p)))
+                            :help ,(purecopy "Toggle macOS spelling panel visibility")))
+    (define-key map [nsspellcheck]
+                `(menu-item ,(purecopy "Spellcheck Now") spellcheck-now
+                            :visible ,ns
+                            :help ,(purecopy "Check spelling with the macOS spell checker")))
     map)
   "Key map for ispell menu.")
 ;;;###autoload
@@ -4738,10 +4842,13 @@ Both should not be used to define a buffer-local dictionary."
 ;;; Add support for using the Mac OS spellchecker
 ;;; defvars are near the top of the file
 
-;; Forward declaration: this variable is defined in flyspell.el.
-;; Declaring it here ensures the byte compiler treats it as a
-;; dynamic (special) variable, not a free lexical variable.
-(defvar flyspell-ns-session-words)
+(defvar flyspell-ns-session-words nil
+  "List of words accepted for session when using NSSpellChecker.
+Unlike `ispell-buffer-session-localwords', this list is global (not
+buffer-local) so it applies to all buffers for the duration of the
+Emacs session.
+It is defined here rather than in flyspell.el because ispell uses it
+too, also when flyspell has not been loaded.")
 
 (defun ns-spellchecker-parse-output (word)
   "NSSpellChecker replacement for ispell-parse-output.  Spellcheck WORD

@@ -41,9 +41,16 @@
 ;;; Code:
 
 (require 'ispell)
-;; Note: we expect this file to be loaded by flyspell in
-;; Aquamacs. This file certainly depends on it, but we can't require
-;; it here because that would make a circular dependency.
+;; Note: flyspell.el loads this file in Aquamacs.  This file depends
+;; on flyspell too, but cannot require it at top level, because that
+;; would make a circular dependency.  Instead, the commands below that
+;; can be reached through an autoload (and so possibly before flyspell
+;; has been loaded) call `flyspell-ns--require-flyspell' at run time,
+;; when both files can be loaded without recursion.
+
+(defun flyspell-ns--require-flyspell ()
+  "Load flyspell, which the NSSpellChecker commands depend on."
+  (require 'flyspell))
 
 (eval-when-compile (require 'cl-lib))
 (require 'thingatpt) ;; use (word-at-point) in ns-spellchecking functions
@@ -270,6 +277,7 @@ is already visible, close it instead."
 (`ns-highlight-misspelling-and-suggest') or `ispell-buffer' (which see),
 depending on value of `ispell-program-name'."
   (interactive)
+  (flyspell-ns--require-flyspell)
   (if (string= ispell-program-name "NSSpellChecker")
       (ns-highlight-misspelling-and-suggest)
     (ispell-buffer)))
@@ -279,6 +287,7 @@ depending on value of `ispell-program-name'."
   "Calls `ns-toggle-spellchecker-panel' or `ispell' (which see), depending
 on current value of `ispell-program-name'."
   (interactive)
+  (flyspell-ns--require-flyspell)
   (if (string= ispell-program-name "NSSpellChecker")
       (ns-toggle-spellchecker-panel)
     (ispell)))
@@ -474,6 +483,7 @@ Applies to all buffers that use modes related to Text mode,
 both existing buffers and buffers that you subsequently create.
 Turns off `flyspell-all-modes' if on."
   (interactive)
+  (flyspell-ns--require-flyspell)
   (if global-flyspell-mode
       (global-flyspell-mode -1))
   (add-hook 'text-mode-hook 'turn-on-flyspell)
@@ -492,6 +502,7 @@ Turns off `flyspell-all-modes' if on."
 Applies both to existing buffers and buffers that you subsequently
 create. Turns off `flyspell-text-modes' if on."
   (interactive)
+  (flyspell-ns--require-flyspell)
   (let ((disable-for-text (memq 'turn-on-flyspell
 				text-mode-hook)))
     (if disable-for-text
@@ -506,6 +517,7 @@ create. Turns off `flyspell-text-modes' if on."
   "Turn off `flyspell-text-modes' or `flyspell-all-modes' if on.
 Also turns off flyspell-mode in all existing buffers."
   (interactive)
+  (flyspell-ns--require-flyspell)
   (let ((disable-for-text (memq 'turn-on-flyspell
 				text-mode-hook)))
     (if disable-for-text

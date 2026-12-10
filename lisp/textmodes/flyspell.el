@@ -473,11 +473,8 @@ See also `flyspell-duplicate-distance'."
 
 (defvar flyspell-overlay nil)
 
-(defvar flyspell-ns-session-words nil
-  "List of words accepted for session when using NSSpellChecker.
-Unlike `ispell-buffer-session-localwords', this list is global (not
-buffer-local) so it applies to all buffers for the duration of the
-Emacs session.")
+;; Defined in ispell.el, which is loaded before this file.
+(defvar flyspell-ns-session-words)
 
 (defun flyspell-context-menu (_menu _click)
   "Context menu for `context-menu-mode'."
