@@ -1081,9 +1081,16 @@ If no rgb.txt file is found, return nil."
     fstruct))
 
 (defun htmlize-face-to-fstruct (face)
-  (let* ((face-list (or (and (symbolp face)
-                             (cdr (assq face face-remapping-alist)))
-                        (list face)))
+  (let* ((remapping (and (symbolp face)
+                         (cdr (assq face face-remapping-alist))))
+         ;; A remapping is a single face, a face attribute list, or a
+         ;; list of those (see `face-remapping-alist').  Copy the list,
+         ;; since it is reversed destructively below.
+         (face-list (cond ((null remapping) (list face))
+                          ((or (symbolp remapping)
+                               (keywordp (car-safe remapping)))
+                           (list remapping))
+                          (t (copy-sequence remapping))))
          (fstruct (htmlize-merge-faces
                    (mapcar (lambda (face)
                              (if (symbolp face)
