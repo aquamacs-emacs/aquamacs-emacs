@@ -176,6 +176,20 @@ gnumake clean || exit 1
 gnumake -j -l $(($(sysctl -n hw.logicalcpu) - 1)) || exit 1
 gnumake install || exit 1
 
+# Without AQUAMACS_BUILD_DOCS=yes the help book is the one generated
+# last, which may be for another version.  The app looks the book up
+# by "Aquamacs Help (VERSION)", so Help shows a generic page if the
+# book's AppleTitle doesn't match.  Warn at the end of the build.
+HELP_WARNING=""
+AQ_VERSION=$(perl -ne 'print $1 if (/defvar *aquamacs-version *"(.*?)"/);' \
+                  < aquamacs/src/site-lisp/site-start.el)
+HELP_INDEX="nextstep/Aquamacs.app/Contents/Resources/Aquamacs Help/index.html"
+if [ ! -f "${HELP_INDEX}" ]; then
+    HELP_WARNING="Warning: the app has no help book."
+elif ! grep -q -F "Aquamacs Help (${AQ_VERSION})" "${HELP_INDEX}"; then
+    HELP_WARNING="Warning: the help book is not for version ${AQ_VERSION}, so Help won't find it."
+fi
+
 # Build reference card PDFs and install them into the app bundle.
 # pdflatex/pdftex is not required; if absent, a warning is printed and
 # the build continues.  Install MacTeX (https://www.tug.org/mactex/)
@@ -213,6 +227,13 @@ if [ "${AQUAMACS_CERT}x" != "x" ]; then
 else
     echo "No signing certificate, so not bundling libraries."
     echo "This is fine for single-system development."
+fi
+
+if [ -n "${HELP_WARNING}" ]; then
+    echo ""
+    echo "${HELP_WARNING}"
+    echo "Rebuild with: AQUAMACS_BUILD_DOCS=yes ./build-aquamacs"
+    echo ""
 fi
 
 # (optional) Notify build process complete
