@@ -242,10 +242,20 @@ from earlier versions of the distribution."
                       (error-message-string err))))
     (if init-file-debug
 	;; Do this without a condition-case if the user wants to debug.
-	(mapc (lambda (file)
-		(let ((user-init-file file))
-		  (load user-init-file t)))
-	      aquamacs-preference-files)
+	;; `command-line' calls this after `startup--load-user-init-file'
+	;; has restored `debug-on-error', so bind it here as that
+	;; function does, and keep a value that a preference file sets.
+	(let* ((debug-on-error-initial
+		(if (eq init-file-debug t) 'startup init-file-debug))
+	       (debug-on-error-from-preferences
+		(let ((debug-on-error debug-on-error-initial))
+		  (mapc (lambda (file)
+			  (let ((user-init-file file))
+			    (load user-init-file t)))
+			aquamacs-preference-files)
+		  debug-on-error)))
+	  (unless (eq debug-on-error-from-preferences debug-on-error-initial)
+	    (setq debug-on-error debug-on-error-from-preferences)))
       (mapc (lambda (file)
               (let ((user-init-file file))
 		(condition-case error
