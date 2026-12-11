@@ -118,7 +118,6 @@ or not."
                                     (concat beta-str "version-url"))))
 
           (if (and (> server-version-id aquamacs-version-id)
-		   (not (equal server-version aquamacs-version))
 		   (not (equal server-version
 			       (concat aquamacs-version
 				       aquamacs-minor-version) )))
@@ -263,10 +262,11 @@ transfered data."
 	   ;; contains 888 if new version previously found
 	   (setq force-check (or force-check (eq 888 (number-at-point))))))
 
-     (if (or (string-match "beta"  aquamacs-version)
-	     (string-match "rc"  aquamacs-version)
-	     (string-match "preview"  aquamacs-version))
-	 (setq aquamacs-user-likes-beta 1))
+     (let ((version (concat aquamacs-version aquamacs-minor-version)))
+       (if (or (string-match "beta" version)
+	       (string-match "rc" version)
+	       (string-match "preview" version))
+	   (setq aquamacs-user-likes-beta 1)))
 
      ;; show "what's new"
      (when (and (> previous-version 0)
