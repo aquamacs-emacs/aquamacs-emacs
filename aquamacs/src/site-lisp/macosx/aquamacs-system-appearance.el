@@ -97,7 +97,12 @@ Only used when `aquamacs-system-appearance-mode' is enabled."
 (defun aquamacs-system-appearance--enable-theme (theme)
   "Enable THEME, loading it first if necessary.  Report errors as messages."
   (condition-case err
-      (if (custom-theme-p theme)
+      ;; `custom-theme-p' is not enough: packages such as modus-themes
+      ;; declare their themes before loading them, and enabling a
+      ;; declared but unloaded theme enables an empty theme.
+      (if (and (custom-theme-p theme)
+               (or (featurep (get theme 'theme-feature))
+                   (get theme 'theme-settings)))
           (enable-theme theme)
         ;; The user named this theme explicitly, so do not ask for
         ;; confirmation, which would be inappropriate from a timer.
