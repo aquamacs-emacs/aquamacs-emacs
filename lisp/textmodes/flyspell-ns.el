@@ -49,7 +49,7 @@
 (require 'thingatpt) ;; use (word-at-point) in ns-spellchecking functions
 (require 'osxkeys) ;; flyspell inherit regular Aquamacs context menu
 
-;; Forward declaration: this variable is defined in flyspell.el.
+;; Forward declaration: this variable is defined in ispell.el.
 ;; Declaring it here ensures the byte compiler treats it as a
 ;; dynamic (special) variable, not a free lexical variable.
 (defvar flyspell-ns-session-words)

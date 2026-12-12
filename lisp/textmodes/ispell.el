@@ -4839,9 +4839,13 @@ Both should not be used to define a buffer-local dictionary."
 ;;; Add support for using the Mac OS spellchecker
 ;;; defvars are near the top of the file
 
-;; Documented in flyspell.el.  Defined here as well because
-;; `ns-spellchecker-parse-output' uses it before flyspell is loaded.
-(defvar flyspell-ns-session-words nil)
+(defvar flyspell-ns-session-words nil
+  "List of words accepted for session when using NSSpellChecker.
+Unlike `ispell-buffer-session-localwords', this list is global (not
+buffer-local) so it applies to all buffers for the duration of the
+Emacs session.
+It is defined here rather than in flyspell.el because ispell uses it
+too, also when flyspell has not been loaded.")
 
 (defun ns-spellchecker-parse-output (word)
   "NSSpellChecker replacement for ispell-parse-output.  Spellcheck WORD
