@@ -6244,7 +6244,8 @@ ns_handle_system_appearance_change (void)
      `ns-system-appearance-change-functions' to be run.  The hook is
      not run here directly, since we may be inside the NS event loop,
      where running Lisp is not safe; it is queued on `pending_funcalls'
-     and runs at the next timer check.
+     and runs at the next timer check.  Running it there does not
+     trigger a redisplay, so a call to `redisplay' is queued after it.
    -------------------------------------------------------------------------- */
 {
   Lisp_Object appearance = ns_current_system_appearance ();
@@ -6253,6 +6254,9 @@ ns_handle_system_appearance_change (void)
     return;
 
   Vns_system_appearance = appearance;
+  /* `timer_check' runs the list from its head, so the hook (pushed
+     last) runs before the redisplay.  */
+  pending_funcalls = Fcons (list2 (Qredisplay, Qt), pending_funcalls);
   pending_funcalls
     = Fcons (list3 (Qrun_hook_with_args,
                     Qns_system_appearance_change_functions,
@@ -11738,6 +11742,7 @@ respectively.  */);
 
   DEFSYM (Qns_system_appearance_change_functions,
           "ns-system-appearance-change-functions");
+  DEFSYM (Qredisplay, "redisplay");
 
   DEFVAR_LISP ("ns-system-appearance", Vns_system_appearance,
      doc: /* Current system appearance, either `light' or `dark'.
