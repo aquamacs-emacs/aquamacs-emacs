@@ -49,10 +49,11 @@ The format of the string is undefined.
 For a reliable numerical representation, use `aquamacs-version-id'.")
 
   (defvar aquamacs-version-id 393
-    "A float indicating Aquamacs' version number.
-Full integers correspond to the third position of the public
-version number, e.g. version 0.9.7 is represented as `97.x'.
-Minor version numbers are reflected in the decimals.
+    "A number identifying this Aquamacs version.
+The online version check compares it with the server's.  Each
+release, including pre-releases, has a higher number than the one
+before, e.g. 360 for Aquamacs 3.6, 393 for the 4.0 beta and 400
+for 4.0.
 It is guaranteed that for any two Aquamacs releases A and B,
 if aquamacs-version-id for B is higher than aquamacs-version-id
 for A, then B is newer than A.")
