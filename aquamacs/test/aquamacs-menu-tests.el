@@ -199,6 +199,12 @@ Otherwise return nil."
   (should (eq (aquamacs-menu-test--command menu-bar-options-menu [oneonone])
               'one-buffer-one-frame-mode)))
 
+(ert-deftest aquamacs-menu-options-system-appearance ()
+  "Options > Follow System Light/Dark Appearance (GH #263)."
+  (should (eq (aquamacs-menu-test--command menu-bar-options-menu
+                                           [system-appearance])
+              'aquamacs-system-appearance-mode)))
+
 (ert-deftest aquamacs-menu-options-smart-spacing ()
   "Options > Smart Word Spacing -> menu-bar-text-mode-smart-spacing."
   (should (eq (aquamacs-menu-test--command menu-bar-options-menu [smart-spacing])
