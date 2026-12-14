@@ -27,6 +27,7 @@ extern void aquamacs_set_edit_menu(NSMenu *appMenu);
 
 /* Panel menu */
 extern NSMenu *panelMenu;
+extern NSMenu *aquamacs_make_panel_menu (void);
 
 /* ODB / XCode interaction support */
 

@@ -45,6 +45,43 @@
 /* Menu declarations. */
 NSMenu *panelMenu;
 
+/* Return the main menu used while a file panel is shown as a sheet.
+   Its Edit menu gives the panel's text fields the standard key
+   equivalents (Command-Z, X, C, V, A); without it these keys go to
+   the Emacs frame instead.  The first item is the application menu,
+   which macOS always shows under the application's name.  */
+NSMenu *
+aquamacs_make_panel_menu (void)
+{
+  NSMenu *menu = [[NSMenu alloc] initWithTitle: @"Aquamacs*"];
+  NSMenu *appMenu = [[NSMenu alloc] initWithTitle: @"Aquamacs"];
+  NSMenu *editMenu = [[NSMenu alloc] initWithTitle: @"Edit"];
+  NSMenuItem *item;
+
+  item = [menu addItemWithTitle: @"Aquamacs" action: nil keyEquivalent: @""];
+  [menu setSubmenu: appMenu forItem: item];
+
+  [editMenu addItemWithTitle: @"Undo" action: @selector (undo:)
+	       keyEquivalent: @"z"];
+  [editMenu addItemWithTitle: @"Redo" action: @selector (redo:)
+	       keyEquivalent: @"Z"];
+  [editMenu addItem: [NSMenuItem separatorItem]];
+  [editMenu addItemWithTitle: @"Cut" action: @selector (cut:)
+	       keyEquivalent: @"x"];
+  [editMenu addItemWithTitle: @"Copy" action: @selector (copy:)
+	       keyEquivalent: @"c"];
+  [editMenu addItemWithTitle: @"Paste" action: @selector (paste:)
+	       keyEquivalent: @"v"];
+  [editMenu addItemWithTitle: @"Select All" action: @selector (selectAll:)
+	       keyEquivalent: @"a"];
+  item = [menu addItemWithTitle: @"Edit" action: nil keyEquivalent: @""];
+  [menu setSubmenu: editMenu forItem: item];
+
+  [appMenu release];
+  [editMenu release];
+  return menu;
+}
+
 // For PDFView
 #import <Quartz/Quartz.h>
 #import <WebKit/WebKit.h>
@@ -1181,8 +1218,7 @@ ns_directory_from_panel (NSSavePanel *panel)
 - (void)becomeKeyWindow
 {
   [super becomeKeyWindow];
-  [NSApp setMainMenu: [panelMenu retain]];
-
+  [NSApp setMainMenu: panelMenu];
 }
 
 - (NSString *) getFilename
@@ -1198,6 +1234,12 @@ ns_directory_from_panel (NSSavePanel *panel)
 
 
 @implementation EmacsOpenPanel
+
+- (void)becomeKeyWindow
+{
+  [super becomeKeyWindow];
+  [NSApp setMainMenu: panelMenu];
+}
 @end
 
 
