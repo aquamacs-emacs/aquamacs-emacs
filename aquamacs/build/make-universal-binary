@@ -29,7 +29,9 @@ fi
 
 # Create output directory structure and copy all files from M1 build
 echo "Copying base app structure..."
-cp -R "$M1_APP" "$OUTPUT_APP" || exit 1
+# ditto keeps modification times (cp -R doesn't), so .elc files stay
+# newer than their .el.gz sources (GH #244).
+ditto "$M1_APP" "$OUTPUT_APP" || exit 1
 
 # Copy and fix up the pdmp load images
 # First, remove the generic name version. We only want the fingerprint named ones.
@@ -60,29 +62,16 @@ merge_binary() {
     fi
 }
 
-# Merge main executable
-echo "Merging main executable..."
-merge_binary \
-    "$M1_APP/Contents/MacOS/Aquamacs" \
-    "$X86_APP/Contents/MacOS/Aquamacs" \
-    "$OUTPUT_APP/Contents/MacOS/Aquamacs"
-
-# Find and merge all executables in MacOS directory
-echo "Checking for additional executables in MacOS directory..."
-if [ -d "$M1_APP/Contents/MacOS" ]; then
-    for exec in "$M1_APP/Contents/MacOS"/*; do
-        if [ -f "$exec" ]; then
-            base_exec=$(basename "$exec")
-            if [ "$base_exec" != "Aquamacs" ]; then  # Skip main executable as it's already handled
-                x86_exec="$X86_APP/Contents/MacOS/$base_exec"
-                out_exec="$OUTPUT_APP/Contents/MacOS/$base_exec"
-                if [ -f "$x86_exec" ]; then
-                    merge_binary "$exec" "$x86_exec" "$out_exec"
-                fi
-            fi
-        fi
-    done
-fi
+# Merge every Mach-O file under Contents/MacOS: the main executable and
+# the helpers in bin/ and libexec/ (emacsclient, etags, hexl, ...).
+# Symlinks (e.g. bin/emacs after signing) and non-Mach-O files such as
+# scripts and .pdmp files are left as copied from the M1 build.
+echo "Merging executables in Contents/MacOS..."
+while IFS= read -r exec; do
+    file -b "$exec" | grep -q "Mach-O" || continue
+    rel="${exec#$M1_APP/}"
+    merge_binary "$exec" "$X86_APP/$rel" "$OUTPUT_APP/$rel"
+done < <(find "$M1_APP/Contents/MacOS" -type f)
 
 # Function to get list of frameworks
 get_frameworks() {

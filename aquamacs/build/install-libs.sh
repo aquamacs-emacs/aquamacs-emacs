@@ -23,7 +23,7 @@ ARCH=$(lipo -archs "$MAIN_BINARY" | awk '{print $1}')
 # Set the local libraries location if it exists
 LOCAL_LIBS_DIR=""
 if [[ -d "../aquamacs-deps/build-output/${ARCH}/lib" ]]; then
-    LOCAL_LIBS_DIR="$(cd "../aquamacs-deps/build-output/${ARCH}/lib" && pwd)"
+    LOCAL_LIBS_DIR="$(cd "../aquamacs-deps/build-output/${ARCH}/lib" && pwd -P)"
 fi
 
 echo "Looking for $ARCH libraries..."
@@ -138,7 +138,7 @@ copy_library() {
 
             # Copy library if not already present
             if [ ! -f "$dest" ]; then
-                echo "Copying $lib_name..."
+                echo "Copying $lib_name from $lib"
                 cp "$lib" "$dest"
                 chmod 644 "$dest"
 

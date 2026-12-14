@@ -35,11 +35,13 @@ if [ ! -d "${APP}" ]; then
 fi
 
 VERSION="4.0 beta"
+# App name in a pre-release DMG, so it can sit next to a release
+PRERELEASE_APPNAME="Aquamacs 4 beta.app"
 VOLNAME="Aquamacs ${VERSION}"
 if [ "${RELEASE}" = yes ]; then
     APPNAME="Aquamacs.app"
 else
-    APPNAME="Aquamacs ${VERSION}.app"
+    APPNAME="${PRERELEASE_APPNAME}"
 fi
 
 MANNAME="Aquamacs ${VERSION} manual.pdf"

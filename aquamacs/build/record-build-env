@@ -1,0 +1,55 @@
+#!/bin/bash
+#
+# record-build-env — print the build environment for a release build,
+# so it can be saved next to the build, e.g.
+#   aquamacs/build/record-build-env ARM_DIR X86_DIR > build-env.txt
+#
+# ARM_DIR and X86_DIR are the Aquamacs source trees being built; the
+# library tree is taken from ../aquamacs-deps next to ARM_DIR.
+
+ARM_DIR="${1:?Usage: $0 <arm-build-dir> <x86-build-dir>}"
+X86_DIR="${2:?Usage: $0 <arm-build-dir> <x86-build-dir>}"
+DEPS_DIR="$(dirname "${ARM_DIR}")/aquamacs-deps"
+
+tree_state() {
+    if [ -d "$1" ]; then
+        echo "$1: $(git -C "$1" describe --always --tags --dirty 2>/dev/null)" \
+             "$(git -C "$1" log -1 --format='%H %cd' 2>/dev/null)"
+    else
+        echo "$1: (missing)"
+    fi
+}
+
+echo "Date: $(date '+%Y-%m-%d %H:%M:%S %z')"
+echo "Host: $(hostname -s)"
+echo
+echo "== macOS"
+sw_vers
+echo "Hardware: $(uname -m)"
+echo
+echo "== Toolchain"
+xcode-select -p
+xcodebuild -version
+echo "SDK: $(xcrun --show-sdk-version) ($(xcrun --show-sdk-path))"
+clang --version | head -1
+echo "MIN_VERSION: ${MIN_VERSION:-(unset; build-aquamacs default)}"
+echo "MACOSX_DEPLOYMENT_TARGET: ${MACOSX_DEPLOYMENT_TARGET:-(unset)}"
+echo
+echo "== Package managers"
+for p in /opt/homebrew /usr/local/Homebrew /opt/local; do
+    [ -d "$p" ] && echo "present: $p"
+done
+echo "PATH: ${PATH}"
+echo
+echo "== Sources"
+tree_state "${ARM_DIR}"
+tree_state "${X86_DIR}"
+tree_state "${DEPS_DIR}"
+echo
+echo "== Bundled library builds (aquamacs-deps/build-output)"
+for arch in arm64 x86_64; do
+    echo "-- ${arch}"
+    find "${DEPS_DIR}/build-output/${arch}/lib" -maxdepth 1 -type f -name '*.dylib' 2>/dev/null \
+        | xargs -n1 basename | sort | tr '\n' ' '
+    echo
+done

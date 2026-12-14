@@ -68,7 +68,7 @@ OPT_FLAGS="-O3 -g -Wno-deprecated-declarations"
 # libraries come from Homebrew instead.
 LOCAL_LIBS_PREFIX=""
 if [[ -d ../aquamacs-deps ]]; then
-    LOCAL_LIBS_PREFIX="$(cd ../aquamacs-deps/build-output && pwd)"
+    LOCAL_LIBS_PREFIX="$(cd ../aquamacs-deps/build-output && pwd -P)"
 fi
 
 if [[ $(uname -m) == "arm64" ]]; then

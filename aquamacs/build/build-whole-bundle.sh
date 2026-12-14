@@ -19,7 +19,7 @@ INTEL_DIR=$(realpath "$2")
 OUTPUT_BUNDLE="$3"
 
 # We explicitly set the path to control what's in use
-BASEPATH=/Applications/Xcode.app/Contents/Developer/usr/bin:/bin:/usr/bin:/usr/sbin:/sbin:
+BASEPATH=/Applications/Xcode.app/Contents/Developer/usr/bin:/Library/TeX/texbin:/bin:/usr/bin:/usr/sbin:/sbin:
 BREW_ARM_PATH=/opt/homebrew/opt/texinfo/bin:/opt/homebrew/bin:/opt/homebrew/sbin
 BREW_INTEL_PATH=/usr/local/opt/texinfo/bin:/usr/local/bin:/usr/local/sbin
 
@@ -50,7 +50,9 @@ cd "${CURDIR}"
 export PATH="${BREW_INTEL_PATH}:${BASEPATH}"
 echo "****** Work on ${INTEL_DIR}"
 cd "${INTEL_DIR}"
-arch -x86_64 /bin/bash ./aquamacs/build/build-aquamacs.sh  || exit 1
+# The docs come from the ARM build (make-universal-binary copies its
+# Resources), so don't build them again here.
+AQUAMACS_BUILD_DOCS=no arch -x86_64 /bin/bash ./aquamacs/build/build-aquamacs.sh  || exit 1
 # Bundle the dependent libraries
 arch -x86_64 /bin/bash ./aquamacs/build/install-libs.sh nextstep/Aquamacs.app || exit 1
 
