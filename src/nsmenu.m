@@ -38,6 +38,9 @@ Carbon version by Yamamoto Mitsuharu. */
 #include "keyboard.h"
 #include "menu.h"
 #include "pdumper.h"
+#ifdef AQUAMACS_EMACS
+#include "nsaquamacs.h"
+#endif
 
 #define NSMENUPROFILE 0
 
@@ -144,6 +147,16 @@ ns_update_menubar (struct frame *f, bool deep_p)
 #endif
       return;
     }
+
+#ifdef AQUAMACS_EMACS
+  /* Aquamacs: while a file panel is shown, panelMenu (from
+     nsaquamacs.m) is the main menu.  Leave it alone: the code below
+     would release it as an automatically created menu and replace it
+     with the Emacs menu, which takes the panel's editing keys and
+     later crashes when the released panelMenu is used again.  */
+  if (menu == panelMenu)
+    return;
+#endif
 
   XSETFRAME (Vmenu_updating_frame, f);
   last_menubar_frame = f;
