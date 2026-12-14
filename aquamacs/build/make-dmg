@@ -1,11 +1,12 @@
 #!/bin/sh
 
 # Run this in the top-level source directory for Aquamacs:
-#   ./aquamacs/build/make-dmg
+#   ./aquamacs/build/make-dmg [--release] [APP]
 #
-# Makes a distribution DMG using the application build in
-# ./nextstep/Aquamacs.app. The DMG is created in
-# ../Aquamacs-VERSION.dmg
+# Makes a distribution DMG from APP (default: the application build in
+# ./nextstep/Aquamacs.app). The DMG is created in
+# ../Aquamacs-VERSION.dmg. If AQUAMACS_CERT is set, the DMG is signed
+# with it; notarize it afterwards with notarize-release --auto-staple.
 #
 # Uses the create-dmg script from https://github.com/create-dmg/create-dmg
 # Available from homebrew as:
@@ -16,12 +17,29 @@
 
 # For a full release use --release argument so the app name shows up without the version number.
 
+RELEASE=no
+if [ "$1" = "--release" ]; then
+    RELEASE=yes
+    shift
+fi
+APP="${1:-nextstep/Aquamacs.app}"
+
+if ! command -v create-dmg >/dev/null; then
+    echo "make-dmg: create-dmg not found (brew install create-dmg)" >&2
+    exit 1
+fi
+
+if [ ! -d "${APP}" ]; then
+    echo "make-dmg: no app bundle at ${APP}" >&2
+    exit 1
+fi
+
 VERSION="4.0 beta"
 VOLNAME="Aquamacs ${VERSION}"
-if [ "${1}x" = "--release" ]; then
-    APPNAME="Aquamacs ${VERSION}.app"
-else
+if [ "${RELEASE}" = yes ]; then
     APPNAME="Aquamacs.app"
+else
+    APPNAME="Aquamacs ${VERSION}.app"
 fi
 
 MANNAME="Aquamacs ${VERSION} manual.pdf"
@@ -34,7 +52,7 @@ DMG="../Aquamacs-$(echo ${VERSION} | sed 's/ /-/g').dmg"
 AUXDIR="./aquamacs/build/dmg-files"
 CONTENTS_DIR="/tmp/aquamacs-contents.$$"
 
-if [ -f "/Volumes/${VOLNAME}" ]; then
+if [ -d "/Volumes/${VOLNAME}" ]; then
     hdiutil detach "/Volumes/${VOLNAME}"
 fi
 
@@ -48,7 +66,7 @@ SetFile -a C "${AUXDIR}/Donate.webloc"
 
 echo "Copy files to ${CONTENTS_DIR}"
 mkdir "${CONTENTS_DIR}"
-cp -a nextstep/Aquamacs.app "${CONTENTS_DIR}/${APPNAME}" || exit 1
+cp -a "${APP}" "${CONTENTS_DIR}/${APPNAME}" || exit 1
 cp -p "aquamacs/doc/latex/Aquamacs Manual.pdf" \
    "${CONTENTS_DIR}/${MANNAME}" || exit 1
 cp -p "aquamacs/doc/latex/changes.pdf" "${CONTENTS_DIR}/${RELNOTES}" || exit 1
@@ -75,5 +93,18 @@ create-dmg \
     --no-internet-enable \
     "${DMG}" \
     "${CONTENTS_DIR}"
+status=$?
 
 rm -rf "${CONTENTS_DIR}"
+
+if [ ${status} -ne 0 ]; then
+    echo "make-dmg: create-dmg failed" >&2
+    exit 1
+fi
+
+if [ -n "${AQUAMACS_CERT}" ]; then
+    echo "Signing ${DMG}"
+    codesign -s "${AQUAMACS_CERT}" --timestamp "${DMG}" || exit 1
+fi
+
+echo "Created ${DMG}"

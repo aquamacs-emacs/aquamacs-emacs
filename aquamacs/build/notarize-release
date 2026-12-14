@@ -13,8 +13,10 @@ KEYPROFILE="Aquamacs notary"
 
 # Command line arguments. Must be in order.
 # [optional] --auto-staple to automatically staple app with notarization
-# [optional] <app-bundle> - app bundle to notarize. Defaults to
+# [optional] <app-bundle> - app bundle or DMG to notarize. Defaults to
 #        Aquamacs.app in nextstep directory
+#
+# Exits non-zero if notarization or stapling fails.
 
 AUTO_STAPLE=no
 if [ "$1"x = "--auto-staple"x ]; then
@@ -31,32 +33,45 @@ fi
 BUNDLE_DIR=$(dirname "${BUNDLE}")
 BUNDLE_APP=$(basename "${BUNDLE}")
 
-(cd "${BUNDLE_DIR}"; ditto -c -k --keepParent "${BUNDLE_APP}" "${ZIPFILE}")
+# A DMG is submitted as is; an app bundle is zipped first.
+case "${BUNDLE}" in
+    *.dmg)
+        SUBMIT="${BUNDLE}"
+        ;;
+    *)
+        (cd "${BUNDLE_DIR}"; ditto -c -k --keepParent "${BUNDLE_APP}" "${ZIPFILE}") || exit 1
+        SUBMIT="${ZIPFILE}"
+        ;;
+esac
 
-echo "Submitting for notarization..."
+echo "Submitting ${SUBMIT} for notarization..."
 
 TMPFILE=$(mktemp /tmp/aq-notarize-tmp.XXXX)
 
 xcrun notarytool submit \
       --wait \
       --keychain-profile "${KEYPROFILE}" \
-      ${ZIPFILE} | tee "${TMPFILE}"
+      "${SUBMIT}" 2>&1 | tee "${TMPFILE}"
+submit_status=${PIPESTATUS[0]}
 
-if [ $? -eq 0 ]; then
+# notarytool's exit status alone doesn't show whether Apple accepted
+# the submission, so also look for the final status line.
+if [ "${submit_status}" -eq 0 ] && grep -q "status: Accepted" "${TMPFILE}"; then
     echo "Notarization succeeded"
 else
-    echo "Notarization failed with exit code $?"
+    echo "Notarization failed (notarytool exit status ${submit_status})" >&2
+    echo "Diagnostic output in ${TMPFILE}; for details run:" >&2
+    echo "  xcrun notarytool log <submission-id> --keychain-profile \"${KEYPROFILE}\"" >&2
+    exit 1
 fi
 
-echo "Diagnostic output in ${TMPFILE} if needed"
-
-# If given --auto-staple, staple the notarization to the app.
+# If given --auto-staple, staple the notarization to the app or DMG.
 
 if [ "${AUTO_STAPLE}" = yes ]; then
-    xcrun stapler staple ${BUNDLE}
-    if [ $? -eq 0 ]; then
+    if xcrun stapler staple "${BUNDLE}"; then
         echo "Auto-staple succeeded"
     else
-        echo "Auto-staple failed with exit code $?"
+        echo "Auto-staple failed" >&2
+        exit 1
     fi
 fi

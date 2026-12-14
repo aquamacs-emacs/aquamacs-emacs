@@ -6,7 +6,7 @@
 # Eventually this should probably run a git checkout for each as well.
 #
 #
-# XXX Note: doesn't check any error status to stop!
+# Stops at the first step that fails.
 
 if [ $# -ne 3 ]; then
     echo "Usage: $0 <m1-build-dir> <x86-build-dir> <output-app>"
@@ -39,7 +39,7 @@ cd "${ARM_DIR}"
 ls -l ./aquamacs/build/build-aquamacs.sh
 ./aquamacs/build/build-aquamacs.sh || exit 1
 # Bundle the dependent libraries
-./aquamacs/build/install-libs.sh nextstep/Aquamacs.app
+./aquamacs/build/install-libs.sh nextstep/Aquamacs.app || exit 1
 
 cd "${CURDIR}"
 
@@ -52,7 +52,7 @@ echo "****** Work on ${INTEL_DIR}"
 cd "${INTEL_DIR}"
 arch -x86_64 /bin/bash ./aquamacs/build/build-aquamacs.sh  || exit 1
 # Bundle the dependent libraries
-arch -x86_64 /bin/bash ./aquamacs/build/install-libs.sh nextstep/Aquamacs.app
+arch -x86_64 /bin/bash ./aquamacs/build/install-libs.sh nextstep/Aquamacs.app || exit 1
 
 cd "${CURDIR}"
 
@@ -60,13 +60,13 @@ cd "${CURDIR}"
 
 ###### Combine the output into a universal binary and sign it
 
-"${ARM_DIR}"/aquamacs/build/make-universal-binary "${ARM_DIR}" "${INTEL_DIR}" "${OUTPUT_BUNDLE}"
+"${ARM_DIR}"/aquamacs/build/make-universal-binary "${ARM_DIR}" "${INTEL_DIR}" "${OUTPUT_BUNDLE}" || exit 1
 
 ###### Sign the release
 
 if [ "${AQUAMACS_CERT}x" != "x" ]; then
     echo "Sign release with ${AQUAMACS_CERT}"
-    ${ARM_DIR}/aquamacs/build/sign-release "${ARM_DIR}" "${OUTPUT_BUNDLE}"
+    "${ARM_DIR}"/aquamacs/build/sign-release "${ARM_DIR}" "${OUTPUT_BUNDLE}" || exit 1
 else
     echo "No signing certificate defined in AQUAMACS_CERT, so not bundling libraries."
     echo "This is fine for single-system development."

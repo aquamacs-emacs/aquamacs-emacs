@@ -29,7 +29,7 @@ fi
 
 # Create output directory structure and copy all files from M1 build
 echo "Copying base app structure..."
-cp -R "$M1_APP" "$OUTPUT_APP"
+cp -R "$M1_APP" "$OUTPUT_APP" || exit 1
 
 # Copy and fix up the pdmp load images
 # First, remove the generic name version. We only want the fingerprint named ones.
@@ -40,7 +40,7 @@ rm "${OUTPUT_APP}/Contents/MacOS/libexec/Aquamacs.pdmp"
 # it's not found as an executable and there's no other explicit copy.
 pwd
 cp "${X86_APP}"/Contents/MacOS/libexec/Aquamacs-*.pdmp \
-   "${OUTPUT_APP}/Contents/MacOS/libexec"
+   "${OUTPUT_APP}/Contents/MacOS/libexec" || exit 1
 
 echo '--------'
 ls
@@ -54,7 +54,7 @@ merge_binary() {
 
     if [ -f "$arm_path" ] && [ -f "$x86_path" ]; then
         echo "Creating universal binary: $output_path"
-        lipo -create -arch arm64 "$arm_path" -arch x86_64 "$x86_path" -output "$output_path"
+        lipo -create -arch arm64 "$arm_path" -arch x86_64 "$x86_path" -output "$output_path" || exit 1
     else
         echo "Warning: Missing one or both architectures for: $output_path"
     fi
