@@ -466,14 +466,4 @@ specified in `shell-file-name'."
 		       (aquamacs-help-book-name)))
 
 
-(defun gmail-mailclient-p ()
-  "non-nil if Gmail notifier is detected
-Returns `error' if an error occurs.
-Mac OS X only (Aquamacs)."
-  (condition-case nil
-      (with-temp-buffer
-	(shell-command "defaults read com.apple.LaunchServices | grep -a1 \"LSHandlerURLScheme = mailto\"" t)
-	(string-match "gmailnotifier" (buffer-string)))
-    (error 'error)))
-  
 (provide 'mac-extra-functions)
