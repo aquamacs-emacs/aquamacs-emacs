@@ -335,8 +335,7 @@ from earlier versions of the distribution."
 This function should only set variables to their correct values;
 it should not create any files or directories itself."
   (aquamacs-set-defaults
-   `((mailclient-place-body-on-clipboard-flag ,(gmail-mailclient-p))
-     (recentf-menu-action aquamacs-find-file-2)
+   `((recentf-menu-action aquamacs-find-file-2)
      ;; State that Emacs keeps on its own goes in Application
      ;; Support; files the user creates on purpose stay in Preferences.
      ;; Must end in a slash: code builds file names with
