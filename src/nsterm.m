@@ -5706,7 +5706,7 @@ ns_term_init (Lisp_Object display_name)
     NSMenu *appMenu;
     NSMenuItem *item;
 
-    panelMenu = [[[NSMenu alloc] initWithTitle: @"Aquamacs*"] retain];
+    panelMenu = aquamacs_make_panel_menu ();
 
     /* set up the application menu */
     svcsMenu = [[EmacsMenu alloc] initWithTitle: @"Services"];
