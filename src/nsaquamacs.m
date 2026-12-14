@@ -45,6 +45,43 @@
 /* Menu declarations. */
 NSMenu *panelMenu;
 
+/* Return the main menu used while a file panel is shown as a sheet.
+   Its Edit menu gives the panel's text fields the standard key
+   equivalents (Command-Z, X, C, V, A); without it these keys go to
+   the Emacs frame instead.  The first item is the application menu,
+   which macOS always shows under the application's name.  */
+NSMenu *
+aquamacs_make_panel_menu (void)
+{
+  NSMenu *menu = [[NSMenu alloc] initWithTitle: @"Aquamacs*"];
+  NSMenu *appMenu = [[NSMenu alloc] initWithTitle: @"Aquamacs"];
+  NSMenu *editMenu = [[NSMenu alloc] initWithTitle: @"Edit"];
+  NSMenuItem *item;
+
+  item = [menu addItemWithTitle: @"Aquamacs" action: nil keyEquivalent: @""];
+  [menu setSubmenu: appMenu forItem: item];
+
+  [editMenu addItemWithTitle: @"Undo" action: @selector (undo:)
+	       keyEquivalent: @"z"];
+  [editMenu addItemWithTitle: @"Redo" action: @selector (redo:)
+	       keyEquivalent: @"Z"];
+  [editMenu addItem: [NSMenuItem separatorItem]];
+  [editMenu addItemWithTitle: @"Cut" action: @selector (cut:)
+	       keyEquivalent: @"x"];
+  [editMenu addItemWithTitle: @"Copy" action: @selector (copy:)
+	       keyEquivalent: @"c"];
+  [editMenu addItemWithTitle: @"Paste" action: @selector (paste:)
+	       keyEquivalent: @"v"];
+  [editMenu addItemWithTitle: @"Select All" action: @selector (selectAll:)
+	       keyEquivalent: @"a"];
+  item = [menu addItemWithTitle: @"Edit" action: nil keyEquivalent: @""];
+  [menu setSubmenu: editMenu forItem: item];
+
+  [appMenu release];
+  [editMenu release];
+  return menu;
+}
+
 // For PDFView
 #import <Quartz/Quartz.h>
 #import <WebKit/WebKit.h>
@@ -1176,90 +1213,12 @@ ns_directory_from_panel (NSSavePanel *panel)
 #endif
 }
 
-/*
-  Handle arrow/function/control keys and copy/paste/cut in file dialogs.
-  Return YES if handled, NO if not.
-*/
-static BOOL
-handlePanelKeys (NSSavePanel *panel, NSEvent *theEvent)
-{
-  NSString *s;
-  int i;
-  BOOL ret = NO;
-
-  return NO;
-  if ([theEvent type] != NSKeyDown) return NO;
-  s = [theEvent characters];
-
-  for (i = 0; i < [s length]; ++i)
-    {
-      int ch = (int) [s characterAtIndex: i];
-      switch (ch)
-        {
-        case NSHomeFunctionKey:
-        case NSDownArrowFunctionKey:
-        case NSUpArrowFunctionKey:
-        case NSLeftArrowFunctionKey:
-        case NSRightArrowFunctionKey:
-        case NSPageUpFunctionKey:
-        case NSPageDownFunctionKey:
-        case NSEndFunctionKey:
-          /* Don't send command modified keys, as those are handled in the
-             performKeyEquivalent method of the super class.
-          */
-          if (! ([theEvent modifierFlags] & NSCommandKeyMask))
-            {
-              [panel sendEvent: theEvent];
-              ret = YES;
-            }
-          break;
-          /* As we don't have the standard key commands for
-             copy/paste/cut/select-all in our edit menu, we must handle
-             them here.  TODO: handle Emacs key bindings for copy/cut/select-all
-             here, paste works, because we have that in our Edit menu.
-             I.e. refactor out code in nsterm.m, keyDown: to figure out the
-             correct modifier.
-          */
-        case 'x': // Cut
-        case 'c': // Copy
-        case 'v': // Paste
-        case 'a': // Select all
-          if ([theEvent modifierFlags] & NSCommandKeyMask)
-            {
-              [NSApp sendAction:
-                       (ch == 'x'
-                        ? @selector(cut:)
-                        : (ch == 'c'
-                           ? @selector(copy:)
-                           : (ch == 'v'
-                              ? @selector(paste:)
-                              : @selector(selectAll:))))
-                             to:nil from:panel];
-              ret = YES;
-            }
-        default:
-          // Send all control keys, as the text field supports C-a, C-f, C-e
-          // C-b and more.
-          if ([theEvent modifierFlags] & NSControlKeyMask)
-            {
-              [panel sendEvent: theEvent];
-              ret = YES;
-            }
-          break;
-        }
-    }
-
-
-  return ret;
-}
-
 @implementation EmacsSavePanel
 
 - (void)becomeKeyWindow
 {
   [super becomeKeyWindow];
-  [NSApp setMainMenu: [panelMenu retain]];
-
+  [NSApp setMainMenu: panelMenu];
 }
 
 - (NSString *) getFilename
@@ -1271,25 +1230,15 @@ handlePanelKeys (NSSavePanel *panel, NSEvent *theEvent)
 {
   return ns_directory_from_panel (self);
 }
-
-- (BOOL)performKeyEquivalent:(NSEvent *)theEvent
-{
-  BOOL ret = handlePanelKeys (self, theEvent);
-  if (! ret)
-    ret = [super performKeyEquivalent:theEvent];
-  return ret;
-}
 @end
 
 
 @implementation EmacsOpenPanel
-- (BOOL)performKeyEquivalent:(NSEvent *)theEvent
+
+- (void)becomeKeyWindow
 {
-  // NSOpenPanel inherits NSSavePanel, so passing self is OK.
-  BOOL ret = handlePanelKeys (self, theEvent);
-  if (! ret)
-    ret = [super performKeyEquivalent:theEvent];
-  return ret;
+  [super becomeKeyWindow];
+  [NSApp setMainMenu: panelMenu];
 }
 @end
 
