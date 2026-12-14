@@ -7720,36 +7720,13 @@ ns_create_font_panel_buttons (id target, SEL select, SEL cancel_action)
 #endif
 }
 
-/* printing / html rendering */
-
-- (void)webView: (WKWebView *)htmlPage didFinishLoadForFrame:(WebFrame *)frame
-{
-  // [FRAME_NS_VIEW(f) addSubview:[[htmlPage mainFrame] frameView]];
-  //[[[htmlPage mainFrame] frameView] printDocumentView];
-
-  NSPrintInfo *printInfo  = [NSPrintInfo sharedPrintInfo];
-
-  /* There seems to be a bug in OS X or WebKit, causing unexpected results
-     when long lines are supposed to be printed.  Using PRE in the html
-     code is best avoided for this reason. */
-
-  // [printInfo setHorizontalPagination: NSClipPagination];
-  // [printInfo setVerticalPagination: NSClipPagination];
-  [printInfo setVerticallyCentered:NO];
-
-  NSPrintOperation *printControl = [[frame frameView] printOperationWithPrintInfo:printInfo];
-
-
-  [printControl setCanSpawnSeparateThread:NO];
-  [printControl setShowsPrintPanel:YES];
-  [printControl runOperationModalForWindow: [self window]
-                                  delegate:self /* perhaps react to dismissal? */
-                            didRunSelector:@selector(printOperationDidRun:success:contextInfo:)
-                               contextInfo:nil];
-}
+/* printing (ns-popup-print-panel in nsaquamacs.m) */
 
 - (void)printOperationDidRun:(NSPrintOperation *)printOperation  success:(BOOL)success contextInfo:(void *)contextInfo
 {
+  /* CONTEXTINFO is the retained WKWebView that was printed.  */
+  if (contextInfo)
+    [(id) contextInfo release];
   ns_focus_frame (SELECTED_FRAME (), Qnil);
 }
 
