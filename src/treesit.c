@@ -25,6 +25,13 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include "treesit.h"
 
+/* tree-sitter 0.25 renamed ts_language_version to
+   ts_language_abi_version (language ABI 15), and 0.26 removed the
+   old name.  */
+#if TREE_SITTER_LANGUAGE_VERSION >= 15 && !defined WINDOWSNT
+# define ts_language_version ts_language_abi_version
+#endif
+
 #if HAVE_TREE_SITTER
 
 
