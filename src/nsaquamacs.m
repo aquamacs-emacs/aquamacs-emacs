@@ -755,6 +755,8 @@ DEFUN ("ns-frame-is-on-active-space-p", Fns_frame_is_on_active_space_p, Sns_fram
   check_window_system (NULL);
   CHECK_LIVE_FRAME (frame);
   f = XFRAME (frame);
+  if (!FRAME_NS_P (f))
+    return Qt;
   NSWindow *win = [FRAME_NS_VIEW (f) window];
   if (! ([win respondsToSelector:@selector(isOnActiveSpace)]) // (NSAppKitVersionNumber
       || [win isOnActiveSpace])
