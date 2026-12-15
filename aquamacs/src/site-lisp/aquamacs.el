@@ -139,7 +139,9 @@ Separate paths from file names with --."
     "Remove all files from the recent list."
     (interactive)
     (setq recentf-list ())
-    (setq file-name-history ()))
+    (setq file-name-history ())
+    (when (fboundp 'mac-sync-recent-documents)
+      (mac-sync-recent-documents)))
 
 
   ;; make sure there are no old customizations around
