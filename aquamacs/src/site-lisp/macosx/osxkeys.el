@@ -496,7 +496,8 @@ string, like `isearch-yank-kill'."
 
 
 (defun aquamacs-use-selection-for-find (beg end)
-  (interactive "r")  
+  (interactive (if mark-active (list (region-beginning) (region-end))
+                 (list nil nil)))
   (when mark-active
       (setq isearch-string (buffer-substring-no-properties beg end))
       (setq search-ring (cons (buffer-substring-no-properties beg end) 
