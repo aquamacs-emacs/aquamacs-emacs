@@ -452,6 +452,10 @@ DEFUN ("ns-popup-save-panel", Fns_popup_save_panel, Sns_popup_save_panel,
   if (dirS) [panel setDirectoryURL: [NSURL fileURLWithPath: dirS]];
   if (initS) [panel setNameFieldStringValue: [initS lastPathComponent]];
 
+  /* Record the buffer now: when the sheet closes, another buffer may
+     be current.  */
+  XSETBUFFER (ns_save_panel_buffer, current_buffer);
+
   [panel beginSheetModalForWindow:[FRAME_NS_VIEW (SELECTED_FRAME ()) window]
 		completionHandler:
 	   ^(NSInteger result) {
