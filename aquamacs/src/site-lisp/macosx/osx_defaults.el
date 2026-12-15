@@ -455,6 +455,10 @@ loading the site-start file."
   ;; Mac creator
 
   (add-hook 'find-file-hook 'mac-read-file-creator-and-type)
+  ;; Recent documents in the Dock menu, after recentf's own hooks.
+  (add-hook 'find-file-hook 'mac-note-recent-document t)
+  (add-hook 'after-save-hook 'mac-note-recent-document t)
+  (add-hook 'emacs-startup-hook 'mac-sync-recent-documents t)
   (add-hook 'after-save-hook 'mac-set-creator-type-codes-for-file)
 
 

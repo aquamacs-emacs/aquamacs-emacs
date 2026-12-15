@@ -144,7 +144,40 @@ Finder. "
        (if (or (null type) (equal type all-zeros))
 	   (set (make-local-variable 'mac-file-type) 'none)
 	 (set (make-local-variable 'mac-file-type) type)))))
- 
+
+(defvar recentf-list)
+(defvar recentf-max-menu-items)
+(declare-function recentf-expand-file-name "recentf" (name))
+
+(defun mac--note-recent-document (file)
+  (and file
+       (not (file-remote-p file))
+       (file-exists-p file)
+       (ignore-errors (ns-note-recent-document file))))
+
+(defun mac-note-recent-document ()
+  "Add the visited file to the recent documents in the Dock menu.
+With `recentf-mode', follow the recent list of the File menu, so files
+that list excludes stay out of the Dock menu, too.
+Called from `find-file-hook' and `after-save-hook'."
+  (when (and buffer-file-name (fboundp 'ns-note-recent-document))
+    (if (bound-and-true-p recentf-mode)
+        ;; recentf has already put the file in front if it keeps it.
+        (when (equal (car recentf-list)
+                     (recentf-expand-file-name buffer-file-name))
+          (mac--note-recent-document (car recentf-list)))
+      (mac--note-recent-document buffer-file-name))))
+
+(defun mac-sync-recent-documents ()
+  "Make the recent documents in the Dock menu match the File menu.
+The File menu's list comes from `recentf-mode'."
+  (when (and (bound-and-true-p recentf-mode)
+             (fboundp 'ns-clear-recent-documents))
+    (ignore-errors (ns-clear-recent-documents))
+    ;; Add the oldest first, so the newest ends up on top.
+    (dolist (file (reverse (take recentf-max-menu-items recentf-list)))
+      (mac--note-recent-document file))))
+
 (defun mac-set-creator-type-codes-for-file ()
   (when (and aquamacs-set-creator-codes-after-writing-files
 	   buffer-file-name
