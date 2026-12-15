@@ -1059,15 +1059,25 @@ DEFUN ("ns-spellchecker-check-spelling", Fns_spellchecker_check_spelling, Sns_sp
      } else */
   // {
 
-  NSRange first_word =  [sc checkSpellingOfString:[NSString stringWithUTF8String: SDATA (string)] startingAt:((NSInteger) 0)
+  NSString *nsString = [NSString stringWithUTF8String: SDATA (string)];
+  NSRange first_word =  [sc checkSpellingOfString:nsString startingAt:((NSInteger) 0)
                                          language:nil wrap:NO inSpellDocumentWithTag:tag wordCount:nil];
 
   // }
-  unblock_input();
   if (first_word.location == NSNotFound || (int) first_word.location < 0)
-    return Qnil;
-  else
-    return Fcons (make_fixnum (first_word.location), make_fixnum (first_word.length));
+    {
+      unblock_input();
+      return Qnil;
+    }
+
+  /* NSRange counts UTF-16 code units, but Lisp counts characters:
+     characters outside the BMP, such as emoji, take two units.  */
+  NSUInteger start = [[nsString substringToIndex: first_word.location]
+		       lengthOfBytesUsingEncoding: NSUTF32StringEncoding] / 4;
+  NSUInteger length = [[nsString substringWithRange: first_word]
+			lengthOfBytesUsingEncoding: NSUTF32StringEncoding] / 4;
+  unblock_input();
+  return Fcons (make_fixnum (start), make_fixnum (length));
 }
 
 
