@@ -6083,8 +6083,6 @@ ns_term_shutdown (int sig)
   else
     ns_save_panel_file = Qnil;
 
-  XSETBUFFER (ns_save_panel_buffer, ((struct buffer *) contextInfo));
-
   if (!emacs_event)
     return;
 
