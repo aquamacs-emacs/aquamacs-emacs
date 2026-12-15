@@ -750,8 +750,8 @@ prettify_key_token (const char *tok, ptrdiff_t toklen, char *out)
 
 /* Aquamacs: transform the key sequence KEY using Mac modifier
    symbols, e.g. "C-x A-s" becomes "⌃X ⌘S".  */
-static char *
-prettify_key_mac (const char *key)
+static Lisp_Object
+mac_key_description (const char *key)
 {
   /* The worst case is a bare uppercase letter, where 1 byte becomes
      a 3-byte shift symbol plus the letter, so four times the length
@@ -775,7 +775,26 @@ prettify_key_mac (const char *key)
 
   Lisp_Object result = build_string (buf);
   xfree (buf);
-  return SSDATA (result);
+  return result;
+}
+
+static char *
+prettify_key_mac (const char *key)
+{
+  return SSDATA (mac_key_description (key));
+}
+
+DEFUN ("ns-mac-key-description", Fns_mac_key_description,
+       Sns_mac_key_description, 1, 1, 0,
+       doc: /* Return the key sequence KEYS written with Mac symbols.
+KEYS is a string as returned by `key-description', e.g. "C-x A-s".
+Modifiers are shown as the symbols of the keys that produce them under
+the current `ns-command-modifier' and related settings, e.g. "⌃X ⌘S".
+A key using a modifier that no key produces is left as it is.  */)
+  (Lisp_Object keys)
+{
+  CHECK_STRING (keys);
+  return mac_key_description (SSDATA (keys));
 }
 
 /* Transform the key sequence KEY into something prettier by
@@ -2272,15 +2291,18 @@ syms_of_nsmenu (void)
 {
   defsubr (&Sns_reset_menu);
   defsubr (&Smenu_or_popup_active_p);
+#ifdef NS_IMPL_COCOA
+  defsubr (&Sns_mac_key_description);
+#endif
 
   DEFSYM (Qdebug_on_next_call, "debug-on-next-call");
 
   /* Aquamacs */
   DEFVAR_LISP ("ns-use-mac-modifier-symbols", Vns_use_mac_modifier_symbols,
-	       doc: /* Non-nil means show Mac modifier symbols in menu shortcuts.
+	       doc: /* Non-nil means show Mac modifier symbols for key bindings.
 Modifiers produced by the Command, Option and Control keys are shown
 as ⌘, ⌥ and ⌃, and Shift as ⇧, following the settings of
-`ns-command-modifier' and related variables.  This affects only how
-menus display key bindings; `key-description' is unchanged.  */);
+`ns-command-modifier' and related variables.  This affects how menus
+and help display key bindings; `key-description' is unchanged.  */);
   Vns_use_mac_modifier_symbols = Qt;
 }

@@ -2600,7 +2600,9 @@ Also see `suggest-key-bindings'."
                   function
                   (propertize (cond (shorter (concat "M-x " shorter))
                                     ((stringp binding) binding)
-                                    (t (key-description binding)))
+                                    ;; Aquamacs: show Mac modifier symbols.
+                                    (t (help--key-description-fontified
+                                        binding)))
                               'face 'help-key-binding)))
 
 (defun execute-extended-command (prefixarg &optional command-name typed)
