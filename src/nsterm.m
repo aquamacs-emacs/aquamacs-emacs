@@ -7026,11 +7026,13 @@ typedef struct _AppleEventSelectionRange {
 				       Fcons(make_fixnum ((unsigned long) ([p descriptorType] >> 16)),
 					     make_fixnum ((unsigned long) ([p descriptorType]) & 0xFFFF))),
 				ns_input_parms);
-	ns_input_parms = Fcons (Fcons (intern("remote-token-data"),
-				       /* To do: check that this doesn't lose data. */
-                                       build_string ([[[NSString string] initWithData:[p data] encoding:NSNonLossyASCIIStringEncoding]
-                                                       UTF8String])),
-				ns_input_parms);
+	NSString *token = [[[NSString alloc] initWithData:[p data]
+					   encoding:NSNonLossyASCIIStringEncoding]
+			    autorelease];
+	if (token)
+	  ns_input_parms = Fcons (Fcons (intern("remote-token-data"),
+					 build_string ([token UTF8String])),
+				  ns_input_parms);
 
 	// [dict setObject:[NSNumber numberWithUnsignedLong:[p descriptorType]]
 	// 	 forKey:@"remoteTokenDescType"];
