@@ -1892,7 +1892,7 @@ be a cons cell (LINENUMBER . COLUMNNUMBER)."
     (when server-raise-frame
       (select-frame-set-input-focus (window-frame (selected-window)))
       (and (eq server-raise-frame 'activate)
-	   (eq initial-window-system 'ns)
+	   (eq (framep (selected-frame)) 'ns)
 	   (ns-hide-emacs 'activate)))))
 
 ;;;###autoload
