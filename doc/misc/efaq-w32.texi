@@ -1,6 +1,7 @@
 \input texinfo    @c -*-coding:utf-8 -*-
 @setfilename ../../info/efaq-w32.info
 @settitle GNU Emacs FAQ For MS Windows
+@documentlanguage en
 @include docstyle.texi
 @setchapternewpage odd
 @syncodeindex pg cp
@@ -15,7 +16,7 @@ Answers to Frequently asked Questions about using Emacs on Microsoft Windows.
 @include emacsver.texi
 
 @copying
-Copyright @copyright{} 2008, 2010--2024 Free Software Foundation, Inc.
+Copyright @copyright{} 2008, 2010--2026 Free Software Foundation, Inc.
 
 @quotation
 This list of frequently asked questions about GNU Emacs on MS Windows
@@ -196,7 +197,7 @@ in the Emacs source distribution.
 If you need to build or run Emacs on MS Windows before Windows 7, you
 have to use the MinGW port of GCC and the MSYS suite of tools.  The
 file @file{nt/INSTALL} in Emacs source distribution contains the
-details.
+details.  @xref{MinGW}.
 
 Support for displaying images, as well as XML/HTML rendering and TLS
 networking requires external libraries, the headers and import
@@ -353,6 +354,7 @@ not bundled with Emacs.  @xref{Other useful ports}.
 @section What is my init file?
 @cindex .emacs
 @cindex init file
+@cindex early init file
 
 When Emacs starts up, it attempts to load and execute the contents of
 a file commonly called @file{.emacs} (though it may have other names,
@@ -362,22 +364,31 @@ code to your .emacs, or you can use the Customization interface
 accessible from the @emph{Options} menu.  If the file does not exist,
 Emacs will start with the default settings.
 
+In addition, Emacs 27 and later attempts to load and execute the
+contents of the @file{early-init.el} file.  As its name suggests, this
+file, if it exists, is loaded and executed early on during the Emacs
+startup sequence, before @code{.emacs}, and is intended to contain the
+few initializations which must be performed before @file{.emacs} is
+looked up and loaded.
+
 @node Location of init file
 @section Where do I put my init file?
 @cindex HOME directory
 @cindex .emacs.d
 @cindex _emacs
 @cindex init.el
+@cindex early-init.el
 @cindex registry, setting the HOME directory in
 
-On Windows, the @file{.emacs} file may be called @file{_emacs} for
+On Windows, the @file{.emacs} init file may be called @file{_emacs} for
 backward compatibility with DOS and FAT filesystems where filenames
 could not start with a dot.  Some users prefer to continue using such
 a name due to historical problems various Windows tools had in the
 past with file names that begin with a dot.  The init file may also be
-called @file{.emacs.d/init.el}.  Many of the other files that are
-created by Lisp packages are stored in the @file{.emacs.d} directory
-too, which keeps all your Emacs related files in one place.
+called @file{.emacs.d/init.el}.  The @file{early-init.el} file and many
+of the other files that are created by Lisp packages are stored in the
+@file{.emacs.d} directory too, which keeps all your Emacs related files
+in one place.
 
 All the files mentioned above should go in your @env{HOME} directory.
 The @env{HOME} directory is determined by following the steps below:
@@ -630,7 +641,7 @@ REGEDIT4
 @end itemize
 
 @node Swap Caps 98
-@subsubsection Windows 95/98/ME
+@subsubsection Windows 98/ME
 
 Microsoft has a tool called keyremap that is part of their Kernel Toys add-ons
 for Windows 95.  The tool has also been confirmed to work on Windows 98.
@@ -773,7 +784,7 @@ corrupted while unpacking and Emacs will not start.
 
 If it is still not working, send mail to the
 @email{help-gnu-emacs@@gnu.org} mailing list, describing what you've
-done, and what you are seeing. (The more information you send the more
+done, and what you are seeing.  (The more information you send the more
 likely it is that you'll receive a helpful response.)
 
 @node Virus
@@ -903,6 +914,7 @@ The doc string contains a list of the system sounds you can use.
 * Multilingual fonts::
 * Font menu::
 * Line ends::
+* UTF-8 encoding::
 @end menu
 
 @node Font names
@@ -1078,7 +1090,7 @@ mirrors}.
 @vindex w32-enable-unicode-output
 
 You probably only need to do this on the non-Unicode versions of Windows
-(95, 98 and ME), and even then, various Windows and Internet Explorer
+(98 and ME), and even then, various Windows and Internet Explorer
 updates have made third party software unnecessary in most cases.
 If you are having trouble displaying text, try defining a fontset
 with the font for the languages that the third party software handles
@@ -1180,6 +1192,69 @@ them.  The list can be manipulated with the functions
 recent versions of Emacs, this is seldom useful for existing files,
 but can still be used to influence the choice of line ends for newly
 created files.
+
+@node UTF-8 encoding
+@section Can I use UTF-8 as default encoding on MS-Windows?
+@cindex UTF-8 as default encoding on Windows
+@cindex codepage 65001 support in Emacs
+
+Recent versions of MS-Windows (Windows 10 since build 1803, and Windows
+11 or later versions) allow to use UTF-8 (a.k.a.@: ``codepage 65001'')
+as the default system codepage.  As of this writing, this is still an
+experimental feature, even in Windows 11, and is disabled by default.
+On Windows 11 you can enable it as follows:
+
+@enumerate
+@item
+Open Settings.
+
+@item
+Select ``Time & Language'', then ``Language & region''.
+
+@item
+Click on ``Administrative language settings''.
+
+@item
+On the dialog that pops up click ``Change system locale...''
+
+@item
+In the ``Region Settings'' dialog that pops up, check the check-box
+labeled ``Beta: Use Unicode UTF-8 for worldwide language support'', then
+confirm by clicking ``OK'' to both dialogs.
+@end enumerate
+
+@cindex UCRT runtime library
+@cindex MSVCRT runtime library
+Emacs supports this feature starting from version 30.2, but only when
+running on the versions of Windows that provide this feature, and only
+if the Emacs executable was linked against the @samp{UCRT} library as
+the Windows C runtime, not against the older @samp{MSVCRT}.  This is
+because the C functions that deal with non-ASCII characters, as
+implemented by @samp{MSVCRT}, don't support UTF-8 as the multibyte
+encoding of non-ASCII characters.  (Which runtime to link against is
+determined by the person who built your Emacs binary.  Note that using
+Emacs linked against @samp{UCRT} needs all of the libraries loaded by
+Emacs dynamically, such as GnuTLS, image libraries like @samp{rsvg},
+Tree-sitter, and all the others, to be also linked against @samp{UCRT},
+otherwise subtle problems could happen when dealing with non-ASCII
+characters and strings.)
+
+If you have an Emacs linked against @samp{UCRT}, and you turned on the
+UTF-8 support in Windows as described above, you can customize Emacs to
+use UTF-8 as your default encoding, e.g., by adding
+
+@lisp
+ (prefer-coding-system 'utf-8)
+@end lisp
+
+@noindent
+to your init file, or by using the @samp{UTF-8} language environment
+(@pxref{Language Environments,,, emacs, The GNU Emacs Manual}) in your
+Emacs sessions.
+
+Please be aware that, since this feature of Windows is still in beta,
+there could be some subtle issues with it.  So we do not yet recommend
+to turn this on, unless you feel adventurous.
 
 @c ------------------------------------------------------------
 @node Printing
@@ -1321,9 +1396,9 @@ floppy in the drive, check to see if your virus software is causing
 the problem.
 
 @node Killing subprocesses
-@section Killing subprocesses on Windows 95/98/Me
-@cindex subprocess, killing on Windows 95/98/ME
-@cindex killing subprocesses, Windows 95/98/ME
+@section Killing subprocesses on Windows 98/Me
+@cindex subprocess, killing on Windows 98/ME
+@cindex killing subprocesses, Windows 98/ME
 @cindex shutdown, complaints about cmdproxy.exe running
 
 Emacs cannot guarantee that a subprocess gets killed on Windows 95 and
@@ -1592,7 +1667,7 @@ smtpmail is loaded, then you'll need to change
 @code{smtpmail-smtp-server}.
 
 If you are experiencing problems with sending large messages, check
-the value of the variable @code{smtpmail-debug-info}. If it is
+the value of the variable @code{smtpmail-debug-info}.  If it is
 non-@code{nil}, you should set it to @code{nil}:
 
 @node Incoming mail with Rmail
@@ -1908,9 +1983,9 @@ See the following two URLs for details:
 @cindex MSVC++, compiling within Emacs
 @findex compile
 
-This is an app note on how to use Microsoft Visual C++ with Emacs. The
+This is an app note on how to use Microsoft Visual C++ with Emacs.  The
 experiments done below were done with Emacs 19.34.1 on Windows 95,
-using Visual C++ 4.0 Standard Edition. Your mileage may vary.
+using Visual C++ 4.0 Standard Edition.  Your mileage may vary.
 
 This writeup assumes minimal knowledge of Emacs hacking on the part of
 the reader.
@@ -1939,14 +2014,14 @@ For all versions of Windows you can alternatively set the variables
 just inside Emacs by using @code{setenv} calls in your init file.
 @xref{Installing Emacs,,Where do I put my init file?}.
 
-You should now be able to compile from Emacs. Load a source file from
-a VC++ project. Type @kbd{M-x compile}. Replace the proposed command line
+You should now be able to compile from Emacs.  Load a source file from
+a VC++ project.  Type @kbd{M-x compile}.  Replace the proposed command line
 with:
 @example
 nmake -f @var{ProjectName}.mak
 @end example
 
-You will find that this defaults to a debug build. You can change it
+You will find that this defaults to a debug build.  You can change it
 to a release build with:
 @example
 nmake -f @var{ProjectName}.mak CFG="@var{ProjectName} - Win32 Release"
@@ -2018,21 +2093,21 @@ click on @code{Customize...}.  In the @code{Tools} tab, click on
 @file{emacsclientw.exe} file in your Emacs bin directory, and
 select it.  For arguments, use @option{+$(CurLine)}
 @option{"$(FilePath)"} and for the directory use the @code{$(WkspDir)}
-(the quotes around FilePath handle paths with spaces in them). Set the
-Menu Text to say "Em&acs". The @option{+$(CurLine)} will set point in
-Emacs to the same line as the cursor position in VC++. The ampersand
+(the quotes around FilePath handle paths with spaces in them).  Set the
+Menu Text to say "Em&acs".  The @option{+$(CurLine)} will set point in
+Emacs to the same line as the cursor position in VC++.  The ampersand
 in the word @code{Em&acs} allows you to select emacs from the keyboard.
 (E is already used for the OLE control test container.)
 
-You should now be able to go to any source file in your project. Then,
-use the pull-down menu @code{Tools->Emacs}. The active file in your
+You should now be able to go to any source file in your project.  Then,
+use the pull-down menu @code{Tools->Emacs}.  The active file in your
 VC++ IDE should now be front and center in Emacs, all ready to edit as
-you wish. If you use keystrokes to work the menus, try @kbd{Alt-T A} to
-move the file into Emacs. Binding this tool to a keystroke will be
+you wish.  If you use keystrokes to work the menus, try @kbd{Alt-T A} to
+move the file into Emacs.  Binding this tool to a keystroke will be
 left as an exercise for the student.
 
 If you have the option of saving files before running tools, make sure
-this option is set. (I don't see it on VC++ 4.0.)
+this option is set.  (I don't see it on VC++ 4.0.)
 
 @node Borland C++ Builder
 @section Emacs and Borland C++ Builder
@@ -2072,8 +2147,8 @@ Free native Windows binaries.  For those that don't Cygwin may be an option.
 From Jay Rogers:
 
 Some versions of the perl debugger itself need to be patched to work
-with emacs. They are perl versions 5.001 and less, and version
-5.004_01. To fix, locate and change the code similar to the following
+with emacs.  They are perl versions 5.001 and less, and version
+5.004_01.  To fix, locate and change the code similar to the following
 code in lib/perl5db.pl
 @example
         if (-e "/dev/tty") @{
@@ -2157,7 +2232,7 @@ MSYS2 is an independent rewrite of MSYS, based on modern Cygwin and
 MinGW-w64 with the aim of better interoperability with native Windows
 software.  It plays the same role MSYS does in MinGW.  Being a
 distribution, MSYS2 provides tools to build software as well as more
-than 2.600 precompiled packages ready for use.
+than 2600 precompiled packages ready for use.
 
 @node EZWinPorts
 @section EZWinPorts
@@ -2171,21 +2246,27 @@ software.  This includes all the optional libraries used by Emacs
 Hunspell, Gawk, GNU Make, Groff, GDB.
 
 @node MinGW
-@section MinGW and MSYS
+@section mingw.org's MinGW and MSYS
 @cindex mingw tools
 @cindex msys environment
 @cindex subprocesses, mingw and msys
 
 @uref{https://osdn.net/projects/mingw/}
 
-MinGW is another set of development tools that produce native Windows
-executables, not dependent on Cygwin's POSIX emulation DLLs.
+MinGW from @code{mingw.org} is another set of development tools that
+produce native Windows executables, not dependent on Cygwin's POSIX
+emulation DLLs.  This is the original MinGW project, nowadays no longer
+actively developed.  Its files can currently be found only via the WWW
+archive site known as the @dfn{Wayback Machine}.  The latest MinGW
+release files can be found here:
+@uref{https://web.archive.org/web/20210410172202/https://osdn.net/projects/mingw/releases/}.
 
-MSYS is a POSIX shell and minimal set of tools that are commonly used in
-configure scripts.  Like Cygwin, this environment uses a non-native
-filesystem mapping to appear more POSIX like to the scripts that it
-runs.  This is intended to complement the MinGW tools to make it easier
-to port software to Windows.
+MSYS, which is part of @code{mingw.org}s MinGW, is a POSIX shell and
+minimal set of tools that are commonly used in configure scripts.  Like
+Cygwin, this environment uses a non-native filesystem mapping to appear
+more POSIX like to the scripts that it runs.  This is intended to
+complement the MinGW tools to make it easier to port software to
+Windows.
 
 @node GnuWin32
 @section GnuWin32
@@ -2218,7 +2299,7 @@ outdated.  Tools available here that are useful for Emacs include:
 @item OpenSSL - used by @code{gnus} to talk to servers over SSL.
 @item Patch - used by @code{ediff-patch-file} and others to apply patches.
 @item Tar - used by @code{tar-mode} to edit tar files.
-@item TexInfo - used to build Emacs' manuals.
+@item TexInfo - used to build Emacs's manuals.
 @item Unzip - used by @code{archive-mode} for extracting zip files.
 @item Xpm - library to support XPM images (bundled with Emacs binaries)
 @item Zip - used by @code{archive-mode} for editing zip files.
@@ -2245,7 +2326,7 @@ image libraries that it provides, even if they are not on the
 @findex man
 
 Man pages for Emacs and other ported programs that you have can be
-read using Emacs' built-in manual reader @code{woman}.  This
+read using Emacs's built-in manual reader @code{woman}.  This
 requires no external programs, but if you do have a port of
 @command{man}, there is also an Emacs wrapper @code{man} that
 which may be slightly faster.  A Windows version of @command{man} is
@@ -2273,7 +2354,7 @@ If you have general questions about Emacs, the best places to start
 looking are @ref{Top,,, emacs, The GNU Emacs Manual}, and
 @ref{Top,,, efaq, the standard Emacs FAQ}.
 In Emacs, you can browse the manual using Info by typing @kbd{C-h r},
-and you can view the FAQ by typing @kbd{C-h C-f}. Other resources include:
+and you can view the FAQ by typing @kbd{C-h C-f}.  Other resources include:
 
 @itemize
 @item @uref{https://www.gnu.org/software/emacs/, The Emacs website}

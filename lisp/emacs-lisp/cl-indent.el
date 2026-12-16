@@ -1,6 +1,6 @@
 ;;; cl-indent.el --- Enhanced lisp-indent mode  -*- lexical-binding:t -*-
 
-;; Copyright (C) 1987, 2000-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1987, 2000-2026 Free Software Foundation, Inc.
 
 ;; Author: Richard Mlynarik <mly@eddie.mit.edu>
 ;; Created: July 1987
@@ -169,7 +169,10 @@ the standard Lisp indent package."
            (get symbol 'common-lisp-indent-function-for-elisp))
       (get symbol 'common-lisp-indent-function)
       (and (not no-compat)
-           (get symbol 'lisp-indent-function))))
+           (let ((local (assq symbol lisp-indent-local-overrides)))
+             (if local
+                 (cdr local)
+               (get symbol 'lisp-indent-function))))))
 
 (defun common-lisp-loop-part-indentation (indent-point state)
   "Compute the indentation of loop form constituents."
@@ -179,20 +182,20 @@ the standard Lisp indent package."
     (when (and (eq lisp-indent-backquote-substitution-mode 'corrected))
       (save-excursion
         (goto-char (elt state 1))
-        (cl-incf loop-indentation
-                 (cond ((eq (char-before) ?,) -1)
-                       ((and (eq (char-before) ?@)
-                             (progn (backward-char)
-                                    (eq (char-before) ?,)))
-                        -2)
-                       (t 0)))))
+        (incf loop-indentation
+              (cond ((eq (char-before) ?,) -1)
+                    ((and (eq (char-before) ?@)
+                          (progn (backward-char)
+                                 (eq (char-before) ?,)))
+                     -2)
+                    (t 0)))))
 
     (goto-char indent-point)
     (beginning-of-line)
     (list
      (cond ((not (lisp-extended-loop-p (elt state 1)))
 	    (+ loop-indentation lisp-simple-loop-indentation))
-	   ((looking-at "^\\s-*\\(:?\\sw+\\|;\\)")
+	   ((looking-at "^\\s-*\\(?::?\\sw+\\|;\\)")
 	    (+ loop-indentation lisp-loop-keyword-indentation))
 	   (t
 	    (+ loop-indentation lisp-loop-forms-indentation)))
@@ -400,9 +403,9 @@ instead."
                      ;; ",(...)" or ",@(...)"
                      (when (eq lisp-indent-backquote-substitution-mode
                                'corrected)
-                       (cl-incf sexp-column -1)
+                       (incf sexp-column -1)
                        (when (eq (char-after (1- containing-sexp)) ?\@)
-                         (cl-incf sexp-column -1)))
+                         (incf sexp-column -1)))
                      (cond (lisp-indent-backquote-substitution-mode
                             (setf tentative-calculated normal-indent)
                             (setq depth lisp-indent-maximum-backtracking)
@@ -706,7 +709,7 @@ optional\\|rest\\|key\\|allow-other-keys\\|aux\\|whole\\|body\\|environment\
 		(forward-sexp 2)
 		(skip-chars-forward " \t\n")
 		(while (looking-at "\\sw\\|\\s_")
-		  (cl-incf nqual)
+                  (incf nqual)
 		  (forward-sexp)
 		  (skip-chars-forward " \t\n"))
 		(> nqual 0)))

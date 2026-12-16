@@ -1,13 +1,13 @@
 ;;; sgml-mode.el --- SGML- and HTML-editing modes -*- lexical-binding:t -*-
 
-;; Copyright (C) 1992, 1995-1996, 1998, 2001-2024 Free Software
+;; Copyright (C) 1992, 1995-1996, 1998, 2001-2026 Free Software
 ;; Foundation, Inc.
 
 ;; Author: James Clark <jjc@jclark.com>
-;; Maintainer: emacs-devel@gnu.org
+;; Maintainer: Philip Kaludercic <philipk@posteo.net>
 ;; Adapted-By: ESR, Daniel Pfeiffer <occitan@esperanto.org>,
 ;;             F.Potorti@cnuce.cnr.it
-;; Keywords: wp, hypermedia, comm, languages
+;; Keywords: text, hypermedia, comm, languages
 
 ;; This file is part of GNU Emacs.
 
@@ -47,8 +47,8 @@
 
 (defcustom sgml-basic-offset 2
   "Specifies the basic indentation level for `sgml-indent-line'."
-  :type 'integer
-  :safe #'integerp)
+  :type 'natnum
+  :safe #'natnump)
 
 (defcustom sgml-attribute-offset 0
   "Specifies a delta for attribute indentation in `sgml-indent-line'.
@@ -65,14 +65,15 @@ When 2, attribute indentation looks like this:
       attribute=\"value\">
   </element>"
   :version "25.1"
-  :type 'integer
-  :safe 'integerp)
+  :type 'natnum
+  :safe #'natnump)
 
 (defcustom sgml-xml-mode nil
   "When non-nil, tag insertion functions will be XML-compliant.
 It is set to be buffer-local when the file has
 a DOCTYPE or an XML declaration."
   :type 'boolean
+  :safe #'booleanp
   :version "22.1")
 
 (define-obsolete-variable-alias 'sgml-transformation
@@ -81,7 +82,7 @@ a DOCTYPE or an XML declaration."
 (defcustom sgml-transformation-function 'identity
   "Default value for `skeleton-transformation-function' in SGML mode."
   :type 'function
-  :initialize 'custom-initialize-default
+  :initialize #'custom-initialize-default
   :set (lambda (sym val)
          (set-default sym val)
          (mapc (lambda (buff)
@@ -114,48 +115,56 @@ Including ?- makes double dashes into comment delimiters, but
 they are really only supposed to delimit comments within DTD
 definitions.  So we normally turn it off.")
 
-(defvar sgml-quick-keys nil
-  "Use <, >, &, /, SPC and `sgml-specials' keys \"electrically\" when non-nil.
-This takes effect when first loading the `sgml-mode' library.")
-
 (defvar sgml-mode-map
   (let ((map (make-keymap)))	;`sparse' doesn't allow binding to charsets.
-    (define-key map "\C-c\C-i" 'sgml-tags-invisible)
-    (define-key map "/" 'sgml-slash)
-    (define-key map "\C-c\C-n" 'sgml-name-char)
-    (define-key map "\C-c\C-t" 'sgml-tag)
-    (define-key map "\C-c\C-a" 'sgml-attributes)
-    (define-key map "\C-c\C-b" 'sgml-skip-tag-backward)
-    (define-key map [?\C-c left] 'sgml-skip-tag-backward)
-    (define-key map "\C-c\C-f" 'sgml-skip-tag-forward)
-    (define-key map [?\C-c right] 'sgml-skip-tag-forward)
-    (define-key map "\C-c\C-d" 'sgml-delete-tag)
-    (define-key map "\C-c\^?" 'sgml-delete-tag)
-    (define-key map "\C-c?" 'sgml-tag-help)
-    (define-key map "\C-c]" 'sgml-close-tag)
-    (define-key map "\C-c/" 'sgml-close-tag)
+    (define-key map (kbd "C-c C-i") #'sgml-tags-invisible)
+    (define-key map "/" #'sgml-slash)
+    (define-key map (kbd "C-c C-n") #'sgml-name-char)
+    (define-key map (kbd "C-c C-t") #'sgml-tag)
+    (define-key map (kbd "C-c C-a") #'sgml-attributes)
+    (define-key map (kbd "C-c C-b") #'sgml-skip-tag-backward)
+    (define-key map (kbd "C-c <left>") #'sgml-skip-tag-backward)
+    (define-key map (kbd "C-c C-f") #'sgml-skip-tag-forward)
+    (define-key map (kbd "C-c <right>") #'sgml-skip-tag-forward)
+    (define-key map (kbd "C-c C-d") #'sgml-delete-tag)
+    (define-key map (kbd "C-c ^ ?") #'sgml-delete-tag)
+    (define-key map (kbd "C-c ?") #'sgml-tag-help)
+    (define-key map (kbd "C-c ]") #'sgml-close-tag)
+    (define-key map (kbd "C-c /") #'sgml-close-tag)
 
     ;; Redundant keybindings, for consistency with TeX mode.
-    (define-key map "\C-c\C-o" 'sgml-tag)
-    (define-key map "\C-c\C-e" 'sgml-close-tag)
+    (define-key map (kbd "C-c C-o") #'sgml-tag)
+    (define-key map (kbd "C-c C-e") #'sgml-close-tag)
 
-    (define-key map "\C-c8" 'sgml-name-8bit-mode)
-    (define-key map "\C-c\C-v" 'sgml-validate)
-    (when sgml-quick-keys
-      (define-key map "&" 'sgml-name-char)
-      (define-key map "<" 'sgml-tag)
-      (define-key map " " 'sgml-auto-attributes)
-      (define-key map ">" 'sgml-maybe-end-tag)
-      (when (memq ?\" sgml-specials)
-        (define-key map "\"" 'sgml-name-self))
-      (when (memq ?' sgml-specials)
-        (define-key map "'" 'sgml-name-self)))
-    (let ((c 127)
-	  (map (nth 1 map)))
-      (while (< (setq c (1+ c)) 256)
-	(aset map c 'sgml-maybe-name-self)))
+    (define-key map (kbd "C-c 8") #'sgml-name-8bit-mode)
+    (define-key map (kbd "C-c C-v") #'sgml-validate)
+
+    (cl-loop for c from 128 upto 255
+             do (define-key map (string c) #'sgml-maybe-name-self))
     map)
   "Keymap for SGML mode.  See also `sgml-specials'.")
+
+(defcustom sgml-quick-keys nil
+  "Use <, >, &, /, SPC and `sgml-specials' keys \"electrically\" when non-nil.
+By setting the option to `indent', Emacs will eagerly reindent the
+current line when you manually close a tag."
+  :set (lambda (sym val)
+         (set-default sym val)
+         (dolist (bind `(("&"  . ,#'sgml-name-char)
+                         ("<"  . ,#'sgml-tag)
+                         ("\s" . ,#'sgml-auto-attributes)
+                         (">"  . ,#'sgml-maybe-end-tag)
+                         ("\"" . ,(and (memq ?\" sgml-specials) #'sgml-name-self))
+                         ("'"  . ,(and (memq ?' sgml-specials) #'sgml-name-self))))
+           (if (and val (cdr bind))
+               (define-key sgml-mode-map (car bind) (cdr bind))
+             (define-key sgml-mode-map (car bind) nil t)))
+         (custom-reevaluate-setting 'html-quick-keys))
+  :type '(choice (const :tag "Enabled" t)
+                 (const :tag "Enabled, and indent when closing tags" indent)
+                 ;; Omit `close' because `electric-pair-mode' already
+                 ;; takes care of paring "<" and ">".
+                 (const :tag "Disabled" nil)))
 
 (easy-menu-define sgml-mode-menu sgml-mode-map
   "Menu for SGML mode."
@@ -211,7 +220,7 @@ This takes effect when first loading the `sgml-mode' library.")
     table)
   "Syntax table used to parse SGML tags.")
 
-(defcustom sgml-name-8bit-mode nil
+(define-minor-mode sgml-name-8bit-mode
   "When non-nil, insert non-ASCII characters as named entities."
   :type 'boolean)
 
@@ -277,12 +286,11 @@ Currently, only Latin-1 characters are supported.")
         ((executable-find "onsgmls")
          ;; onsgmls is the community version of `nsgmls'
          ;; hosted on https://openjade.sourceforge.net/
-         "onsgmls -s")
-        (t "Install (o)nsgmls, tidy, or some other SGML validator, and set `sgml-validate-command'"))
+         "onsgmls -s"))
   "The command to validate an SGML document.
 The file name of current buffer file name will be appended to this,
 separated by a space."
-  :type 'string
+  :type '(choice (const :tag "Unset" nil) string)
   :version "21.1")
 
 (defvar sgml-saved-validate-command nil
@@ -312,28 +320,28 @@ Any terminating `>' or `/' is not matched.")
 
 ;; internal
 (defconst sgml-font-lock-keywords-1
-  `((,(concat "<\\([!?]" sgml-name-re "\\)") 1 font-lock-keyword-face)
+  `((,(concat "<\\([!?]" sgml-name-re "\\)") 1 'font-lock-keyword-face)
     ;; We could use the simpler "\\(" sgml-namespace-re ":\\)?" instead,
     ;; but it would cause a bit more backtracking in the re-matcher.
     (,(concat "</?\\(" sgml-namespace-re "\\)\\(?::\\(" sgml-name-re "\\)\\)?")
-     (1 (if (match-end 2) sgml-namespace-face font-lock-function-name-face))
-     (2 font-lock-function-name-face nil t))
+     (1 (if (match-end 2) 'sgml-namespace 'font-lock-function-name-face))
+     (2 'font-lock-function-name-face nil t))
     ;; FIXME: this doesn't cover the variables using a default value.
     ;; The first shy-group is an important anchor: it prevents an O(n^2)
     ;; pathological case where we otherwise keep retrying a failing match
     ;; against a very long word at every possible position within the word.
     (,(concat "\\(?:^\\|[ \t]\\)\\(" sgml-namespace-re "\\)\\(?::\\("
 	      sgml-name-re "\\)\\)?=[\"']")
-     (1 (if (match-end 2) sgml-namespace-face font-lock-variable-name-face))
+     (1 (if (match-end 2) 'sgml-namespace 'font-lock-variable-name-face))
      (2 font-lock-variable-name-face nil t))
-    (,(concat "[&%]" sgml-name-re ";?") . font-lock-variable-name-face)))
+    (,(concat "[&%]" sgml-name-re ";?") 0 'font-lock-variable-name-face)))
 
 (defconst sgml-font-lock-keywords-2
   (append
    sgml-font-lock-keywords-1
    '((eval
       . (cons (concat "<"
-		      (regexp-opt (mapcar 'car sgml-tag-face-alist) t)
+		      (regexp-opt (mapcar #'car sgml-tag-face-alist) t)
 		      "\\([ \t][^>]*\\)?>\\([^<]+\\)</\\1>")
 	      '(3 (cdr (assoc-string (match-string 1) sgml-tag-face-alist t))
 		prepend))))))
@@ -346,8 +354,8 @@ Any terminating `>' or `/' is not matched.")
 (defun sgml-font-lock-syntactic-face (state)
   "`font-lock-syntactic-face-function' for `sgml-mode'."
   ;; Don't use string face outside of tags.
-  (cond ((and (nth 9 state) (nth 3 state)) font-lock-string-face)
-        ((nth 4 state) font-lock-comment-face)))
+  (cond ((and (nth 9 state) (nth 3 state)) 'font-lock-string-face)
+        ((nth 4 state) 'font-lock-comment-face)))
 
 (defvar-local sgml--syntax-propertize-ppss nil)
 
@@ -452,9 +460,6 @@ When more these are fontified together with `sgml-font-lock-keywords'.")
 (defvar sgml-display-text ()
   "Tag names as lowercase symbols, and display string when invisible.")
 
-;; internal
-(defvar sgml-tags-invisible nil)
-
 (defcustom sgml-tag-alist
   '(("![" ("ignore" t) ("include" t))
     ("!attlist")
@@ -511,7 +516,7 @@ an optional alist of possible values."
 	(looking-at "\\s-*<\\?xml")
 	(when (re-search-forward
 	       (eval-when-compile
-		 (mapconcat 'identity
+		 (mapconcat #'identity
 			    '("<!DOCTYPE" "\\(\\w+\\)" "\\(\\w+\\)"
 			      "\"\\([^\"]+\\)\"" "\"\\([^\"]+\\)\"")
 			    "\\s-+"))
@@ -533,10 +538,11 @@ an optional alist of possible values."
   "Add \"face\" tags with `facemenu-keymap' commands."
   (let ((tag-face (ensure-list (cdr (assq face sgml-face-tag-alist)))))
     (cond (tag-face
+           (require 'skeleton)
 	   (setq tag-face (funcall skeleton-transformation-function tag-face))
            (setq facemenu-end-add-face
-                 (mapconcat (lambda (f) (concat "</" f ">")) (reverse tag-face) ""))
-           (mapconcat (lambda (f) (concat "<" f ">")) tag-face ""))
+                 (mapconcat (lambda (f) (concat "</" f ">")) (reverse tag-face)))
+           (mapconcat (lambda (f) (concat "<" f ">")) tag-face))
 	  ((and (consp face)
 		(consp (car face))
 		(null  (cdr face))
@@ -593,7 +599,8 @@ Do \\[describe-key] on the following bindings to discover what they do.
   (setq-local tildify-space-string
               (if (equal (decode-coding-string
                           (encode-coding-string " " buffer-file-coding-system)
-                          buffer-file-coding-system) " ")
+                          buffer-file-coding-system)
+                         " ")
                   " " "&#160;"))
   ;; FIXME: Use the fact that we're parsing the document already
   ;; rather than using regex-based filtering.
@@ -616,12 +623,12 @@ Do \\[describe-key] on the following bindings to discover what they do.
 \[ \t]*</?\\(" sgml-name-re sgml-attrs-re "\\)?>"))
   (setq-local paragraph-separate (concat paragraph-start "$"))
   (setq-local adaptive-fill-regexp "[ \t]*")
-  (add-hook 'fill-nobreak-predicate 'sgml-fill-nobreak nil t)
-  (setq-local indent-line-function 'sgml-indent-line)
+  (add-hook 'fill-nobreak-predicate #'sgml-fill-nobreak nil t)
+  (setq-local indent-line-function #'sgml-indent-line)
   (setq-local comment-start "<!-- ")
   (setq-local comment-end " -->")
-  (setq-local comment-indent-function 'sgml-comment-indent)
-  (setq-local comment-line-break-function 'sgml-comment-indent-new-line)
+  (setq-local comment-indent-function #'sgml-comment-indent)
+  (setq-local comment-line-break-function #'sgml-comment-indent-new-line)
   (setq-local skeleton-further-elements '((completion-ignore-case t)))
   (setq-local skeleton-end-newline nil)
   (setq-local skeleton-end-hook
@@ -637,7 +644,7 @@ Do \\[describe-key] on the following bindings to discover what they do.
                               . sgml-font-lock-syntactic-face)))
   (setq-local syntax-propertize-function #'sgml-syntax-propertize)
   (setq-local syntax-ppss-table sgml-tag-syntax-table)
-  (setq-local facemenu-add-face-function 'sgml-mode-facemenu-add-face-function)
+  (setq-local facemenu-add-face-function #'sgml-mode-facemenu-add-face-function)
   (when (sgml-xml-guess)
     (setq-local sgml-xml-mode t))
   (unless sgml-xml-mode
@@ -665,7 +672,11 @@ Do \\[describe-key] on the following bindings to discover what they do.
 	   ,(concat "<[^>]+[ \t\n]+[Nn][Aa][Mm][Ee]=\\(['\"]"
 		    (if sgml-xml-mode "" "?")
 		    "\\)\\(" sgml-name-re "\\)\\1")
-	   2))))
+	   2)))
+  (setq-local hs-block-start-regexp "<[^/>]*?")
+  (setq-local hs-block-end-regexp "</[^/>]*[^/]>")
+  (setq-local hs-c-start-regexp "<!--")
+  (setq-local hs-forward-sexp-function #'sgml-skip-tag-forward))
 
 (defun sgml-comment-indent ()
   (if (looking-at "--") comment-column 0))
@@ -771,14 +782,6 @@ Uses `sgml-char-names'."
       (sgml-name-char last-command-event)
     (self-insert-command 1)))
 
-(defun sgml-name-8bit-mode ()
-  "Toggle whether to insert named entities instead of non-ASCII characters.
-This only works for Latin-1 input."
-  (interactive)
-  (setq sgml-name-8bit-mode (not sgml-name-8bit-mode))
-  (message "sgml name entity mode is now %s"
-	   (if sgml-name-8bit-mode "ON" "OFF")))
-
 ;; When an element of a skeleton is a string "str", it is passed
 ;; through `skeleton-transformation-function' and inserted.
 ;; If "str" is to be inserted literally, one should obtain it as
@@ -850,6 +853,7 @@ If QUIET, do not print a message when there are no attributes for TAG."
             (setq alist (cons '("class") alist)))
           (unless (assoc-string "id" alist)
             (setq alist (cons '("id") alist))))
+        (require 'skeleton)
 	(if (stringp (car alist))
 	    (progn
 	      (insert (if (eq (preceding-char) ?\s) "" ?\s)
@@ -922,7 +926,7 @@ With prefix argument, only self insert."
   "Skip to beginning of tag or matching opening tag if present.
 With prefix argument ARG, repeat this ARG times.
 Return non-nil if we skipped over matched tags."
-  (interactive "p")
+  (interactive "^p")
   ;; FIXME: use sgml-get-context or something similar.
   (let ((return t))
     (while (>= arg 1)
@@ -997,9 +1001,7 @@ Return non-nil if we skipped over matched tags."
                                                 (point))))
                      (or (not endp) (eq (char-after cl-end) ?>)))
             (when clones
-              (message "sgml-electric-tag-pair-before-change-function: deleting old OLs")
-              (mapc 'delete-overlay clones))
-            (message "sgml-electric-tag-pair-before-change-function: new clone")
+              (mapc #'delete-overlay clones))
             (text-clone-create cl-start cl-end 'spread "[[:alnum:]-_.:]+")
             (setq sgml-electric-tag-pair-overlays
                   (append (get-char-property (point) 'text-clones)
@@ -1021,13 +1023,13 @@ an opening markup tag automatically updates the closing tag."
   (if sgml-electric-tag-pair-mode
       (progn
         (add-hook 'before-change-functions
-                  'sgml-electric-tag-pair-before-change-function
+                  #'sgml-electric-tag-pair-before-change-function
                   nil t)
         (unless sgml-electric-tag-pair-timer
           (setq sgml-electric-tag-pair-timer
-                (run-with-idle-timer 5 'repeat 'sgml-electric-tag-pair-flush-overlays))))
+                (run-with-idle-timer 5 'repeat #'sgml-electric-tag-pair-flush-overlays))))
     (remove-hook 'before-change-functions
-                 'sgml-electric-tag-pair-before-change-function
+                 #'sgml-electric-tag-pair-before-change-function
                  t)
     ;; We leave the timer running for other buffers.
     ))
@@ -1037,7 +1039,7 @@ an opening markup tag automatically updates the closing tag."
   "Skip to end of tag or matching closing tag if present.
 With prefix argument ARG, repeat this ARG times.
 Return t if after a closing tag."
-  (interactive "p")
+  (interactive "^p")
   ;; FIXME: Use sgml-get-context or something similar.
   ;; It currently might jump to an unrelated </P> if the <P>
   ;; we're skipping has no matching </P>.
@@ -1054,7 +1056,7 @@ Return t if after a closing tag."
 			      ;; Ignore empty tags like <foo/>.
 			      "\\([^>]*[^/>]\\)?>"))
 		  point close)
-	      (forward-list 1)
+	      (forward-sexp 1)
 	      (setq point (point))
 	      ;; FIXME: This re-search-forward will mistakenly match
 	      ;; tag-like text inside attributes.
@@ -1067,7 +1069,7 @@ Return t if after a closing tag."
 	      (unless close
 		(goto-char point)
 		(setq return nil)))
-	  (forward-list 1))
+	  (forward-sexp 1))
 	(setq arg (1- arg)))
       return)))
 
@@ -1084,7 +1086,8 @@ With prefix argument ARG, repeat this ARG times."
   (interactive "p")
   (while (>= arg 1)
     (save-excursion
-      (let* (close open)
+      (let* ((forward-sexp-function nil)
+	     close open)
 	(if (looking-at "[ \t\n]*<")
 	    ;; just before tag
 	    (if (eq (char-after (match-end 0)) ?/)
@@ -1102,7 +1105,7 @@ With prefix argument ARG, repeat this ARG times."
 		(sgml-skip-tag-backward 1)
 		(if (or (not (eq (following-char) ?<))
 			(save-excursion
-			  (forward-list 1)
+			  (forward-sexp 1)
 			  (<= (point) point)))
 		    (error "Not on or before tag")))))
 	(if close
@@ -1135,22 +1138,17 @@ With prefix argument ARG, repeat this ARG times."
 			read-only t)
 		      (symbol-plist 'sgml-tag))))
 
-(defun sgml-tags-invisible (arg)
+(define-minor-mode sgml-tags-invisible
   "Toggle visibility of existing tags."
-  (interactive "P")
-  (let ((inhibit-read-only t)
-	string)
-    (with-silent-modifications
-      (save-excursion
-        (goto-char (point-min))
-        (if (setq-local sgml-tags-invisible
-                        (if arg
-                            (>= (prefix-numeric-value arg) 0)
-                          (not sgml-tags-invisible)))
-            (while (re-search-forward sgml-tag-name-re nil t)
-              (setq string
-                    (cdr (assq (intern-soft (downcase (match-string 1)))
-                               sgml-display-text)))
+  :global nil
+  (with-silent-modifications
+    (save-excursion
+      (goto-char (point-min))
+      (if sgml-tags-invisible
+          (while (re-search-forward sgml-tag-name-re nil t)
+            (let ((string
+                   (cdr (assq (intern-soft (downcase (match-string 1)))
+                              sgml-display-text))))
               (goto-char (match-beginning 0))
               (and (stringp string)
                    (not (overlays-at (point)))
@@ -1158,17 +1156,18 @@ With prefix argument ARG, repeat this ARG times."
                      (overlay-put ol 'before-string string)
                      (overlay-put ol 'sgml-tag t)))
               (put-text-property (point)
-                                 (progn (forward-list) (point))
-                                 'category 'sgml-tag))
-          (let ((pos (point-min)))
-            (while (< (setq pos (next-overlay-change pos)) (point-max))
-              (dolist (ol (overlays-at pos))
-                (if (overlay-get ol 'sgml-tag)
-                    (delete-overlay ol)))))
-          (remove-text-properties (point-min) (point-max) '(category nil)))))
-    (cursor-sensor-mode (if sgml-tags-invisible 1 -1))
-    (run-hooks 'sgml-tags-invisible-hook)
-    (message "")))
+                                 (let ((forward-sexp-function nil))
+                                   (forward-sexp 1)
+                                   (point))
+                                 'category 'sgml-tag)))
+        (let ((pos (point-min)))
+          (while (< (setq pos (next-overlay-change pos)) (point-max))
+            (dolist (ol (overlays-at pos))
+              (if (overlay-get ol 'sgml-tag)
+                  (delete-overlay ol)))))
+        (remove-text-properties (point-min) (point-max) '(category nil)))))
+  (when sgml-tags-invisible
+    (cursor-sensor-mode 1)))
 
 (defun sgml-cursor-sensor (window x dir)
   ;; Show preceding or following hidden tag, depending of cursor direction (and
@@ -1200,13 +1199,14 @@ with output going to the buffer `*compilation*'.
 You can then use the command \\[next-error] to find the next error message
 and move to the line in the SGML document that caused it."
   (interactive
-   (list (read-string "Validate command: "
-		      (or sgml-saved-validate-command
-			  (concat sgml-validate-command
-				  " "
-                                  (when-let ((name (buffer-file-name)))
-				    (shell-quote-argument
-				     (file-name-nondirectory name))))))))
+   (list (read-shell-command "Validate command: "
+		             (or sgml-saved-validate-command
+                                 sgml-validate-command
+			         (concat sgml-validate-command
+				         " "
+                                         (when-let* ((name (buffer-file-name)))
+				           (shell-quote-argument
+				            (file-name-nondirectory name))))))))
   (setq sgml-saved-validate-command command)
   (save-some-buffers (not compilation-ask-about-save) nil)
   (compilation-start command))
@@ -1397,7 +1397,13 @@ Returns t if found, nil otherwise."
     (while (re-search-backward "[<>]" limit 'move)
       ;; If this character has "open" or "close" syntax, then we've
       ;; found the one we want.
-      (when (memq (syntax-class (syntax-after (point))) '(4 5))
+      (when (and (memq (syntax-class (syntax-after (point))) '(4 5))
+                 ;; We want to ignore tags in comments.  We could also
+                 ;; check `syntax-ppss', but that can become expensive
+                 ;; in a busy loop, so we re-use the face instead.
+                 (not (memq (get-text-property (point) 'face)
+                            '(font-lock-comment-delimiter-face
+                              font-lock-comment-face))))
         (throw 'found t)))))
 
 (defun sgml-parse-tag-backward (&optional limit)
@@ -1419,7 +1425,7 @@ Leave point at the beginning of the tag."
 	(with-syntax-table sgml-tag-syntax-table
 	  (let ((pos (point)))
 	    (condition-case nil
-                ;; FIXME: This does not correctly skip over PI an CDATA tags.
+                ;; FIXME: This does not correctly skip over PI and CDATA tags.
 		(sgml-forward-sexp 1)
 	      (scan-error
 	       ;; This < seems to be just a spurious one, let's ignore it.
@@ -1617,6 +1623,8 @@ the current start-tag or the current comment or the current cdata, ..."
   (and (not sgml-xml-mode)
        (assoc-string tag-name sgml-unclosed-tags 'ignore-case)))
 
+(defvar sgml-whitespace-sensitive-tags nil
+  "List of tags where the contents shouldn't be reindented.")
 
 (defun sgml-calculate-indent (&optional lcon)
   "Calculate the column to which this line should be indented.
@@ -1629,7 +1637,16 @@ LCON is the lexical context, if any."
 	   (save-excursion (goto-char (cdr lcon)) (looking-at "<!--")))
       (setq lcon (cons 'comment (+ (cdr lcon) 2))))
 
-  (pcase (car lcon)
+  (pcase-exhaustive (car lcon)
+
+    ((or (guard (let ((case-fold-search t))
+              (cl-find (concat "\\`" (regexp-opt sgml-whitespace-sensitive-tags) "\\'")
+                       (save-excursion (sgml-get-context))
+                       :test #'string-match-p
+                       :key #'sgml-tag-name)))
+         ;; We don't know how to indent it.  Let's be honest about it.
+         'pi 'cdata)
+     nil)
 
     ('string
      ;; Go back to previous non-empty line.
@@ -1659,11 +1676,6 @@ LCON is the lexical context, if any."
        (when (and (not mark) (looking-at "--"))
 	 (forward-char 2) (skip-chars-forward " \t"))
        (current-column)))
-
-    ;; We don't know how to indent it.  Let's be honest about it.
-    ('cdata nil)
-    ;; We don't know how to indent it.  Let's be honest about it.
-    ('pi nil)
 
     ('tag
      (goto-char (+ (cdr lcon) sgml-attribute-offset))
@@ -1733,12 +1745,7 @@ LCON is the lexical context, if any."
 	(t
 	 (goto-char there)
 	 (+ (current-column)
-	    (* sgml-basic-offset (length context)))))))
-
-    (_
-     (error "Unrecognized context %s" (car lcon)))
-
-    ))
+	    (* sgml-basic-offset (length context)))))))))
 
 (defun sgml-indent-line ()
   "Indent the current line as SGML."
@@ -1781,8 +1788,8 @@ Currently just returns (EMPTY-TAGS UNCLOSED-TAGS)."
 	(push (match-string-no-properties 1) empty))
        ((string= (match-string 2) "O")
 	(push (match-string-no-properties 1) unclosed))))
-    (setq empty (sort (mapcar 'downcase empty) 'string<))
-    (setq unclosed (sort (mapcar 'downcase unclosed) 'string<))
+    (setq empty (sort (mapcar #'downcase empty) #'string<))
+    (setq unclosed (sort (mapcar #'downcase unclosed) #'string<))
     (list empty unclosed)))
 
 ;;; HTML mode
@@ -1793,52 +1800,62 @@ Currently just returns (EMPTY-TAGS UNCLOSED-TAGS)."
   :type 'hook
   :options '(html-autoview-mode))
 
-(defvar html-quick-keys sgml-quick-keys
-  "Use C-c X combinations for quick insertion of frequent tags when non-nil.
-This defaults to `sgml-quick-keys'.
-This takes effect when first loading the library.")
-
 (defvar html-mode-map
   (let ((map (make-sparse-keymap)))
-    (set-keymap-parent map  sgml-mode-map)
-    (define-key map "\C-c6" 'html-headline-6)
-    (define-key map "\C-c5" 'html-headline-5)
-    (define-key map "\C-c4" 'html-headline-4)
-    (define-key map "\C-c3" 'html-headline-3)
-    (define-key map "\C-c2" 'html-headline-2)
-    (define-key map "\C-c1" 'html-headline-1)
-    (define-key map "\C-c\r" 'html-paragraph)
-    (define-key map "\C-c\n" 'html-line)
-    (define-key map "\C-c\C-c-" 'html-horizontal-rule)
-    (define-key map "\C-c\C-co" 'html-ordered-list)
-    (define-key map "\C-c\C-cu" 'html-unordered-list)
-    (define-key map "\C-c\C-cr" 'html-radio-buttons)
-    (define-key map "\C-c\C-cc" 'html-checkboxes)
-    (define-key map "\C-c\C-cl" 'html-list-item)
-    (define-key map "\C-c\C-ch" 'html-href-anchor)
-    (define-key map "\C-c\C-cf" 'html-href-anchor-file)
-    (define-key map "\C-c\C-cn" 'html-name-anchor)
-    (define-key map "\C-c\C-c#" 'html-id-anchor)
-    (define-key map "\C-c\C-ci" 'html-image)
-    (when html-quick-keys
-      (define-key map "\C-c-" 'html-horizontal-rule)
-      (define-key map "\C-cd" 'html-div)
-      (define-key map "\C-co" 'html-ordered-list)
-      (define-key map "\C-cu" 'html-unordered-list)
-      (define-key map "\C-cr" 'html-radio-buttons)
-      (define-key map "\C-cc" 'html-checkboxes)
-      (define-key map "\C-cl" 'html-list-item)
-      (define-key map "\C-ch" 'html-href-anchor)
-      (define-key map "\C-cf" 'html-href-anchor-file)
-      (define-key map "\C-cn" 'html-name-anchor)
-      (define-key map "\C-c#" 'html-id-anchor)
-      (define-key map "\C-ci" 'html-image)
-      (define-key map "\C-cs" 'html-span))
-    (define-key map "\C-c\C-s" 'html-autoview-mode)
-    (define-key map "\C-c\C-v" 'browse-url-of-buffer)
-    (define-key map "\M-o" 'facemenu-keymap)
+    (set-keymap-parent map sgml-mode-map)
+    (define-key map (kbd "C-c 6") #'html-headline-6)
+    (define-key map (kbd "C-c 5") #'html-headline-5)
+    (define-key map (kbd "C-c 4") #'html-headline-4)
+    (define-key map (kbd "C-c 3") #'html-headline-3)
+    (define-key map (kbd "C-c 2") #'html-headline-2)
+    (define-key map (kbd "C-c 1") #'html-headline-1)
+    (define-key map (kbd "C-c C-m") #'html-paragraph)
+    (define-key map (kbd "C-c C-j") #'html-line)
+    (define-key map (kbd "C-c C-c -") #'html-horizontal-rule)
+    (define-key map (kbd "C-c C-c o") #'html-ordered-list)
+    (define-key map (kbd "C-c C-c u") #'html-unordered-list)
+    (define-key map (kbd "C-c C-c r") #'html-radio-buttons)
+    (define-key map (kbd "C-c C-c c") #'html-checkboxes)
+    (define-key map (kbd "C-c C-c l") #'html-list-item)
+    (define-key map (kbd "C-c C-c h") #'html-href-anchor)
+    (define-key map (kbd "C-c C-c f") #'html-href-anchor-file)
+    (define-key map (kbd "C-c C-c n") #'html-name-anchor)
+    (define-key map (kbd "C-c C-c #") #'html-id-anchor)
+    (define-key map (kbd "C-c C-c i") #'html-image)
+    (define-key map (kbd "C-c C-s") #'html-autoview-mode)
+    (define-key map (kbd "C-c C-v") #'browse-url-of-buffer)
+    (define-key map (kbd "M-o") 'facemenu-keymap)
     map)
   "Keymap for commands for use in HTML mode.")
+
+(defcustom html-quick-keys sgml-quick-keys
+  "Use C-c X combinations for quick insertion of frequent tags when non-nil.
+This defaults to `sgml-quick-keys', which see."
+  :set (lambda (sym val)
+         (set-default sym val)
+         (dolist (bind `((,(kbd "C-c p") . ,#'html-paragraph)
+                         (,(kbd "C-c -") . ,#'html-horizontal-rule)
+                         (,(kbd "C-c d") . ,#'html-div)
+                         (,(kbd "C-c o") . ,#'html-ordered-list)
+                         (,(kbd "C-c u") . ,#'html-unordered-list)
+                         (,(kbd "C-c r") . ,#'html-radio-buttons)
+                         (,(kbd "C-c c") . ,#'html-checkboxes)
+                         (,(kbd "C-c l") . ,#'html-list-item)
+                         (,(kbd "C-c h") . ,#'html-href-anchor)
+                         (,(kbd "C-c f") . ,#'html-href-anchor-file)
+                         (,(kbd "C-c n") . ,#'html-name-anchor)
+                         (,(kbd "C-c #") . ,#'html-id-anchor)
+                         (,(kbd "C-c i") . ,#'html-image)
+                         (,(kbd "C-c s") . ,#'html-span)))
+           (if val
+               (define-key html-mode-map (car bind) (cdr bind))
+             (define-key html-mode-map (car bind) nil t))))
+  :set-after '(sgml-quick-keys)
+  :type '(choice (const :tag "Enabled" t)
+                 (const :tag "Enabled, and indent when closing tags" indent)
+                 ;; Omit `close' because `electric-pair-mode' already
+                 ;; takes care of paring "<" and ">".
+                 (const :tag "Disabled" nil)))
 
 (easy-menu-define html-mode-menu html-mode-map
   "Menu for HTML mode."
@@ -2034,10 +2051,12 @@ This takes effect when first loading the library.")
       ("caption" ("valign" ("top") ("bottom")))
       ("center" \n)
       ("cite")
-      ("code" \n)
+      ("code")
       ("datalist" \n)
       ("dd" ,(not sgml-xml-mode))
       ("del" nil ("cite") ("datetime"))
+      ("details"
+       (\n "<summary>" (read-string "Title: ") "</summary>" \n _))
       ("dfn")
       ("div" \n ("id") ("class"))
       ("dl" (nil \n
@@ -2099,6 +2118,7 @@ This takes effect when first loading the library.")
       ("param" t ("name") ("value")
        ("valuetype" ("data") ("ref") ("object")) ("type"))
       ("person") ;; Tag for person's name tag deprecated in HTML 3.2
+      ("picture" \n)                    ;TODO: suggest inserting <source> and <img>
       ("pre" \n)
       ("progress" nil ("value") ("max"))
       ("q" nil ("cite"))
@@ -2180,6 +2200,7 @@ This takes effect when first loading the library.")
     ("datalist" . "A set of predefined options")
     ("dd" . "Definition of term")
     ("del" . "Deleted text")
+    ("details" . "Details disclosure")
     ("dfn" . "Defining instance of a term")
     ("dir" . "Directory list (obsolete)")
     ("div" . "Generic block-level container")
@@ -2247,6 +2268,7 @@ This takes effect when first loading the library.")
     ("panel" . "Floating panel")
     ("param" . "Parameters for an object")
     ("person" . "Person's name")
+    ("picture" . "Picture")
     ("pre" . "Preformatted fixed width text")
     ("progress" . "Completion progress of a task")
     ("q" . "Quotation")
@@ -2399,13 +2421,14 @@ To work around that, do:
   (setq-local sgml-tag-alist html-tag-alist)
   (setq-local sgml-face-tag-alist html-face-tag-alist)
   (setq-local sgml-tag-help html-tag-help)
+  (setq-local sgml-whitespace-sensitive-tags '("pre" "textarea"))
   (setq-local outline-regexp "^.*<[Hh][1-6]\\>")
   (setq-local outline-heading-end-regexp "</[Hh][1-6]>")
   (setq-local outline-level
 	      (lambda () (char-before (match-end 0))))
   (setq-local add-log-current-defun-function #'html-current-defun-name)
   (setq-local sentence-end-base "[.?!][]\"'”)}]*\\(<[^>]*>\\)*")
-  (add-hook 'completion-at-point-functions 'html-mode--complete-at-point nil t)
+  (add-hook 'completion-at-point-functions #'html-mode--complete-at-point nil t)
 
   (when (fboundp 'libxml-parse-html-region)
     (defvar css-class-list-function)
@@ -2413,7 +2436,7 @@ To work around that, do:
     (defvar css-id-list-function)
     (setq-local css-id-list-function #'html-current-buffer-ids))
 
-  (setq imenu-create-index-function 'html-imenu-index)
+  (setq imenu-create-index-function #'html-imenu-index)
   (yank-media-handler 'text/html #'html-mode--html-yank-handler)
   (yank-media-handler "image/.*" #'html-mode--image-yank-handler)
 
@@ -2434,14 +2457,14 @@ To work around that, do:
 (defun html-mode--complete-at-point ()
   ;; Complete a tag like <colg etc.
   (or
-   (when-let ((tag (save-excursion
-                     (and (looking-back "<\\([^ \t\n]*\\)"
-                                        (line-beginning-position))
-                          (match-string 1)))))
+   (when-let* ((tag (save-excursion
+                      (and (looking-back "<\\([^ \t\n]*\\)"
+                                         (line-beginning-position))
+                           (match-string 1)))))
      (list (match-beginning 1) (point)
            (mapcar #'car html-tag-alist)))
    ;; Complete params like <colgroup ali etc.
-   (when-let ((tag (save-excursion (sgml-beginning-of-tag)))
+   (when-let* ((tag (save-excursion (sgml-beginning-of-tag)))
               (params (seq-filter #'consp (cdr (assoc tag html-tag-alist))))
               (param (save-excursion
                        (and (looking-back "[ \t\n]\\([^= \t\n]*\\)"
@@ -2450,14 +2473,14 @@ To work around that, do:
      (list (match-beginning 1) (point)
            (mapcar #'car params)))
    ;; Complete param values like <colgroup align=mi etc.
-   (when-let ((tag (save-excursion (sgml-beginning-of-tag)))
-              (params (seq-filter #'consp (cdr (assoc tag html-tag-alist))))
-              (param (save-excursion
-                       (and (looking-back
-                             "[ \t\n]\\([^= \t\n]+\\)=\\([^= \t\n]*\\)"
-                             (line-beginning-position))
-                            (match-string 1))))
-              (values (cdr (assoc param params))))
+   (when-let* ((tag (save-excursion (sgml-beginning-of-tag)))
+               (params (seq-filter #'consp (cdr (assoc tag html-tag-alist))))
+               (param (save-excursion
+                        (and (looking-back
+                              "[ \t\n]\\([^= \t\n]+\\)=\\([^= \t\n]*\\)"
+                              (line-beginning-position))
+                             (match-string 1))))
+               (values (cdr (assoc param params))))
      (list (match-beginning 2) (point)
            (mapcar #'car values)))))
 
@@ -2470,14 +2493,13 @@ To work around that, do:
 (defun html-mode--image-yank-handler (type image)
   (let ((file (read-file-name (format "Save %s image to: " type))))
     (when (file-directory-p file)
-      (user-error "%s is a directory"))
+      (user-error "%s is a directory" file))
     (when (and (file-exists-p file)
                (not (yes-or-no-p (format "%s exists; overwrite?" file))))
-      (user-error "%s exists"))
-    (with-temp-buffer
-      (set-buffer-multibyte nil)
-      (insert image)
-      (write-region (point-min) (point-max) file))
+      (user-error "%s exists" file))
+    (let ((coding-system-for-write 'emacs-internal))
+      (with-temp-file file
+        (insert image)))
     (insert (format "<img src=%S>\n" (file-relative-name file)))
     (insert-image
      (create-image file (mailcap-mime-type-to-extension type) nil
@@ -2681,7 +2703,6 @@ HTML Autoview mode is a buffer-local minor mode for use with
   "<html lang=\"en\">" \n
   "<head>" \n
   "<meta charset=\"utf-8\">" \n
-  "<meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\">" \n
   "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" \n
   "<title>" (skeleton-read "Page Title: ") "</title>" \n
   "</head>" \n

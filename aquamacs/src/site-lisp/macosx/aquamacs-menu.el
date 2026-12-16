@@ -1,4 +1,4 @@
-;; -*-mode:emacs-lisp; coding: utf-8;-*-'
+;; -*- lexical-binding: nil; mode:emacs-lisp; coding: utf-8;-*-'
 
 ;; utf-8-emacs
 ;; aquamacs-menu

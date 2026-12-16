@@ -1,6 +1,6 @@
 ;;; register.el --- register commands for Emacs      -*- lexical-binding: t; -*-
 
-;; Copyright (C) 1985, 1993-1994, 2001-2024 Free Software Foundation,
+;; Copyright (C) 1985, 1993-1994, 2001-2026 Free Software Foundation,
 ;; Inc.
 
 ;; Maintainer: emacs-devel@gnu.org
@@ -30,10 +30,13 @@
 ;; documented in the Emacs user's manual: (info "(emacs) Registers").
 
 (eval-when-compile (require 'cl-lib))
+(eval-when-compile (require 'cl-macs))  ;For `cl--find-class'.
 
 ;;; Code:
 
 ;; FIXME: Clean up namespace usage!
+
+(declare-function dired-current-directory "dired")
 
 (cl-defstruct
   (registerv (:constructor nil)
@@ -61,6 +64,7 @@ They both receive DATA as argument."
   (registerv--make data print-func jump-func insert-func))
 
 (defvar register-alist nil
+  ;; FIXME: This conflates the FRAME-CONFIGURATION and the FRAMESET cases.
   "Alist of elements (NAME . CONTENTS), one for each Emacs register.
 NAME is a character (a number).  CONTENTS is a string, number, marker, list
 or a struct returned by `registerv-make'.
@@ -69,7 +73,7 @@ A list of the form (file . FILE-NAME) represents the file named FILE-NAME.
 A list of the form (file-query FILE-NAME POSITION) represents
  position POSITION in the file named FILE-NAME, but query before
  visiting it.
-A list of the form (buffer . BUFFER-NAME) represents the buffer BUFFER-NAME.
+A list of the form (buffer . BUFFER) represents the named BUFFER.
 A list of the form (WINDOW-CONFIGURATION POSITION)
  represents a saved window configuration plus a saved value of point.
 A list of the form (FRAME-CONFIGURATION POSITION)
@@ -87,24 +91,82 @@ A list of the form (FRAME-CONFIGURATION POSITION)
 When collecting text with \\[append-to-register] (or \\[prepend-to-register]),
 contents of this register is added to the beginning (or end, respectively)
 of the marked text."
-  :group 'register
   :type '(choice (const :tag "None" nil)
 		 (character :tag "Use register" :value ?+)))
 
 (defcustom register-preview-delay 1
   "If non-nil, time to wait in seconds before popping up register preview window.
 If nil, do not show register previews, unless `help-char' (or a member of
-`help-event-list') is pressed."
+`help-event-list') is pressed.
+
+This variable has no effect when `register-use-preview' is set to any
+value except `traditional'."
   :version "24.4"
-  :type '(choice number (const :tag "No preview unless requested" nil))
-  :group 'register)
+  :type '(choice number (const :tag "No preview unless requested" nil)))
+
+(defcustom register-preview-default-keys (mapcar #'string (number-sequence ?a ?z))
+  "Default keys for setting a new register."
+  :type '(repeat string)
+  :version "30.1")
+
+(defvar register--read-with-preview-function nil
+  "Function to use for reading a register name with preview.
+Should implement the behavior documented for `register-read-with-preview'.
+Two functions are provided, one that provides navigation and highlighting
+of the selected register, filtering of register according to command in
+use, defaults register to use when setting a new register, confirmation
+and notification when you are about to overwrite a register, and generic
+functions to configure how each existing command behaves.  Use the
+function `register-read-with-preview-fancy' for this.  The other
+provided function, `register-read-with-preview-traditional', behaves
+the same as in Emacs 29 and before: no filtering, no navigation,
+and no defaults.")
+
+(defvar register-preview-function #'register-preview-default
+  "Function to format a register for previewing.
+Called with one argument, a cons (NAME . CONTENTS), as found
+in `register-alist'.  The function should return a string, the
+description of the argument.")
+
+(defcustom register-use-preview 'traditional
+  "Whether register commands show preview of registers with non-nil values.
+
+When set to t, show a preview buffer with navigation and highlighting.
+
+When set to `insist', behave as with t, but allow exiting the minibuffer by
+pressing the register name a second time.  For example, press \\`a' to
+select register \"a\", then press \\`a' again to exit the minibuffer.
+
+When set to nil, show a preview buffer without navigation and
+highlighting, and exit the minibuffer immediately after inserting
+response in minibuffer.
+
+When set to `never', behave as with nil, but with no preview buffer at
+all; the preview buffer is still accessible with `help-char' (\\`C-h').
+
+When set to `traditional' (the default), provide a more basic preview
+according to `register-preview-delay'; this preserves the traditional
+behavior of Emacs 29 and before."
+  :type '(choice
+          (const :tag "Use preview" t)
+          (const :tag "Use preview and exit by pressing register name" insist)
+          (const :tag "Use quick preview" nil)
+          (const :tag "Never use preview" never)
+          (const :tag "Basic preview like Emacs-29" traditional))
+  :version "30.1"
+  :set (lambda (var val)
+         (set var val)
+         (setq register--read-with-preview-function
+               (if (eq val 'traditional)
+                   #'register-read-with-preview-traditional
+                 #'register-read-with-preview-fancy))))
 
 (defun get-register (register)
   "Return contents of Emacs register named REGISTER, or nil if none."
   (alist-get register register-alist))
 
 (defun set-register (register value)
-  "Set contents of Emacs register named REGISTER to VALUE.  Return VALUE.
+  "Set contents of Emacs register named REGISTER to VALUE, return VALUE.
 See the documentation of the variable `register-alist' for possible VALUEs."
   (setf (alist-get register register-alist) value))
 
@@ -118,47 +180,133 @@ See the documentation of the variable `register-alist' for possible VALUEs."
       d)))
 
 (defun register-preview-default (r)
-  "Function that is the default value of the variable `register-preview-function'."
+  "Function used to format a register for previewing.
+This is the default value of the variable `register-preview-function'."
   (format "%s: %s\n"
 	  (single-key-description (car r))
 	  (register-describe-oneline (car r))))
 
-(defvar register-preview-function #'register-preview-default
-  "Function to format a register for previewing.
-Called with one argument, a cons (NAME . CONTENTS) as found in `register-alist'.
-The function should return a string, the description of the argument.")
+(defun register-preview-forward-line (arg)
+  "Move to next or previous line in register preview buffer.
+If ARG is positive, go to next line; if negative, go to previous line.
+Do nothing when defining or executing kmacros."
+  ;; Ensure user enter manually key in minibuffer when recording a macro.
+  (unless (or defining-kbd-macro executing-kbd-macro
+              (not (get-buffer-window "*Register Preview*" 'visible)))
+    (let ((fn (if (> arg 0) #'eobp #'bobp))
+          (posfn (if (> arg 0)
+                     #'point-min
+                     (lambda () (1- (point-max))))))
+      (with-current-buffer "*Register Preview*"
+        (let ((ovs (overlays-in (point-min) (point-max)))
+              pos)
+          (goto-char (if ovs
+                         (overlay-start (car ovs))
+                       (point-min)))
+          (setq pos (point))
+          (and ovs (forward-line arg))
+          (when (and (funcall fn)
+                     (or (> arg 0) (eql pos (point))))
+            (goto-char (funcall posfn)))
+          (let ((reg (get-text-property (pos-bol) 'register--name)))
+            (remove-overlays)
+            (with-selected-window (minibuffer-window)
+              (delete-minibuffer-contents)
+              (insert (string reg)))))))))
 
-(defun register-preview (buffer &optional show-empty)
-  "Pop up a window showing the registers preview in BUFFER.
-If SHOW-EMPTY is non-nil, show the window even if no registers.
+(defun register-preview-next ()
+  "Go to next line in the register preview buffer."
+  (interactive)
+  (register-preview-forward-line 1))
+
+(defun register-preview-previous ()
+  "Go to previous line in the register preview buffer."
+  (interactive)
+  (register-preview-forward-line -1))
+
+(defun register-of-type-alist (pred)
+  "Filter `register-alist' according to PRED."
+  (if (null pred)
+      register-alist
+    (cl-loop for register in register-alist
+             when (funcall pred (cdr register))
+             collect register)))
+
+(defun register-preview (buffer &optional show-empty pred)
+  "Pop up a window showing the preview of registers in BUFFER.
+If SHOW-EMPTY is non-nil, show the preview window even if no registers.
+Optional argument PRED specifies the types of register to show;
+if it is nil, show all the registers.
 Format of each entry is controlled by the variable `register-preview-function'."
-  (when (or show-empty (consp register-alist))
-    (with-current-buffer-window
-     buffer
-     (cons 'display-buffer-below-selected
-	   '((window-height . fit-window-to-buffer)
-	     (preserve-size . (nil . t))))
-     nil
-     (with-current-buffer standard-output
-       (setq cursor-in-non-selected-windows nil)
-       (mapc (lambda (elem)
-               (when (get-register (car elem))
-                 (insert (funcall register-preview-function elem))))
-             register-alist)))))
+  (let ((registers (register-of-type-alist pred)))
+    (when (or show-empty (consp registers))
+      (with-current-buffer-window
+        buffer
+        register-preview-display-buffer-alist
+        nil
+        (with-current-buffer standard-output
+          (setq cursor-in-non-selected-windows nil)
+          (dolist (elem (sort registers :key #'car))
+            (when (cdr elem)
+              (let ((beg (point)))
+                (insert (funcall register-preview-function elem))
+                (put-text-property beg (point)
+                                   'register--name (car elem))))))))))
 
-(defun register-read-with-preview (prompt)
-  "Read and return a register name, possibly showing existing registers.
-Prompt with the string PROMPT.  If `register-alist' and
-`register-preview-delay' are both non-nil, display a window
-listing existing registers after `register-preview-delay' seconds.
+(defun register--find-preview (regname)
+  (goto-char (point-min))
+  (while (not (or (eobp)
+                  (eql regname (get-text-property (point) 'register--name))))
+    (forward-line 1))
+  (not (eobp)))
+
+(defcustom register-preview-display-buffer-alist '(display-buffer-at-bottom
+                                                   (window-height . fit-window-to-buffer)
+	                                           (preserve-size . (nil . t)))
+  "Window configuration for the register preview buffer."
+  :type display-buffer--action-custom-type
+  :version "30.1")
+
+(defun register--preview-get-defaults (pred strs)
+  "Return default registers according to PRED and available registers.
+STRS is the list of non-empty registers that match PRED,"
+  (unless pred
+    (cl-loop for s in register-preview-default-keys
+             unless (member s strs)
+             collect s)))
+
+(defun register-read-with-preview (prompt &optional pred)
+  "Read register name, prompting with PROMPT; possibly show existing registers.
+This reads and returns the name of a register.  PROMPT should be a string
+to prompt the user for the name.
 If `help-char' (or a member of `help-event-list') is pressed,
-display such a window regardless."
+display preview window unconditionally.
+
+PRED if non-nil should be a function specifying the kinds of registers that
+can be used.  It is called with one argument, a register value, and should
+return non-nil if and only if that register value can be used.
+The register value nil represents an empty register.
+
+This calls the function specified by `register--read-with-preview-function'."
+  (funcall register--read-with-preview-function prompt pred))
+
+(defun register-read-with-preview-traditional (prompt &optional pred)
+  "Read register name, prompting with PROMPT; possibly show existing registers.
+This reads and returns the name of a register.  PROMPT should be a string
+to prompt the user for the name.
+If `register-alist' and `register-preview-delay' are both non-nil, display
+a window listing existing registers after `register-preview-delay' seconds.
+If `help-char' (or a member of `help-event-list') is pressed,
+display preview window unconditionally.
+
+This function is used as the value of `register--read-with-preview-function'
+when `register-use-preview' is set to `traditional'."
   (let* ((buffer "*Register Preview*")
 	 (timer (when (numberp register-preview-delay)
 		  (run-with-timer register-preview-delay nil
 				  (lambda ()
 				    (unless (get-buffer-window buffer)
-				      (register-preview buffer))))))
+				      (register-preview buffer nil pred))))))
 	 (help-chars (cl-loop for c in (cons help-char help-event-list)
 			      when (not (get-register c))
 			      collect c)))
@@ -167,7 +315,7 @@ display such a window regardless."
 	  (while (memq (read-key (propertize prompt 'face 'minibuffer-prompt))
 		       help-chars)
 	    (unless (get-buffer-window buffer)
-	      (register-preview buffer 'show-empty)))
+	      (register-preview buffer 'show-empty pred)))
           (when (or (eq ?\C-g last-input-event)
                     (eq 'escape last-input-event)
                     (eq ?\C-\[ last-input-event))
@@ -178,6 +326,137 @@ display such a window regardless."
       (let ((w (get-buffer-window buffer)))
         (and (window-live-p w) (delete-window w)))
       (and (get-buffer buffer) (kill-buffer buffer)))))
+
+(defun register-read-with-preview-fancy (prompt &optional pred)
+  "Read register name, prompting with PROMPT; possibly show existing registers.
+This reads and returns the name of a register.  PROMPT should be a string
+to prompt the user for the name.
+If `help-char' (or a member of `help-event-list') is pressed,
+display preview window regardless.
+
+This function is used as the value of `register--read-with-preview-function'
+when `register-use-preview' is set to any value other than `traditional'
+or `never'."
+  (let* ((buffer "*Register Preview*")
+         (buffer1 "*Register quick preview*")
+         (buf (if register-use-preview buffer buffer1))
+         (pat "")
+         (map (let ((m (make-sparse-keymap)))
+                (set-keymap-parent m minibuffer-local-map)
+                m))
+         (enable-recursive-minibuffers t)
+         result win
+         (msg (if (string-match ":? *\\'" prompt)
+                  (concat (substring prompt 0 (match-beginning 0))
+                          " `%s'")
+                "Using register `%s'"))
+         (noconfirm (memq register-use-preview '(nil never)))
+         (strs (mapcar (lambda (x)
+                         (string (car x)))
+                       (register-of-type-alist pred))))
+    (when (and pred (not (funcall pred nil)) (null strs))
+      (error "No suitable register"))
+    (dolist (k (cons help-char help-event-list))
+      (define-key map (vector k)
+                  (lambda ()
+                    (interactive)
+                    ;; Do nothing when buffer1 is in use.
+                    (unless (get-buffer-window buf)
+                      (with-selected-window (minibuffer-selected-window)
+                        (register-preview buffer 'show-empty pred))))))
+    (define-key map (kbd "<down>") #'register-preview-next)
+    (define-key map (kbd "<up>")   #'register-preview-previous)
+    (define-key map (kbd "C-n")    #'register-preview-next)
+    (define-key map (kbd "C-p")    #'register-preview-previous)
+    (unless (or executing-kbd-macro (eq register-use-preview 'never))
+      (register-preview buf nil pred))
+    (unwind-protect
+        (let ((setup ;; FIXME: Weird name for a `post-command-hook' function.
+               (lambda ()
+                 (with-selected-window (minibuffer-window)
+                   (let ((input (minibuffer-contents)))
+                     (when (> (length input) 1)
+                       ;; Only keep the first of the new chars.
+                       (let* ((new (substring input 1 2))
+                              (old (substring input 0 1))
+                              (newreg (aref new 0))
+                              (regval (cdr (assq newreg register-alist))))
+                         (setq input (if (or (null pred) (funcall pred regval))
+                                         new old))
+                         (delete-minibuffer-contents)
+                         (insert input)
+                         ;; Exit minibuffer on second hit
+                         ;; when *-use-preview == insist.
+                         (when (and (string= new old)
+                                    (eq register-use-preview 'insist))
+                           (setq noconfirm t))))
+                     (when (and pred (not (string= input ""))
+                                (let* ((reg (aref input 0))
+                                       (regval (cdr (assq reg register-alist))))
+                                  (not (funcall pred regval))))
+                       (setq input "")
+                       (delete-minibuffer-contents)
+                       (minibuffer-message "Not matching"))
+                     (when (not (string= input pat)) ;; FIXME: Why this test?
+                       (setq pat input))))
+                 (unless (or (string= pat "")
+                          (get-text-property (minibuffer-prompt-end)
+                           'display))
+                   (put-text-property (minibuffer-prompt-end)
+                                      (1+ (minibuffer-prompt-end))
+                                      'display (key-description pat)))
+                 (if (setq win (get-buffer-window buffer))
+                     (with-selected-window win
+                       (when (or (eq noconfirm t) ; Using insist
+                                 ;; Don't exit when noconfirm == (never)
+                                 ;; If we are here user has pressed C-h
+                                 ;; calling `register-preview'.
+                                 (memq nil noconfirm))
+                         ;; Happen only when
+                         ;; *-use-preview == insist.
+                         (exit-minibuffer))
+                       (let ((ov (make-overlay
+                                  (point-min) (point-min)))
+                             ;; Allow upper-case and lower-case letters
+                             ;; to refer to different registers.
+                             (case-fold-search nil))
+                         (goto-char (point-min))
+                         (remove-overlays)
+                         (unless (string= pat "")
+                           (if (register--find-preview (aref pat 0))
+                               (progn (move-overlay ov (point) (pos-eol))
+                                      (overlay-put ov 'face 'match)
+                                      (when msg
+                                        (with-selected-window
+                                            (minibuffer-window)
+                                          (minibuffer-message
+                                           msg (key-description pat)))))
+                             (with-selected-window (minibuffer-window)
+                               (minibuffer-message
+                                "Register `%s' is empty"
+                                (key-description pat)))))))
+                   (unless (string= pat "")
+                     (with-selected-window (minibuffer-window)
+                       (if (and (member pat strs)
+                                (null noconfirm))
+                           (with-selected-window (minibuffer-window)
+                             (minibuffer-message
+                              msg (key-description pat)))
+                         ;; `noconfirm' is specified explicitly, don't ask for
+                         ;; confirmation and exit immediately (bug#66394).
+                         (setq result pat)
+                         (exit-minibuffer))))))))
+          (minibuffer-with-setup-hook
+              (lambda () (add-hook 'post-command-hook setup nil 'local))
+            (setq result (read-from-minibuffer
+                          prompt nil map nil nil
+                          (register--preview-get-defaults pred strs))))
+          (cl-assert (and result (not (string= result "")))
+                     nil "No register specified")
+          (string-to-char result))
+      (let ((w (get-buffer-window buf)))
+        (and (window-live-p w) (delete-window w)))
+      (and (get-buffer buf) (kill-buffer buf)))))
 
 (defun point-to-register (register &optional arg)
   "Store current location of point in REGISTER.
@@ -192,8 +471,10 @@ Interactively, prompt for REGISTER using `register-read-with-preview'."
                         "Point to register: "))
                      current-prefix-arg))
   ;; Turn the marker into a file-ref if the buffer is killed.
-  (add-hook 'kill-buffer-hook 'register-swap-out nil t)
+  (add-hook 'kill-buffer-hook #'register-swap-out nil t)
   (set-register register
+                ;; FIXME: How does this `current-frame-configuration' differ
+                ;; in practice with what `frameset-to-register' does?
 		(if arg (list (current-frame-configuration) (point-marker))
 		  (point-marker))))
 
@@ -234,13 +515,12 @@ Interactively, prompt for REGISTER using `register-read-with-preview'."
 
 (make-obsolete 'frame-configuration-to-register 'frameset-to-register "24.4")
 
-(defalias 'register-to-point 'jump-to-register)
+(defalias 'register-to-point #'jump-to-register)
 (defun jump-to-register (register &optional delete)
   "Go to location stored in REGISTER, or restore configuration stored there.
 Push the mark if going to the location moves point, unless called in succession.
 If the register contains a file name, find that file.
-If the register contains a buffer name, switch to that buffer.
-\(To put a file or buffer name in a register, you must use `set-register'.)
+If the register references a buffer, switch to that buffer.
 If the register contains a window configuration (one frame) or a frameset
 \(all frames), restore the configuration of that frame or of all frames
 accordingly.
@@ -251,10 +531,93 @@ to delete any existing frames that the frameset doesn't mention.
 ignored if the register contains anything but a frameset.
 
 Interactively, prompt for REGISTER using `register-read-with-preview'."
-  (interactive (list (register-read-with-preview "Jump to register: ")
+  (interactive (list (register-read-with-preview
+		      "Jump to register: "
+		      #'register--jumpable-p)
 		     current-prefix-arg))
   (let ((val (get-register register)))
     (register-val-jump-to val delete)))
+
+(defun file-to-register (file-name register)
+  "Insert FILE-NAME into REGISTER.
+To visit the file, use \\[jump-to-register].
+
+Interactively, prompt for REGISTER using `register-read-with-preview'.
+With a prefix-argument, prompt for FILE-NAME using `read-file-name',
+With no prefix-argument, use the currently visited file or directory
+for FILE-NAME."
+  (interactive (list (if (eq current-prefix-arg nil)
+                         (if (eq major-mode 'dired-mode)
+                             (dired-current-directory)
+                           (buffer-file-name))
+                       (read-file-name "File: "))
+                (register-read-with-preview "File to register: ")))
+  (unless (eq file-name nil)
+    (set-register register (cons 'file file-name))))
+
+(defun buffer-to-register (buffer register)
+  "Store reference to BUFFER in REGISTER.
+To visit the buffer, use \\[jump-to-register].
+
+Interactively, use current buffer as BUFFER, and prompt for REGISTER.
+With a prefix argument, prompt for BUFFER as well."
+  (interactive
+   (let ((buffer
+          (if current-prefix-arg
+              (get-buffer (read-buffer "Store reference to buffer"
+                                       (current-buffer) t))
+            (current-buffer))))
+     (list buffer
+           (register-read-with-preview
+            (substitute-quotes
+             (format "Store reference to buffer `%s' in register: "
+                     (buffer-name buffer)))))))
+  (with-current-buffer buffer
+    (add-hook 'kill-buffer-hook #'register-buffer-to-file-query nil t))
+  (set-register register (cons 'buffer buffer)))
+
+(defun register--get-method-type (val genfun &optional other-args-type)
+  ;; Try and return the specializer used in the most specific method
+  ;; applicable to argument VAL in generic function GENFUN.
+  ;; VAL is assumed to be the first argument and OTHER-ARGS-TYPE
+  ;; is a list of types for the other arguments.
+  ;; Go through all the types of VAL (from most specific to least specific)
+  ;; and return the first for which we can find a method with that
+  ;; type as specializer.
+  ;; FIXME: This is ad-hoc and does not handle all possible cases.
+  ;; We should instead do what `cl-generic' does during dispatch,
+  ;; i.e. get the set of generalizers used for the first arg of this generic
+  ;; function, use them to compute the TAGs corresponding to VAL (which
+  ;; we approximate here in TYPE) and then use those TAGs to compute the
+  ;; corresponding set of specializers (which we approximate here in TYPES),
+  ;; then look for the best matching method.
+  (let* ((type (or (oclosure-type val) (cl-type-of val)))
+	 (types (cl--class-allparents (cl--find-class type))))
+    (if (eq type 'cons) (push `(head ,(car val)) types))
+    (push `(eql ',val) types)
+    (while (and types (not (cl-find-method genfun nil
+                                           (cons (car types) other-args-type))))
+      (setq types (cdr types)))
+    (car types)))
+
+(defun register--jumpable-p (regval)
+  "Return non-nil if `register-val-insert' is implemented for REGVAL."
+  (pcase (register--get-method-type regval 'register-val-jump-to '(t))
+    ;; The only applicable method is one with the `t' specializer,
+    ;; i.e. the default method which signals an error.
+    ('t nil)
+    ;; The best applicable method is that for `registerv' objects
+    ;; which works only if there's a function in `registerv-jump-func'.
+    ('registerv (registerv-jump-func regval))
+    ;; The best applicable method is the one below for register values of
+    ;; type `cons' so return non-nil for those values supported by that method.
+    ('cons
+     (or (frame-configuration-p (car regval))
+	 (window-configuration-p (car regval))
+	 (memq (car regval) '(file buffer file-query))))
+    ;; There's another method that handles VAL.
+    ;; Presumably its presence implies that we can "jump" to that value.
+    (type type)))
 
 (cl-defgeneric register-val-jump-to (_val _arg)
   "Execute the \"jump\" operation of VAL.
@@ -307,6 +670,18 @@ ARG is the value of the prefix argument or nil."
 			    buffer-file-name
 			    (marker-position (cdr elem))))))))
 
+(defun register-buffer-to-file-query ()
+  "Turn buffer registers into file-query references when a buffer is killed."
+  (and buffer-file-name
+       (dolist (elem register-alist)
+         (and (consp (cdr elem))
+              (eq (current-buffer) (cddr elem))
+              (setcdr elem
+                      (list 'file-query
+                            buffer-file-name
+                            (point)))))))
+
+
 (defun number-to-register (number register)
   "Store NUMBER in REGISTER.
 REGISTER is a character, the name of the register.
@@ -338,7 +713,10 @@ If REGISTER is empty or if it contains text, call
 
 Interactively, prompt for REGISTER using `register-read-with-preview'."
   (interactive (list current-prefix-arg
-		     (register-read-with-preview "Increment register: ")))
+		     (register-read-with-preview
+		      "Increment register: "
+		      (lambda (regval)
+		        (or (numberp regval) (null regval) (stringp regval))))))
   (let ((register-val (get-register register)))
     (cond
      ((numberp register-val)
@@ -353,7 +731,8 @@ Interactively, prompt for REGISTER using `register-read-with-preview'."
 REGISTER is a character, the name of the register.
 
 Interactively, prompt for REGISTER using `register-read-with-preview'."
-  (interactive (list (register-read-with-preview "View register: ")))
+  (interactive (list (register-read-with-preview "View register: "
+                                                 (lambda (regval) regval))))
   (let ((val (get-register register)))
     (if (null val)
 	(message "Register %s is empty" (single-key-description register))
@@ -485,12 +864,23 @@ and t otherwise.
 Interactively, prompt for REGISTER using `register-read-with-preview'."
   (interactive (progn
 		 (barf-if-buffer-read-only)
-		 (list (register-read-with-preview "Insert register: ")
+		 (list (register-read-with-preview
+		        "Insert register: "
+		        #'register--insertable-p)
 		       (not current-prefix-arg))))
   (push-mark)
   (let ((val (get-register register)))
     (register-val-insert val))
   (if (not arg) (exchange-point-and-mark)))
+
+(defun register--insertable-p (regval)
+  "Return non-nil if `register-val-insert' is implemented for REGVAL."
+  (pcase (register--get-method-type regval 'register-val-insert)
+    ;; Only rectangles are currently supported.
+    ('t nil)
+    ('registerv (registerv-insert-func regval))
+    ('cons (stringp (car regval)))
+    (type type)))
 
 (cl-defgeneric register-val-insert (_val)
   "Insert register value VAL in current buffer at point."
@@ -550,7 +940,10 @@ START and END are buffer positions indicating what to append.
 
 Interactively, prompt for REGISTER using `register-read-with-preview',
 and use mark and point as START and END."
-  (interactive (list (register-read-with-preview "Append to register: ")
+  (interactive (list (register-read-with-preview
+		      "Append to register: "
+		      (lambda (regval)
+		        (or (null regval) (stringp regval))))
 		     (region-beginning)
 		     (region-end)
 		     current-prefix-arg))
@@ -576,7 +969,10 @@ START and END are buffer positions indicating what to prepend.
 
 Interactively, prompt for REGISTER using `register-read-with-preview',
 and use mark and point as START and END."
-  (interactive (list (register-read-with-preview "Prepend to register: ")
+  (interactive (list (register-read-with-preview
+		      "Prepend to register: "
+		      (lambda (regval)
+		        (or (null regval) (stringp regval))))
 		     (region-beginning)
 		     (region-end)
 		     current-prefix-arg))

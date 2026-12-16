@@ -1,6 +1,6 @@
 ;;; rmailmm.el --- MIME decoding and display stuff for RMAIL  -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2006-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2006-2026 Free Software Foundation, Inc.
 
 ;; Author: Alexander Pohoyda
 ;;	Alex Schroeder
@@ -170,7 +170,7 @@ The value is usually nil, and bound to non-nil while inserting
 MIME entities.")
 
 (defvar rmail-mime-searching nil
-  "Bound to T inside `rmail-search-mime-message' to suppress expensive
+  "Bound to t inside `rmail-search-mime-message' to suppress expensive
 operations such as HTML decoding")
 
 ;;; MIME-entity object
@@ -242,6 +242,27 @@ TRUNCATED is non-nil if the text of this entity was truncated."))
 
 ;;; Buttons
 
+(defcustom rmail-mime-save-action nil
+  "Action to perform after saving a MIME attachment in Rmail.
+The value can be one of the following:
+
+- nil: Do nothing (default).
+- `visit-file': Visit the saved file in Emacs.
+- `visit-directory': Visit the file's directory in Dired.
+- `open-external': Open the file with an external program.
+- A function: Call the function with the absolute filename as argument.
+
+Email attachments can be dangerous.  When this variable is set to one of
+the predefined actions, the user will be prompted to confirm the action
+before it is performed.  If you set this variable to a function, it will
+be called without confirmation.  Please exercise caution."
+  :type '(choice (const :tag "Do nothing" nil)
+                 (const :tag "Visit file in Emacs" visit-file)
+                 (const :tag "Visit directory in Dired" visit-directory)
+                 (const :tag "Open with external program" open-external)
+                 (function :tag "Custom function"))
+  :version "31.1")
+
 (defun rmail-mime-save (button)
   "Save the attachment using info in the BUTTON."
   (let* ((rmail-mime-mbox-buffer rmail-view-buffer)
@@ -282,7 +303,22 @@ TRUNCATED is non-nil if the text of this entity was truncated."))
 		 (ignore-errors (base64-decode-region (point-min) (point-max))))
 		((string= transfer-encoding "quoted-printable")
 		 (quoted-printable-decode-region (point-min) (point-max))))))
-      (write-region nil nil filename nil nil nil t))))
+      (write-region nil nil filename nil nil nil t))
+    (pcase rmail-mime-save-action
+      ('nil nil)
+      ('visit-file
+       (when (yes-or-no-p (format "Visit attachment `%s' in Emacs? "
+                                  (file-name-nondirectory filename)))
+         (find-file filename)))
+      ('visit-directory
+       (when (yes-or-no-p (format "Visit attachment `%s' in Dired? "
+                                  (file-name-nondirectory filename)))
+         (dired-jump nil filename)))
+      ('open-external
+       (when (yes-or-no-p (format "Open attachment `%s' with external program? "
+                                  (file-name-nondirectory filename)))
+         (shell-command-do-open (list filename))))
+      ((pred functionp) (funcall rmail-mime-save-action filename)))))
 
 (define-button-type 'rmail-mime-save 'action 'rmail-mime-save)
 
@@ -579,7 +615,13 @@ HEADER is a header component of a MIME-entity object (see
 	       (ignore-errors (base64-decode-region pos (point))))
 	      ((string= transfer-encoding "quoted-printable")
 	       (quoted-printable-decode-region pos (point))))))
-    (decode-coding-region pos (point) coding-system)
+    ;; If the text is empty, we don't have anything to decode.
+    (and (/= pos (point))
+         (decode-coding-region
+          pos (point)
+          ;; Use -dos decoding, to remove ^M characters left from base64
+          ;; or rogue qp-encoded text.
+          (coding-system-change-eol-conversion coding-system 1)))
     (if (and
 	 (or (not rmail-mime-coding-system) (consp rmail-mime-coding-system))
 	 (not (eq (coding-system-base coding-system) 'us-ascii)))
@@ -691,7 +733,11 @@ HEADER is a header component of a MIME-entity object (see
 	    (if (and (eq coding-system 'undecided)
 		     (not (null coding-system-for-read)))
 		(setq coding-system coding-system-for-read))))
-      (decode-coding-region (point-min) (point) coding-system)
+      (decode-coding-region
+       (point-min) (point)
+       ;; Use -dos decoding, to remove ^M characters left from base64 or
+       ;; rogue qp-encoded text.
+       (coding-system-change-eol-conversion coding-system 1))
       (if (and
 	   (or (not rmail-mime-coding-system) (consp rmail-mime-coding-system))
 	   (not (eq (coding-system-base coding-system) 'us-ascii)))
@@ -796,9 +842,11 @@ directly."
      ((string-match "text/" content-type)
       (setq type 'text))
      ((string-match "image/\\(.*\\)" content-type)
-      (setq type (and (fboundp 'image-supported-file-p)
-                      (image-supported-file-p
-		       (concat "." (match-string 1 content-type)))))
+      (let ((fnext (match-string 1 content-type)))
+        ;; Ask about SVG support when Content-type is image/svg+xml.
+        (if (equal fnext "svg+xml")
+            (setq fnext "svg"))
+        (setq type (image-supported-file-p (concat "." fnext))))
       (when (and type
                  rmail-mime-show-images
 	         (not (eq rmail-mime-show-images 'button))

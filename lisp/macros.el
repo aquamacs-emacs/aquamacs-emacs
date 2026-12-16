@@ -1,6 +1,6 @@
 ;;; macros.el --- non-primitive commands for keyboard macros -*- lexical-binding:t -*-
 
-;; Copyright (C) 1985-1987, 1992, 1994-1995, 2001-2024 Free Software
+;; Copyright (C) 1985-1987, 1992, 1994-1995, 2001-2026 Free Software
 ;; Foundation, Inc.
 
 ;; Maintainer: emacs-devel@gnu.org
@@ -46,20 +46,11 @@
                      " ")
           ?\]))
 
-(defun macro--string-to-vector (str)
-  "Convert an old-style string key sequence to the vector form."
-  (let ((vec (string-to-vector str)))
-    (unless (multibyte-string-p str)
-      (dotimes (i (length vec))
-	(let ((k (aref vec i)))
-	  (when (> k 127)
-	    (setf (aref vec i) (+ k ?\M-\C-@ -128))))))
-    vec))
-
 ;;;###autoload
 (defun insert-kbd-macro (macroname &optional keys)
   "Insert in buffer the definition of kbd macro MACRONAME, as Lisp code.
-MACRONAME should be a symbol.
+MACRONAME should be a symbol; if none is given, the function inserts
+the definition of `last-kdb-macro'.
 Optional second arg KEYS means also record the keys it is on
 \(this is the prefix argument, when calling interactively).
 
@@ -76,50 +67,30 @@ use this command, and then save the file."
                                               #'kmacro-keyboard-macro-p
 					      t))
 		     current-prefix-arg))
-  (let (definition)
-    (if (string= (symbol-name macroname) "")
-	(progn
-	  (setq macroname 'last-kbd-macro definition last-kbd-macro)
-	  (insert "(setq "))
-      (setq definition (symbol-function macroname))
+  (if (string= (symbol-name macroname) "")
+      (pp `(setq last-kbd-macro
+                 (key-parse ,(key-description last-kbd-macro)))
+          (current-buffer))
+    (let ((definition (symbol-function macroname)))
+      (when (or (stringp definition) (vectorp definition))
+        (setq definition (kmacro (kmacro--to-vector definition))))
       ;; Prefer `defalias' over `fset' since it additionally keeps
       ;; track of the file where the users added it, and it interacts
       ;; better with `advice-add' (and hence things like ELP).
-      (insert "(defalias '"))
-    (prin1 macroname (current-buffer))
-    (insert "\n   ")
-    (when (stringp definition)
-      (setq definition (macro--string-to-vector definition)))
-    (if (vectorp definition)
-        (setq definition (kmacro definition)))
-    (if (kmacro-p definition)
-        (let ((vecdef  (kmacro--keys     definition))
-              (counter (kmacro--counter definition))
-              (format  (kmacro--format  definition)))
-          (insert "(kmacro ")
-          (prin1 (key-description vecdef) (current-buffer))
-          ;; FIXME: Do we really want to store the counter?
-          (unless (and (equal counter 0) (equal format "%d"))
-            (insert " ")
-            (prin1 counter (current-buffer))
-            (insert " ")
-            (prin1 format (current-buffer)))
-          (insert ")"))
-      ;; FIXME: Shouldn't this signal an error?
-      (prin1 definition (current-buffer)))
-    (insert ")\n")
-    (if keys
-        (let ((keys (or (and (symbol-function macroname)
-                             (where-is-internal (symbol-function macroname)
-                                                '(keymap)))
+      (let ((counter (kmacro--counter definition))
+            (format  (kmacro--format  definition)))
+        (pp `(defalias ',macroname
+               (kmacro ,(key-description (kmacro--keys definition))
+                       ;; FIXME: Do we really want to store the counter?
+                       . ,(unless (and (equal counter 0) (equal format "%d"))
+                            `(,counter ,format))))
+            (current-buffer)))
+      (when keys
+        (let ((keys (or (where-is-internal definition '(keymap))
                         (where-is-internal macroname '(keymap)))))
-	  (while keys
-	    (insert "(global-set-key ")
-	    (prin1 (car keys) (current-buffer))
-	    (insert " '")
-	    (prin1 macroname (current-buffer))
-	    (insert ")\n")
-	    (setq keys (cdr keys)))))))
+	  (dolist (key keys)
+	    (pp `(keymap-global-set ,(key-description key) #',macroname)
+	        (current-buffer))))))))
 
 ;;;###autoload
 (defun kbd-macro-query (flag)
@@ -209,7 +180,7 @@ For example, in Usenet articles, sections of text quoted from another
 author are indented, or have each line start with `>'.  To quote a
 section of text, define a keyboard macro which inserts `>', put point
 and mark at opposite ends of the quoted section, and use
-`\\[apply-macro-to-region-lines]' to mark the entire section.
+\\[apply-macro-to-region-lines] to mark the entire section.
 
 Suppose you wanted to build a keyword table in C where each entry
 looked like this:
@@ -231,7 +202,7 @@ and write a macro to massage a word into a table entry:
     \\C-x )
 
 and then select the region of un-tablified names and use
-`\\[apply-macro-to-region-lines]' to build the table from the names."
+\\[apply-macro-to-region-lines] to build the table from the names."
   (interactive "r")
   (or macro
       (progn

@@ -1,6 +1,6 @@
 /* Functions for the NeXT/Open/GNUstep and macOS window system.
 
-Copyright (C) 1989, 1992-1994, 2005-2006, 2008-2024 Free Software
+Copyright (C) 1989, 1992-1994, 2005-2006, 2008-2026 Free Software
 Foundation, Inc.
 
 This file is part of GNU Emacs.
@@ -66,10 +66,6 @@ static Lisp_Object tip_frame;
 /* The X and Y deltas of the last call to `x-show-tip'.  */
 static Lisp_Object tip_dx, tip_dy;
 
-/* The window-system window corresponding to the frame of the
-   currently visible tooltip.  */
-static NSWindow *tip_window;
-
 /* A timer that hides or deletes the currently visible tooltip when it
    fires.  */
 static Lisp_Object tip_timer;
@@ -86,8 +82,6 @@ static Lisp_Object tip_last_parms;
 /* Static variables to handle AppleScript execution.  */
 static Lisp_Object as_script, *as_result;
 static int as_status;
-
-static ptrdiff_t image_cache_refcount;
 
 static struct ns_display_info *ns_display_info_for_name (Lisp_Object);
 
@@ -659,6 +653,11 @@ ns_change_tab_bar_height (struct frame *f, int height)
      leading to the tab bar height being incorrectly set upon the next
      call to x_set_font.  (bug#59285) */
   int lines = height / unit;
+
+  /* Even so, HEIGHT might be less than unit if the tab bar face is
+     not so tall as the frame's font height; which if true lines will
+     be set to 0 and the tab bar will thus vanish.  */
+
   if (lines == 0 && height != 0)
     lines = 1;
 
@@ -703,6 +702,16 @@ ns_change_tab_bar_height (struct frame *f, int height)
   SET_FRAME_GARBAGED (f);
 }
 
+#ifdef NS_IMPL_COCOA
+
+void
+ns_make_frame_key_window (struct frame *f)
+{
+  [[FRAME_NS_VIEW (f) window] makeKeyWindow];
+}
+
+#endif /* NS_IMPL_COCOA */
+
 /* tabbar support */
 static void
 ns_set_tab_bar_lines (struct frame *f, Lisp_Object value, Lisp_Object oldval)
@@ -724,8 +733,10 @@ ns_set_tab_bar_lines (struct frame *f, Lisp_Object value, Lisp_Object oldval)
     ns_change_tab_bar_height (f, nlines * FRAME_LINE_HEIGHT (f));
 }
 
+
 
-/* toolbar support */
+/* Tool bar support.  */
+
 static void
 ns_set_tool_bar_lines (struct frame *f, Lisp_Object value, Lisp_Object oldval)
 {
@@ -778,7 +789,16 @@ ns_set_tool_bar_lines (struct frame *f, Lisp_Object value, Lisp_Object oldval)
 }
 
 static void
-ns_set_child_frame_border_width (struct frame *f, Lisp_Object arg, Lisp_Object oldval)
+ns_set_tool_bar_position (struct frame *f, Lisp_Object arg,
+			  Lisp_Object oldval)
+{
+  if (!EQ (arg, Qtop))
+    error ("Tool bar position must be `top'");
+}
+
+static void
+ns_set_child_frame_border_width (struct frame *f, Lisp_Object arg,
+				 Lisp_Object oldval)
 {
   int border;
 
@@ -798,6 +818,26 @@ ns_set_child_frame_border_width (struct frame *f, Lisp_Object arg, Lisp_Object o
 
       SET_FRAME_GARBAGED (f);
     }
+}
+
+static void
+ns_set_inhibit_double_buffering (struct frame *f,
+                                 Lisp_Object new_value,
+                                 Lisp_Object old_value)
+{
+#if defined (NS_IMPL_COCOA) && MAC_OS_X_VERSION_MIN_REQUIRED >= 101400
+  if (!EQ (new_value, old_value))
+    {
+      FRAME_DOUBLE_BUFFERED (f) = NILP (new_value);
+
+      /* If the view or layer haven't been created yet this will be a
+         noop.  */
+      [(EmacsLayer *)[FRAME_NS_VIEW (f) layer]
+          setDoubleBuffered:FRAME_DOUBLE_BUFFERED (f)];
+
+      SET_FRAME_GARBAGED (f);
+    }
+#endif
 }
 
 static void
@@ -1073,8 +1113,8 @@ frame_parm_handler ns_frame_parm_handlers[] =
   gui_set_font_backend, /* generic OK */
   gui_set_alpha,
   0, /* x_set_sticky */
-  0, /* x_set_tool_bar_position */
-  0, /* x_set_inhibit_double_buffering */
+  ns_set_tool_bar_position,
+  ns_set_inhibit_double_buffering,
   ns_set_undecorated,
   ns_set_parent_frame,
   0, /* x_set_skip_taskbar */
@@ -1084,6 +1124,7 @@ frame_parm_handler ns_frame_parm_handlers[] =
   0, /* x_set_override_redirect */
   gui_set_no_special_glyphs,
   gui_set_alpha_background,
+  gui_set_borders_respect_alpha_background,
   NULL,
 #ifdef NS_IMPL_COCOA
   ns_set_appearance,
@@ -1109,29 +1150,8 @@ unwind_create_frame (Lisp_Object frame)
   /* If frame is ``official'', nothing to do.  */
   if (NILP (Fmemq (frame, Vframe_list)))
     {
-#if defined GLYPH_DEBUG && defined ENABLE_CHECKING
-      struct ns_display_info *dpyinfo = FRAME_DISPLAY_INFO (f);
-#endif
-
-      /* If the frame's image cache refcount is still the same as our
-	 private shadow variable, it means we are unwinding a frame
-	 for which we didn't yet call init_frame_faces, where the
-	 refcount is incremented.  Therefore, we increment it here, so
-	 that free_frame_faces, called in ns_free_frame_resources
-	 below, will not mistakenly decrement the counter that was not
-	 incremented yet to account for this new frame.  */
-      if (FRAME_IMAGE_CACHE (f) != NULL
-	  && FRAME_IMAGE_CACHE (f)->refcount == image_cache_refcount)
-	FRAME_IMAGE_CACHE (f)->refcount++;
-
       ns_free_frame_resources (f);
       free_glyphs (f);
-
-#if defined GLYPH_DEBUG && defined ENABLE_CHECKING
-      /* Check that reference counts are indeed correct.  */
-      eassert (dpyinfo->terminal->image_cache->refcount == image_cache_refcount);
-#endif
-
       return Qt;
     }
 
@@ -1260,6 +1280,8 @@ DEFUN ("x-create-frame", Fx_create_frame, Sx_create_frame,
 
   XSETFRAME (frame, f);
 
+  frame_set_id_from_params (f, parms);
+
   f->terminal = dpyinfo->terminal;
 
   f->output_method = output_ns;
@@ -1307,13 +1329,10 @@ DEFUN ("x-create-frame", Fx_create_frame, Sx_create_frame,
   block_input ();
 
 #ifdef NS_IMPL_COCOA
-    mac_register_font_driver (f);
+  mac_register_font_driver (f);
 #else
-    register_font_driver (&nsfont_driver, f);
+  register_font_driver (&nsfont_driver, f);
 #endif
-
-  image_cache_refcount =
-    FRAME_IMAGE_CACHE (f) ? FRAME_IMAGE_CACHE (f)->refcount : 0;
 
   gui_default_parameter (f, parms, Qfont_backend, Qnil,
                          "fontBackend", "FontBackend", RES_TYPE_STRING);
@@ -1406,12 +1425,7 @@ DEFUN ("x-create-frame", Fx_create_frame, Sx_create_frame,
 #ifdef NS_IMPL_COCOA
   tem = gui_display_get_arg (dpyinfo, parms, Qns_appearance, NULL, NULL,
                              RES_TYPE_SYMBOL);
-  if (EQ (tem, Qdark))
-    FRAME_NS_APPEARANCE (f) = ns_appearance_vibrant_dark;
-  else if (EQ (tem, Qlight))
-    FRAME_NS_APPEARANCE (f) = ns_appearance_aqua;
-  else
-    FRAME_NS_APPEARANCE (f) = ns_appearance_system_default;
+  ns_set_appearance_1 (f, tem);
   store_frame_param (f, Qns_appearance,
                      (!NILP (tem) && !EQ (tem, Qunbound)) ? tem : Qnil);
 
@@ -1461,6 +1475,14 @@ DEFUN ("x-create-frame", Fx_create_frame, Sx_create_frame,
                          "BufferPredicate", RES_TYPE_SYMBOL);
   gui_default_parameter (f, parms, Qtitle, Qnil, "title", "Title",
                          RES_TYPE_STRING);
+
+#if defined (NS_IMPL_COCOA) && MAC_OS_X_VERSION_MIN_REQUIRED >= 101400
+  tem = gui_display_get_arg (dpyinfo, parms, Qinhibit_double_buffering, NULL, NULL,
+                             RES_TYPE_BOOLEAN);
+  FRAME_DOUBLE_BUFFERED (f) = NILP (tem) || EQ (tem, Qunbound);
+  store_frame_param (f, Qinhibit_double_buffering,
+                     FRAME_DOUBLE_BUFFERED (f) ? Qnil : Qt);
+#endif
 
   parms = get_geometry_from_preferences (dpyinfo, parms);
   window_prompting = gui_figure_window_size (f, parms, false, true);
@@ -1531,6 +1553,9 @@ DEFUN ("x-create-frame", Fx_create_frame, Sx_create_frame,
                          "alpha", "Alpha", RES_TYPE_NUMBER);
   gui_default_parameter (f, parms, Qalpha_background, Qnil,
                          "alphaBackground", "AlphaBackground", RES_TYPE_NUMBER);
+  gui_default_parameter (f, parms, Qborders_respect_alpha_background, Qnil,
+                         "bordersRespectAlphaBackground",
+                         "BordersRespectAlphaBackground", RES_TYPE_NUMBER);
   gui_default_parameter (f, parms, Qfullscreen, Qnil,
                          "fullscreen", "Fullscreen", RES_TYPE_SYMBOL);
 
@@ -1618,7 +1643,7 @@ ns_window_is_ancestor (NSWindow *win, NSWindow *candidate)
 
 DEFUN ("ns-frame-list-z-order", Fns_frame_list_z_order,
        Sns_frame_list_z_order, 0, 1, 0,
-       doc: /* Return list of Emacs' frames, in Z (stacking) order.
+       doc: /* Return list of Emacs's frames, in Z (stacking) order.
 If TERMINAL is non-nil and specifies a live frame, return the child
 frames of that frame in Z (stacking) order.
 
@@ -2019,9 +2044,20 @@ DEFUN ("x-display-mm-height", Fx_display_mm_height, Sx_display_mm_height, 0, 1, 
        doc: /* SKIP: real doc in xfns.c.  */)
   (Lisp_Object terminal)
 {
+  double px_to_mm;
   struct ns_display_info *dpyinfo = check_ns_display_info (terminal);
 
-  return make_fixnum (ns_display_pixel_height (dpyinfo) / (92.0/25.4));
+#ifdef NS_IMPL_COCOA
+  CGDirectDisplayID did = CGMainDisplayID ();
+  CGSize size_mm = CGDisplayScreenSize (did);
+  CGRect bounds = CGDisplayBounds (did);
+
+  px_to_mm = size_mm.height / bounds.size.height;
+#else
+  px_to_mm = 25.4 / dpyinfo->resx;
+#endif
+
+  return make_fixnum (ns_display_pixel_height (dpyinfo) * px_to_mm);
 }
 
 
@@ -2029,9 +2065,20 @@ DEFUN ("x-display-mm-width", Fx_display_mm_width, Sx_display_mm_width, 0, 1, 0,
        doc: /* SKIP: real doc in xfns.c.  */)
   (Lisp_Object terminal)
 {
+  double px_to_mm;
   struct ns_display_info *dpyinfo = check_ns_display_info (terminal);
 
-  return make_fixnum (ns_display_pixel_width (dpyinfo) / (92.0/25.4));
+#ifdef NS_IMPL_COCOA
+  CGDirectDisplayID did = CGMainDisplayID ();
+  CGSize size_mm = CGDisplayScreenSize (did);
+  CGRect bounds = CGDisplayBounds (did);
+
+  px_to_mm = size_mm.width / bounds.size.width;
+#else
+  px_to_mm = 25.4 / dpyinfo->resy;
+#endif
+
+  return make_fixnum (ns_display_pixel_width (dpyinfo) * px_to_mm);
 }
 
 
@@ -2045,12 +2092,12 @@ DEFUN ("x-display-backing-store", Fx_display_backing_store,
   switch ([ns_get_window (terminal) backingType])
     {
     case NSBackingStoreBuffered:
-      return intern ("buffered");
+      return Qbuffered;
 #if defined (NS_IMPL_GNUSTEP) || MAC_OS_X_VERSION_MIN_REQUIRED < 101300
     case NSBackingStoreRetained:
-      return intern ("retained");
+      return Qretained;
     case NSBackingStoreNonretained:
-      return intern ("non-retained");
+      return Qnon_retained;
 #endif
     default:
       error ("Strange value for backingType parameter of frame");
@@ -2070,19 +2117,19 @@ DEFUN ("x-display-visual-class", Fx_display_visual_class,
   depth = [[[NSScreen screens] objectAtIndex:0] depth];
 
   if ( depth == NSBestDepth (NSCalibratedWhiteColorSpace, 2, 2, YES, NULL))
-    return intern ("static-gray");
+    return Qstatic_gray;
   else if (depth == NSBestDepth (NSCalibratedWhiteColorSpace, 8, 8, YES, NULL))
-    return intern ("gray-scale");
+    return Qgray_scale;
   else if ( depth == NSBestDepth (NSCalibratedRGBColorSpace, 8, 8, YES, NULL))
-    return intern ("pseudo-color");
+    return Qpseudo_color;
   else if ( depth == NSBestDepth (NSCalibratedRGBColorSpace, 4, 12, NO, NULL))
-    return intern ("true-color");
+    return Qtrue_color;
   else if ( depth == NSBestDepth (NSCalibratedRGBColorSpace, 8, 24, NO, NULL))
-    return intern ("direct-color");
+    return Qdirect_color;
   else
     /* Color management as far as we do it is really handled by
        Nextstep itself anyway.  */
-    return intern ("direct-color");
+    return Qdirect_color;
 }
 
 
@@ -2182,13 +2229,13 @@ is layered in front of the windows of other applications.  */)
   (Lisp_Object on)
 {
   check_window_system (NULL);
-  if (EQ (on, intern ("activate")))
+  if (EQ (on, Qactivate))
     {
       [NSApp unhide: NSApp];
       [NSApp activateIgnoringOtherApps: YES];
     }
 #if GNUSTEP_GUI_MAJOR_VERSION > 0 || GNUSTEP_GUI_MINOR_VERSION >= 27
-  else if (EQ (on, intern ("activate-front")))
+  else if (EQ (on, Qactivate_front))
     {
       [NSApp unhide: NSApp];
       [[NSRunningApplication currentApplication]
@@ -2233,6 +2280,62 @@ font descriptor.  If string contains `fontset' and not
   return build_string (ns_xlfd_to_fontname (SSDATA (name)));
 }
 
+/* Called in emacs.c to support early calls to ns_lisp_to_color or
+   Fns_list_colors.  */
+void
+ns_init_colors (void)
+{
+  NSTRACE ("ns_init_colors");
+
+  NSColorList *cl = [NSColorList colorListNamed: @"Aquamacs"];
+
+  /* There are 752 colors defined in rgb.txt.  */
+  if ( cl == nil || [[cl allKeys] count] < 752)
+    {
+      Lisp_Object color_file, color_map, color, name;
+      unsigned long c;
+
+      color_file = Fexpand_file_name (build_string ("rgb.txt"),
+				      Fsymbol_value (intern ("data-directory")));
+
+      color_map = Fx_load_color_file (color_file);
+      if (NILP (color_map))
+	fatal ("Could not read %s.\n", SDATA (color_file));
+
+      cl = [[NSColorList alloc] initWithName: @"Aquamacs"];
+      for ( ; CONSP (color_map); color_map = XCDR (color_map))
+	{
+	  color = XCAR (color_map);
+	  name = XCAR (color);
+	  c = XFIXNUM (XCDR (color));
+	  c |= 0xFF000000;
+	  [cl setColor:
+		[NSColor colorWithUnsignedLong:c]
+		forKey: [NSString stringWithLispString: name]];
+	}
+      @try
+	{
+#if defined (NS_IMPL_COCOA) && MAC_OS_X_VERSION_MAX_ALLOWED >= 101100
+#if MAC_OS_X_VERSION_MIN_REQUIRED < 101100
+	  if ([cl respondsToSelector:@selector(writeToURL:error:)])
+#endif
+	    if ([cl writeToURL:nil error:nil] == false)
+	      fprintf (stderr, "ns_init_colors: could not write Emacs.clr\n");
+#if MAC_OS_X_VERSION_MIN_REQUIRED < 101100
+	    else
+#endif
+#endif /* MAC_OS_X_VERSION_MAX_ALLOWED >= 101100 */
+#if MAC_OS_X_VERSION_MIN_REQUIRED < 101100 || defined (NS_IMPL_GNUSTEP)
+	      if ([cl writeToFile: nil] == false)
+		fprintf (stderr, "ns_init_colors: could not write Emacs.clr\n");
+#endif
+	}
+      @catch (NSException *e)
+	{
+	  NSLog(@"ns_init_colors: could not write Emacs.clr: %@", e.reason);
+	}
+    }
+}
 
 DEFUN ("ns-list-colors", Fns_list_colors, Sns_list_colors, 0, 1, 0,
        doc: /* Return a list of all available colors.
@@ -2529,7 +2632,7 @@ DEFUN ("system-move-file-to-trash", Fsystem_move_file_to_trash,
   if (!NILP (Ffile_directory_p (filename))
       && NILP (Ffile_symlink_p (filename)))
     {
-      operation = intern ("delete-directory");
+      operation = Qdelete_directory;
       filename = Fdirectory_file_name (filename);
     }
 
@@ -2538,7 +2641,7 @@ DEFUN ("system-move-file-to-trash", Fsystem_move_file_to_trash,
 
   handler = Ffind_file_name_handler (filename, operation);
   if (!NILP (handler))
-    return call2 (handler, operation, filename);
+    return calln (handler, operation, filename);
   else
     {
       NSFileManager *fm = [NSFileManager defaultManager];
@@ -2722,41 +2825,28 @@ Internal use only, use `display-monitor-attributes-list' instead.  */)
       struct MonitorInfo *m = &monitors[i];
       NSRect fr = [s frame];
       NSRect vfr = [s visibleFrame];
-      short y, vy;
 
 #ifdef NS_IMPL_COCOA
       NSDictionary *dict = [s deviceDescription];
       NSNumber *nid = [dict objectForKey:@"NSScreenNumber"];
       CGDirectDisplayID did = [nid unsignedIntValue];
 #endif
+
+      /* The primary display is always the first in the array.  */
       if (i == 0)
-        {
-          primary_display_height = fr.size.height;
-          y = (short) fr.origin.y;
-          vy = (short) vfr.origin.y;
-        }
-      else
-        {
-          /* Flip y coordinate as NS screen coordinates originate from
-	     the bottom.  */
-          y = (short) (primary_display_height - fr.size.height - fr.origin.y);
-          vy = (short) (primary_display_height -
-                        vfr.size.height - vfr.origin.y);
-        }
+	primary_display_height = fr.size.height;
+
+      /* Flip y coordinate as NS screen coordinates originate from
+	 the bottom.  */
 
       m->geom.x = (short) fr.origin.x;
-      m->geom.y = y;
+      m->geom.y = (short) (primary_display_height - NSMaxY(fr));
       m->geom.width = (unsigned short) fr.size.width;
       m->geom.height = (unsigned short) fr.size.height;
 
+      /* The work area excludes the menu bar and the dock.  */
       m->work.x = (short) vfr.origin.x;
-      /* y is flipped on NS, so vy - y are pixels missing at the
-	 bottom, and fr.size.height - vfr.size.height are pixels
-	 missing in total.
-
-	 Pixels missing at top are fr.size.height - vfr.size.height -
-	 vy + y.  work.y is then pixels missing at top + y.  */
-      m->work.y = (short) (fr.size.height - vfr.size.height) - vy + y + y;
+      m->work.y = (short) (primary_display_height - NSMaxY(vfr));
       m->work.width = (unsigned short) vfr.size.width;
       m->work.height = (unsigned short) vfr.size.height;
 
@@ -2904,10 +2994,7 @@ unwind_create_tip_frame (Lisp_Object frame)
 
   deleted = unwind_create_frame (frame);
   if (EQ (deleted, Qt))
-    {
-      tip_window = NULL;
-      tip_frame = Qnil;
-    }
+    tip_frame = Qnil;
 }
 
 /* Create a frame for a tooltip on the display described by DPYINFO.
@@ -2963,9 +3050,6 @@ ns_create_tip_frame (struct ns_display_info *dpyinfo, Lisp_Object parms)
   register_font_driver (&nsfont_driver, f);
 #endif
   unblock_input ();
-
-  image_cache_refcount =
-    FRAME_IMAGE_CACHE (f) ? FRAME_IMAGE_CACHE (f)->refcount : 0;
 
   gui_default_parameter (f, parms, Qfont_backend, Qnil,
                          "fontBackend", "FontBackend", RES_TYPE_STRING);
@@ -3072,7 +3156,7 @@ ns_create_tip_frame (struct ns_display_info *dpyinfo, Lisp_Object parms)
 
   /* Set the `display-type' frame parameter before setting up faces. */
   {
-    Lisp_Object disptype = intern ("color");
+    Lisp_Object disptype = Qcolor;
 
     if (NILP (Fframe_parameter (frame, Qdisplay_type)))
       {
@@ -3092,7 +3176,7 @@ ns_create_tip_frame (struct ns_display_info *dpyinfo, Lisp_Object parms)
   {
     Lisp_Object bg = Fframe_parameter (frame, Qbackground_color);
 
-    call2 (Qface_set_after_frame_default, frame, Qnil);
+    calln (Qface_set_after_frame_default, frame, Qnil);
 
     if (!EQ (bg, Fframe_parameter (frame, Qbackground_color)))
       {
@@ -3131,7 +3215,7 @@ x_hide_tip (bool delete)
 {
   if (!NILP (tip_timer))
     {
-      call1 (intern ("cancel-timer"), tip_timer);
+      calln (Qcancel_timer, tip_timer);
       tip_timer = Qnil;
     }
 
@@ -3284,7 +3368,7 @@ DEFUN ("x-show-tip", Fx_show_tip, Sx_show_tip, 1, 6, 0,
 	      tip_f = XFRAME (tip_frame);
 	      if (!NILP (tip_timer))
 		{
-		  call1 (intern ("cancel-timer"), tip_timer);
+		  calln (Qcancel_timer, tip_timer);
 		  tip_timer = Qnil;
 		}
 
@@ -3301,7 +3385,7 @@ DEFUN ("x-show-tip", Fx_show_tip, Sx_show_tip, 1, 6, 0,
 	      [nswindow orderFront: NSApp];
 	      [nswindow display];
 
-	      SET_FRAME_VISIBLE (tip_f, 1);
+	      SET_FRAME_VISIBLE (tip_f, true);
 	      unblock_input ();
 
 	      goto start_timer;
@@ -3331,12 +3415,12 @@ DEFUN ("x-show-tip", Fx_show_tip, Sx_show_tip, 1, 6, 0,
 			  break;
 			}
 		      else
-			tip_last_parms =
-			  call2 (intern ("assq-delete-all"), parm, tip_last_parms);
+			tip_last_parms
+			  = calln (Qassq_delete_all, parm, tip_last_parms);
 		    }
 		  else
-		    tip_last_parms =
-		      call2 (intern ("assq-delete-all"), parm, tip_last_parms);
+		    tip_last_parms
+		      = calln (Qassq_delete_all, parm, tip_last_parms);
 		}
 
 	      /* Now check if every parameter in what is left of
@@ -3484,7 +3568,7 @@ DEFUN ("x-show-tip", Fx_show_tip, Sx_show_tip, 1, 6, 0,
       [nswindow orderFront: NSApp];
       [nswindow display];
 
-      SET_FRAME_VISIBLE (tip_f, YES);
+      SET_FRAME_VISIBLE (tip_f, true);
       FRAME_PIXEL_WIDTH (tip_f) = width;
       FRAME_PIXEL_HEIGHT (tip_f) = height;
       unblock_input ();
@@ -3498,8 +3582,7 @@ DEFUN ("x-show-tip", Fx_show_tip, Sx_show_tip, 1, 6, 0,
 
     start_timer:
       /* Let the tip disappear after timeout seconds.  */
-      tip_timer = call3 (intern ("run-at-time"), timeout, Qnil,
-			 intern ("x-hide-tip"));
+      tip_timer = calln (Qrun_at_time, timeout, Qnil, Qx_hide_tip);
     }
 
   return unbind_to (count, Qnil);
@@ -3527,16 +3610,17 @@ frame_geometry (Lisp_Object frame, Lisp_Object attribute)
 		     || EQ (fullscreen_symbol, Qfullscreen));
   int border = fullscreen ? 0 : f->border_width;
   int title_height = fullscreen ? 0 : FRAME_NS_TITLEBAR_HEIGHT (f);
+  int tool_bar_height = FRAME_TOOLBAR_HEIGHT (f);
   int native_width = FRAME_PIXEL_WIDTH (f);
   int native_height = FRAME_PIXEL_HEIGHT (f);
   int outer_width = native_width + 2 * border;
-  int outer_height = native_height + 2 * border + title_height;
+  int outer_height
+    = native_height + 2 * border + title_height + tool_bar_height;
   int native_left = f->left_pos + border;
   int native_top = f->top_pos + border + title_height;
   int native_right = f->left_pos + outer_width - border;
   int native_bottom = f->top_pos + outer_height - border;
   int internal_border_width = FRAME_INTERNAL_BORDER_WIDTH (f);
-  int tool_bar_height = FRAME_TOOLBAR_HEIGHT (f);
   int tool_bar_width = (tool_bar_height
 			? outer_width - 2 * internal_border_width
 			: 0);
@@ -3722,6 +3806,290 @@ DEFUN ("ns-show-character-palette",
   return Qnil;
 }
 
+
+DEFUN ("ns-process-is-accessibility-trusted",
+       Fns_process_is_accessibility_trusted,
+       Sns_process_is_accessibility_trusted,
+       0, 0, 0,
+       doc: /* Return non-nil if Emacs is trusted by macOS Accessibility.
+Return nil otherwise or if the OS is not macOS.
+This is necessary for Emacs to support Zoom and related accessibility
+features.  Authorize Emacs for accessibility via System
+Settings... Privacy & Security... Accessibility... and add the Emacs.app
+installed directory to the enabled application list.  */)
+  (void)
+{
+#ifdef NS_IMPL_COCOA
+  if (AXIsProcessTrusted())
+    return Qt;
+#endif
+  return Qnil;
+}
+
+
+DEFUN ("ns-badge", Fns_badge, Sns_badge, 1, 1, 0,
+       doc: /* Set the app icon badge to BADGE.
+BADGE should be a string short enough to display nicely in the short
+space intended for badges.
+If BADGE is nil, clear the app badge.  */)
+  (Lisp_Object badge)
+{
+  block_input ();
+  if (NILP (badge))
+    [[NSApp dockTile] setBadgeLabel: nil];
+  else
+    {
+      CHECK_STRING (badge);
+      [[NSApp dockTile] setBadgeLabel:
+			  [NSString stringWithUTF8String: SSDATA (badge)]];
+    }
+  unblock_input ();
+  return Qnil;
+}
+
+/* Use -1 to indicate no active request.  */
+static NSInteger ns_request_user_attention_id = -1;
+
+DEFUN ("ns-request-user-attention",
+       Fns_request_user_attention,
+       Sns_request_user_attention,
+       1, 1, 0,
+       doc: /* Bounce the app dock icon to request user attention.
+If URGENCY nil, cancel the outstanding request, if any.
+If URGENCY is the symbol `informational', bouncing lasts a few seconds.
+If URGENCY is the symbol `critical', bouncing lasts until Emacs is
+focused.  */)
+  (Lisp_Object urgency)
+{
+  block_input ();
+  if (ns_request_user_attention_id != -1)
+    {
+      [NSApp cancelUserAttentionRequest: ns_request_user_attention_id];
+      ns_request_user_attention_id = -1;
+    }
+  if (!NILP (urgency) && SYMBOLP (urgency))
+    {
+      if (EQ (urgency, Qinformational))
+	ns_request_user_attention_id = [NSApp requestUserAttention:
+						NSInformationalRequest];
+      else if (EQ (urgency, Qcritical))
+	ns_request_user_attention_id = [NSApp requestUserAttention:
+						NSCriticalRequest];
+    }
+  unblock_input ();
+  return Qnil;
+}
+
+DEFUN ("ns-progress-indicator",
+       Fns_progress_indicator,
+       Sns_progress_indicator,
+       1, 1, 0,
+       doc: /* Bounce the app dock icon to request user attention.
+PROGRESS is a float between 0.0 and 1.0.
+If PROGRESS is nil, remove the progress indicator.  */)
+  (Lisp_Object progress)
+{
+  block_input ();
+  NSDockTile *dock_tile = [NSApp dockTile];
+  /* Use NSLevelIndicator with reliable redraws, not NSProgressIndicator.  */
+  NSLevelIndicator *level_indicator;
+  /* Reuse the indicator subview or create one. */
+  if (dock_tile.contentView
+      && [[dock_tile.contentView subviews] count] > 0
+      && [[[dock_tile.contentView subviews] lastObject]
+                        isKindOfClass:[NSLevelIndicator class]])
+    level_indicator =
+      (NSLevelIndicator *)[[[dock_tile contentView] subviews] lastObject];
+    else
+      {
+	if (!dock_tile.contentView)
+	  {
+	    NSImageView* image_view = [[NSImageView alloc] init];
+	    [image_view setImage: [NSApp applicationIconImage]];
+	    [dock_tile setContentView: image_view];
+	  }
+	/* Set width to the width of the application icon, and height to
+	   % of the icon height to respect scaled icons.  */
+	float width = [[NSApp applicationIconImage] size].width;
+	float height = 0.10 * [[NSApp applicationIconImage] size].height;
+	level_indicator =
+	  [[NSLevelIndicator alloc] initWithFrame:
+				      NSMakeRect (0.0, 0.0,
+						  width, height)];
+	[level_indicator setWantsLayer: YES]; /* Performance.  */
+	[level_indicator setEnabled: NO]; /* Ignore mouse input.  */
+#ifdef NS_IMPL_GNUSTEP
+	[level_indicator setLevelIndicatorStyle:
+			   NSContinuousCapacityLevelIndicatorStyle];
+#else
+	[level_indicator setLevelIndicatorStyle:
+			   NSLevelIndicatorStyleContinuousCapacity];
+#endif
+	/* Match NSProgressIndicator color.  */
+	[level_indicator setFillColor: [NSColor controlAccentColor]];
+	[level_indicator setMinValue: 0.0];
+	[level_indicator setMaxValue: 1.0];
+	/* The contentView takes ownership.  */
+	[dock_tile.contentView addSubview: level_indicator];
+      }
+  double progress_value;
+  BOOL hide = (NILP (progress)
+	       || (!NILP (progress) && !(FLOATP (progress))));
+  if (!hide)
+    {
+      progress_value = XFLOAT_DATA (progress);
+      hide = (progress_value < 0.0 || progress_value > 1.0);
+    }
+  if (hide)
+    {
+      [level_indicator setDoubleValue: 0.0];
+      [level_indicator setHidden: YES];
+    }
+  else
+    {
+      [level_indicator setDoubleValue: progress_value];
+      [level_indicator setHidden: NO];
+    }
+  [dock_tile display];
+  unblock_input ();
+  return Qnil;
+}
+
+/* A unique integer sleep block id and a hash map of its id to opaque
+   NSObject sleep block activity tokens.  */
+static unsigned int sleep_block_id = 0;
+static NSMutableDictionary *sleep_block_map = NULL;
+
+DEFUN ("ns-block-system-sleep",
+       Fns_block_system_sleep,
+       Sns_block_system_sleep,
+       2, 2, 0,
+       doc: /* Block system idle sleep.
+WHY is a string reason for the block.
+If ALLOW-DISPLAY-SLEEP is non-nil, block the screen from sleeping.
+Return a token to unblock this block using `ns-unblock-system-sleep',
+or nil if the block fails.  */)
+  (Lisp_Object why, Lisp_Object allow_display_sleep)
+{
+  block_input ();
+
+  NSString *reason = @"Emacs";
+  if (!NILP (why))
+    {
+      CHECK_STRING (why);
+      reason = [NSString stringWithLispString: why];
+    }
+
+  unsigned long activity_options =
+    NSActivityUserInitiated | NSActivityIdleSystemSleepDisabled;
+  if (NILP (allow_display_sleep))
+    activity_options |= NSActivityIdleDisplaySleepDisabled;
+
+  NSProcessInfo *processInfo = [NSProcessInfo processInfo];
+  NSObject *activity_id = nil;
+  if ([processInfo respondsToSelector:@selector(beginActivityWithOptions:reason:)])
+    activity_id = [[NSProcessInfo processInfo]
+			     beginActivityWithOptions: activity_options
+					       reason: reason];
+  if (!sleep_block_map)
+    sleep_block_map = [[NSMutableDictionary alloc] initWithCapacity: 25];
+
+  if (activity_id)
+    {
+      [sleep_block_map setObject: activity_id
+			  forKey: [NSNumber numberWithInt: ++sleep_block_id]];
+      unblock_input ();
+      return make_fixnum (sleep_block_id);
+    }
+  else
+    {
+      unblock_input ();
+      return Qnil;
+    }
+}
+
+DEFUN ("ns-unblock-system-sleep",
+       Fns_unblock_system_sleep,
+       Sns_unblock_system_sleep,
+       1, 1, 0,
+       doc: /* Unblock system idle sleep.
+TOKEN is an object returned by `ns-block-system-sleep'.
+Return non-nil if the TOKEN block was unblocked.  */)
+  (Lisp_Object token)
+{
+  block_input ();
+  Lisp_Object res = Qnil;
+  CHECK_FIXNAT (token);
+  if (sleep_block_map)
+    {
+      NSNumber *key = [NSNumber numberWithInt: XFIXNAT (token)];
+      NSObject *activity_id = [sleep_block_map objectForKey: key];
+      if (activity_id)
+	{
+	  NSProcessInfo *processInfo = [NSProcessInfo processInfo];
+	  if ([processInfo respondsToSelector:@selector(endActivity:)])
+	    {
+	      [[NSProcessInfo processInfo] endActivity: activity_id];
+	      res = Qt;
+	    }
+	  [sleep_block_map removeObjectForKey: key];
+	}
+    }
+  unblock_input ();
+  return res;
+}
+
+#ifdef NS_IMPL_COCOA
+
+DEFUN ("ns-send-items",
+       Fns_send_items,
+       Sns_send_items, 1, 1, 0,
+       doc: /* Send a list of items to macOS applications or services. */)
+       (Lisp_Object items)
+{
+  CHECK_LIST (items);
+
+  NSMutableArray *sent = [NSMutableArray array];
+  for (Lisp_Object tail = items; CONSP (tail); tail = XCDR (tail))
+  {
+    Lisp_Object elt = XCAR (tail);
+    if (!(STRINGP (elt)))
+    {
+      signal_error ("Element not a string", elt);
+    }
+    BOOL isDir;
+    if ([[NSFileManager defaultManager] fileExistsAtPath:@(SSDATA(elt)) isDirectory:&isDir]) {
+      [sent addObject:[NSURL fileURLWithPath:@(SSDATA(elt))]];
+      continue;
+    }
+    [sent addObject:@(SSDATA(elt))];
+  }
+
+  struct frame *frame = SELECTED_FRAME ();
+  struct window *window = XWINDOW (selected_window);
+
+  int text_area_x, text_area_y, text_area_width, text_area_height;
+  window_box (window, TEXT_AREA, &text_area_x, &text_area_y,
+              &text_area_width, &text_area_height);
+
+  int x = text_area_x + window->phys_cursor.x;
+  int y = text_area_y + window->phys_cursor.y;
+
+  NSPoint point = NSMakePoint(x + FRAME_COLUMN_WIDTH (frame) / 2,
+			      y + FRAME_LINE_HEIGHT (frame) + 10);
+
+  EmacsView *view = FRAME_NS_VIEW (frame);
+  NSSharingServicePicker *picker = [[NSSharingServicePicker alloc] initWithItems:sent];
+  [picker showRelativeToRect:NSMakeRect(point.x - 1, point.y - 1, 2, 2)
+		      ofView:view
+	       preferredEdge:NSRectEdgeMaxY];
+
+  return Qnil;
+}
+
+
+#endif /* NS_IMPL_COCOA */
+
 /* ==========================================================================
 
     Class implementations
@@ -3758,6 +4126,27 @@ all_nonzero_ascii (unsigned char *str, ptrdiff_t n)
     if (str[i] < 1 || str[i] > 127)
       return false;
   return true;
+}
+
+/* Count the number of characters in STR, NBYTES long.
+   The string must be valid UTF-8.  */
+static ptrdiff_t
+count_utf8_chars (const char *str, ptrdiff_t nbytes)
+{
+  /* This is faster than parse_str_as_multibyte, and much faster than
+     [NSString lengthOfBytesUsingEncoding: NSUTF32StringEncoding].  */
+  const char *end = str + nbytes;
+  ptrdiff_t nc = 0;
+  while (str < end)
+    {
+      nc++;
+      unsigned char c = *str;
+      str += (  c <= 0x7f ? 1    // 0xxxxxxx
+              : c <= 0xdf ? 2    // 110xxxxx 10xxxxxx
+              : c <= 0xef ? 3    // 1110xxxx 10xxxxxx 10xxxxxx
+              :             4);  // 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx
+    }
+  return nc;
 }
 
 @implementation NSString (EmacsString)
@@ -3804,9 +4193,11 @@ all_nonzero_ascii (unsigned char *str, ptrdiff_t n)
 /* Make a Lisp string from an NSString.  */
 - (Lisp_Object)lispString
 {
-  // make_string behaves predictably and correctly with UTF-8 input.
-  return make_string ([self UTF8String],
-                      [self lengthOfBytesUsingEncoding: NSUTF8StringEncoding]);
+  /* If the input string includes unpaired surrogates, then the result
+     will be an empty string.  */
+  const char *utf8 = [self UTF8String];
+  ptrdiff_t bytes = [self lengthOfBytesUsingEncoding: NSUTF8StringEncoding];
+  return make_multibyte_string (utf8, count_utf8_chars (utf8, bytes), bytes);
 }
 @end
 
@@ -3931,6 +4322,15 @@ The default value is t.  */);
   defsubr (&Sns_set_mouse_absolute_pixel_position);
   defsubr (&Sns_mouse_absolute_pixel_position);
   defsubr (&Sns_show_character_palette);
+  defsubr (&Sns_process_is_accessibility_trusted);
+  defsubr (&Sns_badge);
+  defsubr (&Sns_request_user_attention);
+  defsubr (&Sns_progress_indicator);
+  defsubr (&Sns_block_system_sleep);
+  defsubr (&Sns_unblock_system_sleep);
+#ifdef NS_IMPL_COCOA
+  defsubr (&Sns_send_items);
+#endif
   defsubr (&Sx_display_mm_width);
   defsubr (&Sx_display_mm_height);
   defsubr (&Sx_display_screens);
@@ -3978,4 +4378,22 @@ The default value is t.  */);
   as_script = Qnil;
   staticpro (&as_script);
   as_result = 0;
+
+  DEFSYM (Qbuffered, "buffered");
+  DEFSYM (Qretained, "retained");
+  DEFSYM (Qnon_retained, "non-retained");
+  DEFSYM (Qstatic_gray, "static-gray");
+  DEFSYM (Qgray_scale, "gray-scale");
+  DEFSYM (Qpseudo_color, "pseudo-color");
+  DEFSYM (Qtrue_color, "true-color");
+  DEFSYM (Qdirect_color, "direct-color");
+  DEFSYM (Qactivate, "activate");
+  DEFSYM (Qactivate_front, "activate-front");
+  DEFSYM (Qcolor, "color");
+  DEFSYM (Qcancel_timer, "cancel-timer");
+  DEFSYM (Qassq_delete_all, "assq-delete-all");
+  DEFSYM (Qrun_at_time, "run-at-time");
+  DEFSYM (Qx_hide_tip, "x-hide-tip");
+  DEFSYM (Qinformational, "informational");
+  DEFSYM (Qcritical, "critical");
 }

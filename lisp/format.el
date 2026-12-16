@@ -1,6 +1,6 @@
 ;;; format.el --- read and save files in multiple formats  -*- lexical-binding: t; -*-
 
-;; Copyright (C) 1994-1995, 1997, 1999, 2001-2024 Free Software
+;; Copyright (C) 1994-1995, 1997, 1999, 2001-2026 Free Software
 ;; Foundation, Inc.
 
 ;; Author: Boris Goldowsky <boris@gnu.org>
@@ -65,37 +65,41 @@
 (put 'buffer-auto-save-file-format 'permanent-local t)
 
 (defvar format-alist
-  ;; FIXME: maybe each item can be purecopied instead of just the strings.
-  `((text/enriched ,(purecopy "Extended MIME text/enriched format.")
-		   ,(purecopy "Content-[Tt]ype:[ \t]*text/enriched")
+  `((text/enriched "Extended MIME text/enriched format."
+                   "Content-[Tt]ype:[ \t]*text/enriched"
 		   enriched-decode enriched-encode t enriched-mode)
-    (plain ,(purecopy "ISO 8859-1 standard format, no text properties.")
+    (plain "ISO 8859-1 standard format, no text properties."
 	   ;; Plain only exists so that there is an obvious neutral choice in
 	   ;; the completion list.
 	   nil nil nil nil nil)
-    (TeX   ,(purecopy "TeX (encoding)")
+    (TeX   "TeX (encoding)"
 	   nil
 	   iso-tex2iso iso-iso2tex t nil)
-    (gtex  ,(purecopy "German TeX (encoding)")
+    (gtex  "German TeX (encoding)"
 	   nil
 	   iso-gtex2iso iso-iso2gtex t nil)
-    (html  ,(purecopy "HTML/SGML \"ISO 8879:1986//ENTITIES Added Latin 1//EN\" (encoding)")
+    (html  "HTML/SGML \"ISO 8879:1986//ENTITIES Added Latin 1//EN\" (encoding)"
 	   nil
 	   iso-sgml2iso iso-iso2sgml t nil)
-    (rot13 ,(purecopy "rot13")
+    (rot13 "rot13"
 	   nil
 	   rot13-region rot13-region t nil)
-    (duden ,(purecopy "Duden Ersatzdarstellung")
+    (duden "Duden Ersatzdarstellung"
 	   nil
-	   ,(purecopy "diac") iso-iso2duden t nil)
-    (de646 ,(purecopy "German ASCII (ISO 646)")
+	   ;; FROM-FN used to call the "diac" command which is not widely
+	   ;; available and apparently not under a free software license:
+	   ;; https://nm.wu-wien.ac.at/nm/download/file/diac4.tar.gz
+	   ;; Reliable round-trip conversion is not possible anyway and
+	   ;; would be by heuristic method, so make it write-only for now.
+	   iso-cvt-write-only iso-iso2duden t nil)
+    (de646 "German ASCII (ISO 646)"
 	   nil
-	   ,(purecopy "recode -f iso646-ge:latin1")
-	   ,(purecopy "recode -f latin1:iso646-ge") t nil)
-    (denet ,(purecopy "net German")
+           "iconv -f iso646-de -t utf-8"
+           "iconv -f utf-8 -t iso646-de" t nil)
+    (denet "net German"
 	   nil
 	   iso-german iso-cvt-read-only t nil)
-    (esnet ,(purecopy "net Spanish")
+    (esnet "net Spanish"
 	   nil
 	   iso-spanish iso-cvt-read-only t nil))
   "List of information about understood file formats.
@@ -290,7 +294,7 @@ For most purposes, consider using `format-decode-region' instead."
 			  (setq try format-alist))
 		      (setq try (cdr try))))))
 	    ;; Deal with given format(s)
-	    (or (listp format) (setq format (list format)))
+            (setq format (ensure-list format))
 	    (let ((do format) f)
 	      (while do
 		(or (setq f (assq (car do) format-alist))

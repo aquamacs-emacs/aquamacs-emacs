@@ -1,12 +1,16 @@
 ;;; ntlm.el --- NTLM (NT LanManager) authentication support  -*- lexical-binding:t -*-
 
-;; Copyright (C) 2001, 2007-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2001, 2007-2026 Free Software Foundation, Inc.
 
 ;; Author: Taro Kawagishi <tarok@transpulse.org>
 ;; Maintainer: Thomas Fitzsimmons <fitzsim@fitzsim.org>
 ;; Keywords: NTLM, SASL, comm
 ;; Version: 2.1.0
+;; Package-Requires: ((emacs "27.1"))
 ;; Created: February 2001
+
+;; This is a GNU ELPA :core package.  Avoid functionality that is not
+;; compatible with the version of Emacs recorded above.
 
 ;; This file is part of GNU Emacs.
 
@@ -98,7 +102,6 @@ USER is a string representing a user name to be authenticated and
 DOMAIN is a NT domain.  USER can include a NT domain part as in
 user@domain where the string after @ is used as the domain if DOMAIN
 is not given."
-  (interactive)
   (let ((request-ident (concat "NTLMSSP" (make-string 1 0)))
 	(request-msgType (concat (make-string 1 1) (make-string 3 0)))
 					;0x01 0x00 0x00 0x00
@@ -226,11 +229,12 @@ Return a random eight byte unibyte string."
    (random 256) (random 256) (random 256) (random 256)))
 
 (defun ntlm-build-auth-response (challenge user password-hashes)
-  "Return the response string to a challenge string CHALLENGE given by
-the NTLM based server for the user USER and the password hash list
-PASSWORD-HASHES.  NTLM uses two hash values which are represented
-by PASSWORD-HASHES.  PASSWORD-HASHES should be a return value of
- (list (ntlm-smb-passwd-hash password) (ntlm-md4hash password))"
+  "Return the NTLM authentication response string.
+Return the response string to a challenge string CHALLENGE given by the
+NTLM based server for the user USER and the password hash list
+PASSWORD-HASHES.  NTLM uses two hash values which are represented by
+PASSWORD-HASHES.  PASSWORD-HASHES should be the return value
+of (list (ntlm-smb-passwd-hash password) (ntlm-md4hash password))"
   (let* ((rchallenge (if (multibyte-string-p challenge)
                          (progn
                            ;; FIXME: Maybe it would be better to
@@ -613,7 +617,7 @@ length of STR is LEN."
     (concat (substring str c len) (substring str 0 c))))
 
 (defsubst ntlm-string-xor (in1 in2 n)
-  "Return exclusive-or of sequences in1 and in2."
+  "Return exclusive-or of sequences IN1 and IN2 of length N."
   (let ((w (make-string n 0)) (i 0))
     (while (< i n)
       (aset w i (logxor (aref in1 i) (aref in2 i)))

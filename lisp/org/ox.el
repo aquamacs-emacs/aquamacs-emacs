@@ -1,10 +1,10 @@
 ;;; ox.el --- Export Framework for Org Mode          -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2012-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2012-2026 Free Software Foundation, Inc.
 
 ;; Author: Nicolas Goaziou <mail@nicolasgoaziou.fr>
-;; Maintainer: Nicolas Goaziou <mail@nicolasgoaziou.fr>
-;; Keywords: outlines, hypermedia, calendar, wp
+;; Maintainer: Ihor Radchenko <yantar92 at posteo dot net>
+;; Keywords: outlines, hypermedia, calendar, text
 
 ;; This file is part of GNU Emacs.
 
@@ -36,32 +36,32 @@
 ;;
 ;; - The transcoder walks the parse tree, ignores or treat as plain
 ;;   text elements and objects according to export options, and
-;;   eventually calls back-end specific functions to do the real
+;;   eventually calls backend specific functions to do the real
 ;;   transcoding, concatenating their return value along the way.
 ;;
 ;; - The filter system is activated at the very beginning and the very
 ;;   end of the export process, and each time an element or an object
 ;;   has been converted.  It is the entry point to fine-tune standard
-;;   output from back-end transcoders.  See "The Filter System"
+;;   output from backend transcoders.  See "The Filter System"
 ;;   section for more information.
 ;;
 ;; The core functions is `org-export-as'.  It returns the transcoded
 ;; buffer as a string.  Its derivatives are `org-export-to-buffer' and
 ;; `org-export-to-file'.
 ;;
-;; An export back-end is defined with `org-export-define-backend'.
+;; An export backend is defined with `org-export-define-backend'.
 ;; This function can also support specific buffer keywords, OPTION
 ;; keyword's items and filters.  Refer to function's documentation for
 ;; more information.
 ;;
-;; If the new back-end shares most properties with another one,
+;; If the new backend shares most properties with another one,
 ;; `org-export-define-derived-backend' can be used to simplify the
 ;; process.
 ;;
-;; Any back-end can define its own variables.  Among them, those
+;; Any backend can define its own variables.  Among them, those
 ;; customizable should belong to the `org-export-BACKEND' group.
 ;;
-;; Tools for common tasks across back-ends are implemented in the
+;; Tools for common tasks across backends are implemented in the
 ;; following part of the file.
 ;;
 ;; Eventually, a dispatcher (`org-export-dispatch') is provided in the
@@ -81,6 +81,7 @@
 (require 'ol)
 (require 'org-element)
 (require 'org-macro)
+(require 'org-attach) ; org-attach adds staff to `org-export-before-parsing-functions'
 (require 'tabulated-list)
 
 (declare-function org-src-coderef-format "org-src" (&optional element))
@@ -89,9 +90,7 @@
 (declare-function org-publish-all "ox-publish" (&optional force async))
 (declare-function org-publish-current-file "ox-publish" (&optional force async))
 (declare-function org-publish-current-project "ox-publish" (&optional force async))
-(declare-function org-at-heading-p "org" (&optional _))
 (declare-function org-back-to-heading "org" (&optional invisible-ok))
-(declare-function org-next-visible-heading "org" (arg))
 
 (defvar org-publish-project-alist)
 (defvar org-table-number-fraction)
@@ -119,9 +118,10 @@
     (:headline-levels nil "H" org-export-headline-levels)
     (:preserve-breaks nil "\\n" org-export-preserve-breaks)
     (:section-numbers nil "num" org-export-with-section-numbers)
-    (:time-stamp-file nil "timestamp" org-export-time-stamp-file)
+    (:time-stamp-file nil "timestamp" org-export-timestamp-file)
     (:with-archived-trees nil "arch" org-export-with-archived-trees)
     (:with-author nil "author" org-export-with-author)
+    (:expand-links nil "expand-links" org-export-expand-links)
     (:with-broken-links nil "broken-links" org-export-with-broken-links)
     (:with-clocks nil "c" org-export-with-clocks)
     (:with-creator nil "creator" org-export-with-creator)
@@ -139,6 +139,7 @@
     (:with-properties nil "prop" org-export-with-properties)
     (:with-smart-quotes nil "'" org-export-with-smart-quotes)
     (:with-special-strings nil "-" org-export-with-special-strings)
+    (:with-special-rows nil nil nil)
     (:with-statistics-cookies nil "stat" org-export-with-statistics-cookies)
     (:with-sub-superscript nil "^" org-export-with-sub-superscripts)
     (:with-toc nil "toc" org-export-with-toc)
@@ -149,11 +150,15 @@
     (:with-title nil "title" org-export-with-title)
     (:with-todo-keywords nil "todo" org-export-with-todo-keywords)
     ;; Citations processing.
+    (:with-cite-processors nil nil org-export-process-citations)
     (:cite-export "CITE_EXPORT" nil org-cite-export-processors))
   "Alist between export properties and ways to set them.
 
-The key of the alist is the property name, and the value is a list
-like (KEYWORD OPTION DEFAULT BEHAVIOR) where:
+Each element of the alist is a list like
+(ALIST-KEY KEYWORD OPTION DEFAULT BEHAVIOR)
+
+ALIST-KEY is the key of the alist - a symbol like `:option', and the
+value is (KEYWORD OPTION ...).
 
 KEYWORD is a string representing a buffer keyword, or nil.  Each
   property defined this way can also be set, during subtree
@@ -178,11 +183,25 @@ BEHAVIOR determines how Org should handle multiple keywords for
 Values set through KEYWORD and OPTION have precedence over
 DEFAULT.
 
-All these properties should be back-end agnostic.  Back-end
+When adding new export options to the alist, it is recommended to
+provide OPTION and/or KEYWORD depending on the allowed values for a
+given export option.  For example,
+ (:with-tags nil \"tags\" org-export-with-tags)
+takes short boolean values t/nil and can be succintly set as
+ #+OPTIONS: tags:t
+So, using OPTION makes more sense than forcing something like
+ #+WITH_TAGS: t
+
+On the other hand,
+ (:title \"TITLE\" nil nil parse)
+may have very long string value and may better be set on a separate line
+ #+TITLE: Some very long title that would not fit well into #+OPTIONS
+
+All these properties should be backend agnostic.  Backend
 specific properties are set through `org-export-define-backend'.
 Properties redefined there have precedence over these.")
 
-(defconst org-export-filters-alist
+(defvar org-export-filters-alist
   '((:filter-body . org-export-filter-body-functions)
     (:filter-bold . org-export-filter-bold-functions)
     (:filter-babel-call . org-export-filter-babel-call-functions)
@@ -243,7 +262,7 @@ The key of each association is a property name accessible through
 the communication channel.  Its value is a configurable global
 variable defining initial filters.
 
-This list is meant to install user specified filters.  Back-end
+This list is meant to install user specified filters.  Backend
 developers may install their own filters using
 `org-export-define-backend'.  Filters defined there will always
 be prepended to the current list, so they always get applied
@@ -263,30 +282,13 @@ whose extension is either \"png\", \"jpeg\", \"jpg\", \"gif\",
 See `org-export-inline-image-p' for more information about
 rules.")
 
-(defconst org-export-ignored-local-variables
-  '( org-font-lock-keywords
-     org-element--cache org-element--cache-size
-     org-element--headline-cache org-element--headline-cache-size
-     org-element--cache-hash-left org-element--cache-hash-right
-     org-element--cache-sync-requests org-element--cache-sync-timer
-     org-element--cache-sync-keys-value org-element--cache-change-tic
-     org-element--cache-last-buffer-size
-     org-element--cache-diagnostics-ring
-     org-element--cache-diagnostics-ring-size
-     org-element--cache-gapless
-     org-element--cache-change-warning)
-  "List of variables not copied through upon buffer duplication.
-Export process takes place on a copy of the original buffer.
-When this copy is created, all Org related local variables not in
-this list are copied to the new buffer.  Variables with an
-unreadable value are also ignored.")
-
 (defvar org-export-async-debug nil
   "Non-nil means asynchronous export process should leave data behind.
 
 This data is found in the appropriate \"*Org Export Process*\"
 buffer, and in files prefixed with \"org-export-process\" and
-located in `temporary-file-directory'.
+located in the directory defined by variable
+`temporary-file-directory'.
 
 When non-nil, it will also set `debug-on-error' to a non-nil
 value in the external process.")
@@ -296,7 +298,7 @@ value in the external process.")
 This is an alist: its CAR is the source of the
 result (destination file or buffer for a finished process,
 original buffer for a running one) and its CDR is a list
-containing the back-end used, as a symbol, and either a process
+containing the backend used, as a symbol, and either a process
 or the time at which it finished.  It is used to build the menu
 from `org-export-stack'.")
 
@@ -317,14 +319,14 @@ uses the same subtree if the previous command was restricted to a subtree.")
 
 ;; For compatibility with Org < 8
 (defvar org-export-current-backend nil
-  "Name, if any, of the back-end used during an export process.
+  "Name, if any, of the backend used during an export process.
 
 Its value is a symbol such as `html', `latex', `ascii', or nil if
-the back-end is anonymous (see `org-export-create-backend') or if
+the backend is anonymous (see `org-export-create-backend') or if
 there is no export process in progress.
 
 It can be used to teach Babel blocks how to act differently
-according to the back-end used.")
+according to the backend used.")
 
 
 
@@ -334,7 +336,7 @@ according to the back-end used.")
 ;;
 ;; They should never be accessed directly, as their value is to be
 ;; stored in a property list (cf. `org-export-options-alist').
-;; Back-ends will read their value from there instead.
+;; Backends will read their value from there instead.
 
 (defgroup org-export nil
   "Options for exporting Org mode files."
@@ -401,17 +403,25 @@ e.g. \"date:nil\"."
   :type 'boolean
   :safe #'booleanp)
 
+(defcustom org-export-process-citations t
+  "Non-nil means process citations using citation processors.
+nil will leave citation processing to export backend."
+  :group 'org-export-general
+  :type 'boolean
+  :package-version '(Org . "9.7")
+  :safe #'booleanp)
+
 (defcustom org-export-date-timestamp-format nil
-  "Time-stamp format string to use for DATE keyword.
+  "Timestamp format string to use for DATE keyword.
 
 The format string, when specified, only applies if date consists
-in a single time-stamp.  Otherwise its value will be ignored.
+in a single timestamp.  Otherwise its value will be ignored.
 
 See `format-time-string' for details on how to build this
 string."
   :group 'org-export-general
   :type '(choice
-	  (string :tag "Time-stamp format string")
+	  (string :tag "Timestamp format string")
 	  (const :tag "No format string" nil))
   :safe (lambda (x) (or (null x) (stringp x))))
 
@@ -522,10 +532,10 @@ t           Allow export of math snippets."
   :safe (lambda (x) (memq x '(t nil verbatim))))
 
 (defcustom org-export-headline-levels 3
-  "The last level which is still exported as a headline.
+  "This level and its ancestors will be exported as a headline.
 
-Inferior levels will usually produce itemize or enumerate lists
-when exported, but back-end behavior may differ.
+Descendants of this level will usually produce itemized or
+enumerated lists when exported, but backend behavior may differ.
 
 This option can also be set with the OPTIONS keyword,
 e.g. \"H:2\"."
@@ -580,7 +590,7 @@ e.g. \"inline:nil\"."
   "Non-nil means include planning info in export.
 
 Planning info is the line containing either SCHEDULED:,
-DEADLINE:, CLOSED: time-stamps, or a combination of them.
+DEADLINE:, CLOSED: timestamps, or a combination of them.
 
 This option can also be set with the OPTIONS keyword,
 e.g. \"p:t\"."
@@ -690,31 +700,14 @@ e.g. \"stat:nil\""
   "Non-nil means interpret \"_\" and \"^\" for export.
 
 If you want to control how Org displays those characters, see
-`org-use-sub-superscripts'.  `org-export-with-sub-superscripts'
-used to be an alias for `org-use-sub-superscripts' in Org <8.0,
-it is not anymore.
+`org-use-sub-superscripts'.
 
 When this option is turned on, you can use TeX-like syntax for
 sub- and superscripts and see them exported correctly.
 
 You can also set the option with #+OPTIONS: ^:t
 
-Several characters after \"_\" or \"^\" will be considered as a
-single item - so grouping with {} is normally not needed.  For
-example, the following things will be parsed as single sub- or
-superscripts:
-
- 10^24   or   10^tau     several digits will be considered 1 item.
- 10^-12  or   10^-tau    a leading sign with digits or a word
- x^2-y^3                 will be read as x^2 - y^3, because items are
-			 terminated by almost any nonword/nondigit char.
- x_{i^2} or   x^(2-i)    braces or parenthesis do grouping.
-
-Still, ambiguity is possible.  So when in doubt, use {} to enclose
-the sub/superscript.  If you set this variable to the symbol `{}',
-the braces are *required* in order to trigger interpretations as
-sub/superscript.  This can be helpful in documents that need \"_\"
-frequently in plain text."
+See `org-use-sub-superscripts' docstring for more details."
   :group 'org-export-general
   :version "24.4"
   :package-version '(Org . "8.0")
@@ -808,7 +801,8 @@ e.g. \"title:nil\"."
   :type 'boolean
   :safe #'booleanp)
 
-(defcustom org-export-time-stamp-file t
+(defvaralias 'org-export-time-stamp-file 'org-export-timestamp-file)
+(defcustom org-export-timestamp-file t
   "Non-nil means insert a time stamp into the exported file.
 The time stamp shows when the file was created.  This option can
 also be set with the OPTIONS keyword, e.g. \"timestamp:nil\"."
@@ -820,10 +814,11 @@ also be set with the OPTIONS keyword, e.g. \"timestamp:nil\"."
   "Non-nil means allow timestamps in export.
 
 It can be set to any of the following values:
-  t          export all timestamps.
-  `active'   export active timestamps only.
-  `inactive' export inactive timestamps only.
-  nil        do not export timestamps
+  t                        export all timestamps.
+  `active'                 export active timestamps, including diary timestamps.
+  `active-exclude-diary'   export active timestamps, excluding diary timestamps.
+  `inactive'               export inactive timestamps only.
+  nil                      do not export timestamps
 
 This only applies to timestamps isolated in a paragraph
 containing only timestamps.  Other timestamps are always
@@ -832,12 +827,15 @@ exported.
 This option can also be set with the OPTIONS keyword, e.g.
 \"<:nil\"."
   :group 'org-export-general
+  :package-version '(Org . "9.8")
   :type '(choice
 	  (const :tag "All timestamps" t)
-	  (const :tag "Only active timestamps" active)
+	  (const :tag "Active timestamps, including diary timestamps" active)
+	  (const :tag "Active timestamps, excluding diary timestamps"
+                 active-exclude-diary)
 	  (const :tag "Only inactive timestamps" inactive)
 	  (const :tag "No timestamp" nil))
-  :safe (lambda (x) (memq x '(t nil active inactive))))
+  :safe (lambda (x) (memq x '(t nil active active-exclude-diary inactive))))
 
 (defcustom org-export-with-todo-keywords t
   "Non-nil means include TODO keywords in export.
@@ -876,8 +874,23 @@ This option can also be set with the OPTIONS keyword, e.g.,
 	  (const :tag "Mark broken links in output" mark)
 	  (const :tag "Raise an error" nil)))
 
+(defcustom org-export-expand-links t
+  "When non-nil, expand environment variables in file paths."
+  :group 'org-export-general
+  :package-version '(Org . "9.7")
+  :type 'boolean)
+
+(defcustom org-export-replace-macros t
+  "When non-nil, replace macros before export.
+This variable does not affect {{{results}}} macros when processing
+code block results."
+  :group 'org-export-general
+  :package-version '(Org . "9.8")
+  :type 'boolean
+  :safe (lambda (obj) (null obj)))
+
 (defcustom org-export-snippet-translation-alist nil
-  "Alist between export snippets back-ends and exporter back-ends.
+  "Alist between export snippets backends and exporter backends.
 
 This variable allows providing shortcuts for export snippets.
 
@@ -886,14 +899,14 @@ For example, with:
   (setq org-export-snippet-translation-alist
         \\='((\"h\" . \"html\")))
 
-the HTML back-end will recognize the contents of \"@@h:<b>@@\" as
-HTML code while every other back-end will ignore it."
+the HTML backend will recognize the contents of \"@@h:<b>@@\" as
+HTML code while every other backend will ignore it."
   :group 'org-export-general
   :version "24.4"
   :package-version '(Org . "8.0")
   :type '(repeat
 	  (cons (string :tag "Shortcut")
-		(string :tag "Back-end")))
+		(string :tag "Backend")))
   :safe (lambda (x)
 	  (and (listp x)
 	       (cl-every #'consp x)
@@ -959,6 +972,31 @@ these cases."
   :group 'org-export-general
   :type 'boolean)
 
+(defcustom org-export-body-only nil
+  "The initial \"Body only\" setting when exporting with `org-export-dispatch'.
+Non-nil means only export body code, without the surrounding
+template."
+  :group 'org-export-general
+  :package-version '(Org . "9.7")
+  :type 'boolean
+  :safe #'booleanp)
+
+(defcustom org-export-visible-only nil
+  "The initial \"Visible only\" setting when exporting with `org-export-dispatch'.
+Non-nil means don't export the contents of hidden elements."
+  :group 'org-export-general
+  :package-version '(Org . "9.7")
+  :type 'boolean
+  :safe #'booleanp)
+
+(defcustom org-export-force-publishing nil
+  "The initial \"Force publishing\" setting for `org-export-dispatch'.
+Non-nil means force all files in the project to be published."
+  :group 'org-export-general
+  :package-version '(Org . "9.7")
+  :type 'boolean
+  :safe #'booleanp)
+
 (defcustom org-export-in-background nil
   "Non-nil means export and publishing commands will run in background.
 Results from an asynchronous export are never displayed
@@ -1003,34 +1041,34 @@ mode."
 
 
 
-;;; Defining Back-ends
+;;; Defining Backends
 ;;
-;; An export back-end is a structure with `org-export-backend' type
+;; An export backend is a structure with `org-export-backend' type
 ;; and `name', `parent', `transcoders', `options', `filters', `blocks'
 ;; and `menu' slots.
 ;;
-;; At the lowest level, a back-end is created with
+;; At the lowest level, a backend is created with
 ;; `org-export-create-backend' function.
 ;;
-;; A named back-end can be registered with
-;; `org-export-register-backend' function.  A registered back-end can
+;; A named backend can be registered with
+;; `org-export-register-backend' function.  A registered backend can
 ;; later be referred to by its name, with `org-export-get-backend'
-;; function.  Also, such a back-end can become the parent of a derived
-;; back-end from which slot values will be inherited by default.
-;; `org-export-derived-backend-p' can check if a given back-end is
-;; derived from a list of back-end names.
+;; function.  Also, such a backend can become the parent of a derived
+;; backend from which slot values will be inherited by default.
+;; `org-export-derived-backend-p' can check if a given backend is
+;; derived from a list of backend names.
 ;;
 ;; `org-export-get-all-transcoders', `org-export-get-all-options' and
 ;; `org-export-get-all-filters' return the full alist of transcoders,
 ;; options and filters, including those inherited from ancestors.
 ;;
 ;; At a higher level, `org-export-define-backend' is the standard way
-;; to define an export back-end.  If the new back-end is similar to
-;; a registered back-end, `org-export-define-derived-backend' may be
+;; to define an export backend.  If the new backend is similar to
+;; a registered backend, `org-export-define-derived-backend' may be
 ;; used instead.
 ;;
 ;; Eventually `org-export-barf-if-invalid-backend' returns an error
-;; when a given back-end hasn't been registered yet.
+;; when a given backend hasn't been registered yet.
 
 (cl-defstruct (org-export-backend (:constructor org-export-create-backend)
 				  (:copier nil))
@@ -1038,24 +1076,24 @@ mode."
 
 ;;;###autoload
 (defun org-export-get-backend (name)
-  "Return export back-end named after NAME.
-NAME is a symbol.  Return nil if no such back-end is found."
+  "Return export backend named after NAME.
+NAME is a symbol.  Return nil if no such backend is found."
   (cl-find-if (lambda (b) (and (eq name (org-export-backend-name b))))
 	      org-export-registered-backends))
 
 (defun org-export-register-backend (backend)
-  "Register BACKEND as a known export back-end.
+  "Register BACKEND as a known export backend.
 BACKEND is a structure with `org-export-backend' type."
-  ;; Refuse to register an unnamed back-end.
+  ;; Refuse to register an unnamed backend.
   (unless (org-export-backend-name backend)
-    (error "Cannot register a unnamed export back-end"))
-  ;; Refuse to register a back-end with an unknown parent.
+    (error "Cannot register a unnamed export backend"))
+  ;; Refuse to register a backend with an unknown parent.
   (let ((parent (org-export-backend-parent backend)))
     (when (and parent (not (org-export-get-backend parent)))
-      (error "Cannot use unknown \"%s\" back-end as a parent" parent)))
-  ;; If a back-end with the same name as BACKEND is already
+      (error "Cannot use unknown \"%s\" backend as a parent" parent)))
+  ;; If a backend with the same name as BACKEND is already
   ;; registered, replace it with BACKEND.  Otherwise, simply add
-  ;; BACKEND to the list of registered back-ends.
+  ;; BACKEND to the list of registered backends.
   (let ((old (org-export-get-backend (org-export-backend-name backend))))
     (if old (setcar (memq old org-export-registered-backends) backend)
       (push backend org-export-registered-backends))))
@@ -1063,14 +1101,14 @@ BACKEND is a structure with `org-export-backend' type."
 (defun org-export-barf-if-invalid-backend (backend)
   "Signal an error if BACKEND isn't defined."
   (unless (org-export-backend-p backend)
-    (error "Unknown \"%s\" back-end: Aborting export" backend)))
+    (error "Unknown \"%s\" backend: Aborting export" backend)))
 
 ;;;###autoload
 (defun org-export-derived-backend-p (backend &rest backends)
   "Non-nil if BACKEND is derived from one of BACKENDS.
-BACKEND is an export back-end, as returned by, e.g.,
+BACKEND is an export backend, as returned by, e.g.,
 `org-export-create-backend', or a symbol referring to
-a registered back-end.  BACKENDS is constituted of symbols."
+a registered backend.  BACKENDS is constituted of symbols."
   (when (symbolp backend) (setq backend (org-export-get-backend backend)))
   (when backend
     (catch 'exit
@@ -1084,20 +1122,20 @@ a registered back-end.  BACKENDS is constituted of symbols."
 (defun org-export-get-all-transcoders (backend)
   "Return full translation table for BACKEND.
 
-BACKEND is an export back-end, as return by, e.g,,
+BACKEND is an export backend, as return by, e.g,,
 `org-export-create-backend'.  Return value is an alist where
 keys are element or object types, as symbols, and values are
 transcoders.
 
 Unlike to `org-export-backend-transcoders', this function
-also returns transcoders inherited from parent back-ends,
+also returns transcoders inherited from parent backends,
 if any."
   (when (symbolp backend) (setq backend (org-export-get-backend backend)))
   (when backend
     (let ((transcoders (org-export-backend-transcoders backend))
 	  parent)
       (while (setq parent (org-export-backend-parent backend))
-	(setq backend (org-export-get-backend parent))
+	(setq backend (if (symbolp parent) (org-export-get-backend parent) parent))
 	(setq transcoders
 	      (append transcoders (org-export-backend-transcoders backend))))
       transcoders)))
@@ -1105,12 +1143,12 @@ if any."
 (defun org-export-get-all-options (backend)
   "Return export options for BACKEND.
 
-BACKEND is an export back-end, as return by, e.g,,
+BACKEND is an export backend, as return by, e.g,,
 `org-export-create-backend'.  See `org-export-options-alist'
 for the shape of the return value.
 
 Unlike to `org-export-backend-options', this function also
-returns options inherited from parent back-ends, if any.
+returns options inherited from parent backends, if any.
 
 Return nil if BACKEND is unknown."
   (when (symbolp backend) (setq backend (org-export-get-backend backend)))
@@ -1118,30 +1156,30 @@ Return nil if BACKEND is unknown."
     (let ((options (org-export-backend-options backend))
 	  parent)
       (while (setq parent (org-export-backend-parent backend))
-	(setq backend (org-export-get-backend parent))
+	(setq backend (if (symbolp parent) (org-export-get-backend parent) parent))
 	(setq options (append options (org-export-backend-options backend))))
       options)))
 
 (defun org-export-get-all-filters (backend)
   "Return complete list of filters for BACKEND.
 
-BACKEND is an export back-end, as return by, e.g,,
+BACKEND is an export backend, as return by, e.g,,
 `org-export-create-backend'.  Return value is an alist where
 keys are symbols and values lists of functions.
 
 Unlike to `org-export-backend-filters', this function also
-returns filters inherited from parent back-ends, if any."
+returns filters inherited from parent backends, if any."
   (when (symbolp backend) (setq backend (org-export-get-backend backend)))
   (when backend
     (let ((filters (org-export-backend-filters backend))
 	  parent)
       (while (setq parent (org-export-backend-parent backend))
-	(setq backend (org-export-get-backend parent))
+	(setq backend (if (symbolp parent) (org-export-get-backend parent) parent))
 	(setq filters (append filters (org-export-backend-filters backend))))
       filters)))
 
 (defun org-export-define-backend (backend transcoders &rest body)
-  "Define a new back-end BACKEND.
+  "Define a new backend BACKEND.
 
 TRANSCODERS is an alist between object or element types and
 functions handling them.
@@ -1177,7 +1215,7 @@ The latter, when defined, is to be called on every text not
 recognized as an element or an object.  It must accept two
 arguments: the text string and the information channel.  It is an
 appropriate place to protect special chars relative to the
-back-end.
+backend.
 
 BODY can start with pre-defined keyword arguments.  The following
 keywords are understood:
@@ -1185,9 +1223,9 @@ keywords are understood:
   :filters-alist
 
     Alist between filters and function, or list of functions,
-    specific to the back-end.  See `org-export-filters-alist' for
+    specific to the backend.  See `org-export-filters-alist' for
     a list of all allowed filters.  Filters defined here
-    shouldn't make a back-end test, as it may prevent back-ends
+    shouldn't make a backend test, as it may prevent backends
     derived from this one to behave properly.
 
   :menu-entry
@@ -1199,13 +1237,13 @@ keywords are understood:
 
     where :
 
-      KEY is a free character selecting the back-end.
+      KEY is a free character selecting the backend.
 
       DESCRIPTION-OR-ORDINAL is either a string or a number.
 
-      If it is a string, is will be used to name the back-end in
+      If it is a string, is will be used to name the backend in
       its menu entry.  If it is a number, the following menu will
-      be displayed as a sub-menu of the back-end with the same
+      be displayed as a sub-menu of the backend with the same
       KEY.  Also, the number will be used to determine in which
       order such sub-menus will appear (lowest first).
 
@@ -1225,7 +1263,7 @@ keywords are understood:
 
     Valid values include:
 
-      (?m \"My Special Back-end\" my-special-export-function)
+      (?m \"My Special Backend\" my-special-export-function)
 
       or
 
@@ -1246,7 +1284,7 @@ keywords are understood:
 
   :options-alist
 
-    Alist between back-end specific properties introduced in
+    Alist between backend specific properties introduced in
     communication channel and how their value are acquired.  See
     `org-export-options-alist' for more information about
     structure of the values."
@@ -1267,10 +1305,10 @@ keywords are understood:
 				:menu menu-entry))))
 
 (defun org-export-define-derived-backend (child parent &rest body)
-  "Create a new back-end as a variant of an existing one.
+  "Create a new backend as a variant of an existing one.
 
-CHILD is the name of the derived back-end.  PARENT is the name of
-the parent back-end.
+CHILD is the name of the derived backend.  PARENT is the name of
+the parent backend.
 
 BODY can start with pre-defined keyword arguments.  The following
 keywords are understood:
@@ -1278,7 +1316,7 @@ keywords are understood:
   :filters-alist
 
     Alist of filters that will overwrite or complete filters
-    defined in PARENT back-end.  See `org-export-filters-alist'
+    defined in PARENT backend.  See `org-export-filters-alist'
     for a list of allowed filters.
 
   :menu-entry
@@ -1289,25 +1327,25 @@ keywords are understood:
 
   :options-alist
 
-    Alist of back-end specific properties that will overwrite or
-    complete those defined in PARENT back-end.  Refer to
+    Alist of backend specific properties that will overwrite or
+    complete those defined in PARENT backend.  Refer to
     `org-export-options-alist' for more information about
     structure of the values.
 
   :translate-alist
 
     Alist of element and object types and transcoders that will
-    overwrite or complete transcode table from PARENT back-end.
+    overwrite or complete transcode table from PARENT backend.
     Refer to `org-export-define-backend' for detailed information
     about transcoders.
 
-As an example, here is how one could define \"my-latex\" back-end
-as a variant of `latex' back-end with a custom template function:
+As an example, here is how one could define \"my-latex\" backend
+as a variant of `latex' backend with a custom template function:
 
   (org-export-define-derived-backend \\='my-latex \\='latex
      :translate-alist \\='((template . my-latex-template-fun)))
 
-The back-end could then be called with, for example:
+The backend could then be called with, for example:
 
   (org-export-to-buffer \\='my-latex \"*Test my-latex*\")"
   (declare (indent 2))
@@ -1378,7 +1416,7 @@ The back-end could then be called with, for example:
 (defun org-export-get-environment (&optional backend subtreep ext-plist)
   "Collect export options from the current buffer.
 
-Optional argument BACKEND is an export back-end, as returned by
+Optional argument BACKEND is an export backend, as returned by
 `org-export-create-backend'.
 
 When optional argument SUBTREEP is non-nil, assume the export is
@@ -1389,8 +1427,7 @@ external parameters overriding Org default settings, but still
 inferior to file-local settings."
   ;; First install #+BIND variables since these must be set before
   ;; global options are read.
-  (dolist (pair (org-export--list-bound-variables))
-    (set (make-local-variable (car pair)) (nth 1 pair)))
+  (org-export--set-variables (org-export--list-bound-variables))
   ;; Get and prioritize export options...
   (org-combine-plists
    ;; ... from global variables...
@@ -1404,8 +1441,8 @@ inferior to file-local settings."
 
 (defun org-export--parse-option-keyword (options &optional backend)
   "Parse an OPTIONS line and return values as a plist.
-Optional argument BACKEND is an export back-end, as returned by,
-e.g., `org-export-create-backend'.  It specifies which back-end
+Optional argument BACKEND is an export backend, as returned by,
+e.g., `org-export-create-backend'.  It specifies which backend
 specific items to read, if any."
   (let ((line
 	 (let (alist)
@@ -1418,21 +1455,25 @@ specific items to read, if any."
                              (read (current-buffer))) ; moves point
                        alist))))
 	   alist))
-	;; Priority is given to back-end specific options.
+	;; Priority is given to backend specific options.
 	(all (append (org-export-get-all-options backend)
 		     org-export-options-alist))
-	(plist))
+	(plist)
+        seen-options)
     (when line
       (dolist (entry all plist)
 	(let ((item (nth 2 entry)))
-	  (when item
+	  (when (and item
+                     ;; Only use the first option set by derived backend.
+                     (not (memq (car entry) seen-options)))
+            (push (car entry) seen-options)
 	    (let ((v (assoc-string item line t)))
 	      (when v (setq plist (plist-put plist (car entry) (cdr v)))))))))))
 
 (defun org-export--get-subtree-options (&optional backend)
   "Get export options in subtree at point.
-Optional argument BACKEND is an export back-end, as returned by,
-e.g., `org-export-create-backend'.  It specifies back-end used
+Optional argument BACKEND is an export backend, as returned by,
+e.g., `org-export-create-backend'.  It specifies backend used
 for export.  Return options as a plist."
   ;; For each buffer keyword, create a headline property setting the
   ;; same property in communication channel.  The name for the
@@ -1454,15 +1495,20 @@ for export.  Return options as a plist."
 			   (let ((case-fold-search nil))
 			     (looking-at org-complex-heading-regexp)
 			     (match-string-no-properties 4))))))
-	 ;; Look for both general keywords and back-end specific
+	 ;; Look for both general keywords and backend specific
 	 ;; options, with priority given to the latter.
 	 (options (append (org-export-get-all-options backend)
-			  org-export-options-alist)))
+			  org-export-options-alist))
+         seen-properties)
      ;; Handle other keywords.  Then return PLIST.
      (dolist (option options plist)
        (let ((property (car option))
 	     (keyword (nth 1 option)))
-	 (when keyword
+	 (when (and keyword
+                    ;; Only consider the first instance of property
+                    ;; In other words, derived backend settings take precendence.
+                    (not (memq property seen-properties)))
+           (push property seen-properties)
 	   (let ((value
 		  (or (cdr (assoc keyword cache))
 		      (let ((v (org-entry-get (point)
@@ -1483,25 +1529,33 @@ for export.  Return options as a plist."
 (defun org-export--get-inbuffer-options (&optional backend)
   "Return current buffer export options, as a plist.
 
-Optional argument BACKEND, when non-nil, is an export back-end,
+Optional argument BACKEND, when non-nil, is an export backend,
 as returned by, e.g., `org-export-create-backend'.  It specifies
-which back-end specific options should also be read in the
+which backend specific options should also be read in the
 process.
 
 Assume buffer is in Org mode.  Narrowing, if any, is ignored."
   (let* ((case-fold-search t)
 	 (options (append
-		   ;; Priority is given to back-end specific options.
+		   ;; Priority is given to backend specific options.
 		   (org-export-get-all-options backend)
 		   org-export-options-alist))
 	 plist to-parse)
     (let ((find-properties
 	   (lambda (keyword)
 	     ;; Return all properties associated to KEYWORD.
-	     (let (properties)
+	     (let (properties seen-properties)
 	       (dolist (option options properties)
-		 (when (equal (nth 1 option) keyword)
-		   (cl-pushnew (car option) properties)))))))
+                 ;; Ignore all but first :export-property
+                 ;; This is to avoid situations like
+                 ;; (:parent-backend-property "PARENT_KEYWORD" ...)
+                 ;; (:child-backend-property "CHILD_KEYWORD" ...)
+                 ;; where we should ignore #+PARENT_KEYWORD when child
+                 ;; backend is used.
+                 (unless (memq (car option) seen-properties)
+                   (push (car option) seen-properties)
+		   (when (equal (nth 1 option) keyword)
+		     (cl-pushnew (car option) properties))))))))
       ;; Read options in the current buffer and return value.
       (dolist (entry (org-collect-keywords
 		      (nconc (delq nil (mapcar #'cadr options))
@@ -1540,7 +1594,7 @@ Assume buffer is in Org mode.  Narrowing, if any, is ignored."
 		      (newline
 		       (mapconcat #'identity values "\n"))
 		      (split
-		       (cl-mapcan (lambda (v) (split-string v)) values))
+                       (cl-mapcan #'split-string values))
 		      ((t)
 		       (org-last values))
 		      (otherwise
@@ -1554,7 +1608,7 @@ Assume buffer is in Org mode.  Narrowing, if any, is ignored."
 		      (org-element-restriction 'keyword))))
 	  (org-element-map value 'plain-text
 	    (lambda (s)
-	      (org-element-set-element
+	      (org-element-set
 	       s (replace-regexp-in-string "\n" " " s))))
 	  (setq plist (plist-put plist p value)))))))
 
@@ -1579,12 +1633,12 @@ are like the arguments with the same names of function
 
 (defun org-export--get-global-options (&optional backend)
   "Return global export options as a plist.
-Optional argument BACKEND, if non-nil, is an export back-end, as
+Optional argument BACKEND, if non-nil, is an export backend, as
 returned by, e.g., `org-export-create-backend'.  It specifies
-which back-end specific export options should also be read in the
+which backend specific export options should also be read in the
 process."
   (let (plist
-	;; Priority is given to back-end specific options.
+	;; Priority is given to backend specific options.
 	(all (append (org-export-get-all-options backend)
 		     org-export-options-alist)))
     (dolist (cell all plist)
@@ -1611,14 +1665,6 @@ an alist where associations are (VARIABLE-NAME VALUE)."
        (mapcar (lambda (v) (read (format "(%s)" v)))
 	       values)))))
 
-;; defsubst org-export-get-parent must be defined before first use,
-;; was originally defined in the topology section
-
-(defsubst org-export-get-parent (blob)
-  "Return BLOB parent or nil.
-BLOB is the element or object considered."
-  (org-element-property :parent blob))
-
 ;;;; Tree Properties
 ;;
 ;; Tree properties are information extracted from parse tree.  They
@@ -1626,11 +1672,10 @@ BLOB is the element or object considered."
 ;; `org-export--collect-tree-properties'.
 ;;
 ;; Dedicated functions focus on computing the value of specific tree
-;; properties during initialization.  Thus,
-;; `org-export--populate-ignore-list' lists elements and objects that
-;; should be skipped during export, `org-export--get-min-level' gets
-;; the minimal exportable level, used as a basis to compute relative
-;; level for headlines.  Eventually
+;; properties during initialization.  Thus, `org-export--prune-tree'
+;; lists elements and objects that should be skipped during export,
+;; `org-export--get-min-level' gets the minimal exportable level, used
+;; as a basis to compute relative level for headlines.  Eventually
 ;; `org-export--collect-headline-numbering' builds an alist between
 ;; headlines and their numbering.
 
@@ -1642,6 +1687,7 @@ is a list holding export options.
 
 Following tree properties are set or updated:
 
+`:parse-tree' Is simply set to DATA.
 `:headline-offset' Offset between true level of headlines and
 		   local level.  An offset of -1 means a headline
 		   of level 2 should be considered as a level
@@ -1682,7 +1728,7 @@ OPTIONS is a plist holding export options."
   (catch 'exit
     (let ((min-level 10000))
       (dolist (datum (org-element-contents data))
-	(when (and (eq (org-element-type datum) 'headline)
+	(when (and (org-element-type-p datum 'headline)
 		   (not (org-element-property :footnote-section-p datum))
 		   (not (memq datum (plist-get options :ignore-list))))
 	  (setq min-level (min (org-element-property :level datum) min-level))
@@ -1770,8 +1816,8 @@ not exported."
      ;; local structure of the document upon interpreting it back into
      ;; Org syntax.
      (let* ((previous (org-export-get-previous-element datum options))
-	    (before (or (org-element-property :post-blank previous) 0))
-	    (after (or (org-element-property :post-blank datum) 0)))
+	    (before (or (org-element-post-blank previous) 0))
+	    (after (or (org-element-post-blank datum) 0)))
        (when previous
 	 (org-element-put-property previous :post-blank (max before after 1))))
      t)
@@ -1798,7 +1844,7 @@ not exported."
 	   (archived (plist-get options :with-archived-trees))
 	   (tags (org-export-get-tags datum options nil t)))
        (or
-	(and (eq (org-element-type datum) 'inlinetask)
+	(and (org-element-type-p datum 'inlinetask)
 	     (not (plist-get options :with-inlinetasks)))
 	;; Ignore subtrees with an exclude tag.
 	(cl-some (lambda (tag) (member tag excluded)) tags)
@@ -1821,48 +1867,60 @@ not exported."
        (cond ((null properties-set) t)
 	     ((consp properties-set)
 	      (not (member-ignore-case (org-element-property :key datum)
-				       properties-set))))))
+				     properties-set))))))
     (planning (not (plist-get options :with-planning)))
     (property-drawer (not (plist-get options :with-properties)))
     (statistics-cookie (not (plist-get options :with-statistics-cookies)))
     (table (not (plist-get options :with-tables)))
     (table-cell
      (and (org-export-table-has-special-column-p
-	   (org-export-get-parent-table datum))
+	   (org-element-lineage datum 'table))
 	  (org-export-first-sibling-p datum options)))
-    (table-row (org-export-table-row-is-special-p datum options))
+    (table-row
+     (unless (plist-get options :with-special-rows)
+       (org-export-table-row-is-special-p datum options)))
     (timestamp
      ;; `:with-timestamps' only applies to isolated timestamps
      ;; objects, i.e. timestamp objects in a paragraph containing only
      ;; timestamps and whitespaces.
-     (when (let ((parent (org-export-get-parent-element datum)))
-	     (and (memq (org-element-type parent) '(paragraph verse-block))
+     (when (let ((parent (org-element-parent-element datum)))
+	     (and (org-element-type-p parent '(paragraph verse-block))
 		  (not (org-element-map parent
 			   (cons 'plain-text
-				 (remq 'timestamp org-element-all-objects))
-			 (lambda (obj)
+			         (remq 'timestamp org-element-all-objects))
+		         (lambda (obj)
 			   (or (not (stringp obj)) (org-string-nw-p obj)))
-			 options t))))
-       (cl-case (plist-get options :with-timestamps)
-	 ((nil) t)
-	 (active
-	  (not (memq (org-element-property :type datum) '(active active-range))))
-	 (inactive
-	  (not (memq (org-element-property :type datum)
-		     '(inactive inactive-range)))))))))
+		         options t))))
+       (org-export--skip-timestamp-p
+        (plist-get options :with-timestamps)
+        (org-element-property :type datum))))))
+
+(defun org-export--skip-timestamp-p (with-timestamps timestamp-type)
+  "Decides whether to skip a timestamp during export.
+WITH-TIMESTAMPS should be a valid option for
+`org-export-with-timestamps'.  TIMESTAMP-TYPE should be the
+`:type' property of a timestamp element."
+  (cl-case with-timestamps
+    ((nil) t)
+    (active
+     (not (memq timestamp-type '(active active-range diary))))
+    (active-exclude-diary
+     (not (memq timestamp-type '(active active-range))))
+    (inactive
+     (not (memq timestamp-type '(inactive inactive-range))))))
 
 
 ;;; The Transcoder
 ;;
 ;; `org-export-data' reads a parse tree (obtained with, i.e.
 ;; `org-element-parse-buffer') and transcodes it into a specified
-;; back-end output.  It takes care of filtering out elements or
+;; backend output.  It takes care of filtering out elements or
 ;; objects according to export options and organizing the output blank
 ;; lines and white space are preserved.  The function memoizes its
 ;; results, so it is cheap to call it within transcoders.
 ;;
-;; It is possible to modify locally the back-end used by
-;; `org-export-data' or even use a temporary back-end by using
+;; It is possible to modify locally the backend used by
+;; `org-export-data' or even use a temporary backend by using
 ;; `org-export-data-with-backend'.
 ;;
 ;; `org-export-transcoder' is an accessor returning appropriate
@@ -1877,12 +1935,46 @@ INFO is a plist containing export directives."
       (let ((transcoder (cdr (assq type (plist-get info :translate-alist)))))
 	(and (functionp transcoder) transcoder)))))
 
+(defun org-export--keep-spaces (data info)
+  "Non-nil, when post-blank spaces after removing DATA should be preserved.
+INFO is the info channel.
+
+This function returns nil, when previous exported element already has
+trailing spaces or when DATA does not have non-zero non-nil
+`:post-blank' property.
+
+When the return value is non-nil, it is a string containing the trailing
+spaces."
+  ;; When DATA is an object, interpret this as if DATA should be
+  ;; ignored (see `org-export--prune-tree').  Keep spaces in place of
+  ;; removed element, if necessary.  Example: "Foo.[10%] Bar" would
+  ;; become "Foo.Bar" if we do not keep spaces.  Another example: "A
+  ;; space@@ascii:*@@ character."  should become "A space character"
+  ;; in non-ASCII export.
+  (let ((post-blank (org-element-post-blank data)))
+    (unless (or (not post-blank)
+                (zerop post-blank)
+                (eq 'element (org-element-class data)))
+      (let ((previous (org-export-get-previous-element data info)))
+	(unless (or (not previous)
+		    (pcase (org-element-type previous)
+		      (`plain-text
+		       (string-match-p
+			(rx (any " \t\r\n") eos) previous))
+		      (_ (org-element-post-blank previous))))
+          ;; When previous element does not have
+          ;; trailing spaces, keep the trailing
+          ;; spaces from DATA.
+	  (make-string post-blank ?\s))))))
+
 ;;;###autoload
 (defun org-export-data (data info)
-  "Convert DATA into current back-end format.
+  "Convert DATA into current backend format.
 
 DATA is a parse tree, an element or an object or a secondary
 string.  INFO is a plist holding export options.
+
+The `:filter-parse-tree' filters are not applied.
 
 Return a string."
   (or (gethash data (plist-get info :exported-data))
@@ -1895,12 +1987,12 @@ Return a string."
 		 (progn ,@body)
 	       (org-link-broken
 		(pcase (plist-get info :with-broken-links)
-		  (`nil (user-error "Unable to resolve link: %S" (nth 1 err)))
+		  (`nil (user-error "Org export aborted.  Unable to resolve link: %S\nSee `org-export-with-broken-links'" (nth 1 err)))
 		  (`mark (org-export-data
 			  (format "[BROKEN LINK: %s]" (nth 1 err)) info))
 		  (_ nil))))))
 	(let* ((type (org-element-type data))
-	       (parent (org-export-get-parent data))
+	       (parent (org-element-parent data))
 	       (results
 		(cond
 		 ;; Ignored element/object.
@@ -1925,15 +2017,11 @@ Return a string."
 			   (eq (plist-get info :with-archived-trees) 'headline)
 			   (org-element-property :archivedp data)))
 		  (let ((transcoder (org-export-transcoder data info)))
-		    (or (and (functionp transcoder)
-                             (if (eq type 'link)
-			         (broken-link-handler
-			          (funcall transcoder data nil info))
-                               (funcall transcoder data nil info)))
-			;; Export snippets never return a nil value so
-			;; that white spaces following them are never
-			;; ignored.
-			(and (eq type 'export-snippet) ""))))
+		    (and (functionp transcoder)
+                         (if (eq type 'link)
+			     (broken-link-handler
+			      (funcall transcoder data nil info))
+                           (funcall transcoder data nil info)))))
 		 ;; Element/Object with contents.
 		 (t
 		  (let ((transcoder (org-export-transcoder data info)))
@@ -1958,8 +2046,8 @@ Return a string."
 				   ;; first line's indentation.
 				   (and
 				    (eq type 'paragraph)
-				    (memq (org-element-type parent)
-					  '(footnote-definition item))
+				    (org-element-type-p
+                                     parent '(footnote-definition item))
 				    (eq (car (org-element-contents parent))
 					data)
 				    (eq (org-element-property :pre-blank parent)
@@ -1974,14 +2062,14 @@ Return a string."
 	  (puthash
 	   data
 	   (cond
-	    ((not results) "")
-	    ((memq type '(nil org-data plain-text raw)) results)
+	    ((not results) (or (org-export--keep-spaces data info) ""))
+            ((memq type '(nil org-data plain-text raw)) results)
 	    ;; Append the same white space between elements or objects
 	    ;; as in the original buffer, and call appropriate filters.
 	    (t
 	     (org-export-filter-apply-functions
 	      (plist-get info (intern (format ":filter-%s" type)))
-	      (let ((blank (or (org-element-property :post-blank data) 0)))
+	      (let ((blank (or (org-element-post-blank data) 0)))
 		(if (eq (org-element-class data parent) 'object)
 		    (concat results (make-string blank ?\s))
 		  (concat (org-element-normalize-string results)
@@ -2012,8 +2100,8 @@ recursively convert DATA using BACKEND translation table."
 		:exported-data (make-hash-table :test 'eq :size 401)))))
     (prog1 (org-export-data data new-info)
       ;; Preserve `:internal-references', as those do not depend on
-      ;; the back-end used; we need to make sure that any new
-      ;; reference when the temporary back-end was active gets through
+      ;; the backend used; we need to make sure that any new
+      ;; reference when the temporary backend was active gets through
       ;; the default one.
       (plist-put info :internal-references
 		 (plist-get new-info :internal-references)))))
@@ -2041,9 +2129,9 @@ keywords before output."
 ;; They are the functional counterpart of hooks, as every filter in
 ;; a set is applied to the return value of the previous one.
 ;;
-;; Every set is back-end agnostic.  Although, a filter is always
-;; called, in addition to the string it applies to, with the back-end
-;; used as argument, so it's easy for the end-user to add back-end
+;; Every set is backend agnostic.  Although, a filter is always
+;; called, in addition to the string it applies to, with the backend
+;; used as argument, so it's easy for the end-user to add backend
 ;; specific filters in the set.  The communication channel, as
 ;; a plist, is required as the third argument.
 ;;
@@ -2056,7 +2144,7 @@ keywords before output."
 ;; - `:filter-options' applies to the property list containing export
 ;;   options.  Unlike to other filters, functions in this list accept
 ;;   two arguments instead of three: the property list containing
-;;   export options and the back-end.  Users can set its value through
+;;   export options and the backend.  Users can set its value through
 ;;   `org-export-filter-options-functions' variable.
 ;;
 ;; - `:filter-parse-tree' applies directly to the complete parsed
@@ -2087,8 +2175,8 @@ keywords before output."
 ;; Filters properties are installed in communication channel with
 ;; `org-export-install-filters' function.
 ;;
-;; Eventually, two hooks (`org-export-before-processing-hook' and
-;; `org-export-before-parsing-hook') are run at the beginning of the
+;; Eventually, two hooks (`org-export-before-processing-functions' and
+;; `org-export-before-parsing-functions') are run at the beginning of the
 ;; export process and just before parsing to allow for heavy structure
 ;; modifications.
 
@@ -2104,7 +2192,7 @@ being exported.  Visibility and narrowing are preserved.  Point
 is at the beginning of the buffer.
 
 Every function in this hook will be called with one argument: the
-back-end currently used, as a symbol.")
+backend currently used, as a symbol.")
 
 (defvar org-export-before-parsing-functions nil
   "Abnormal hook run before parsing an export buffer.
@@ -2115,7 +2203,7 @@ being exported.  Visibility and narrowing are preserved.  Point
 is at the beginning of the buffer.
 
 Every function in this hook will be called with one argument: the
-back-end currently used, as a symbol.")
+backend currently used, as a symbol.")
 
 
 ;;;; Special Filters
@@ -2123,34 +2211,34 @@ back-end currently used, as a symbol.")
 (defvar org-export-filter-options-functions nil
   "List of functions applied to the export options.
 Each filter is called with two arguments: the export options, as
-a plist, and the back-end, as a symbol.  It must return
+a plist, and the backend, as a symbol.  It must return
 a property list containing export options.")
 
 (defvar org-export-filter-parse-tree-functions nil
   "List of functions applied to the parsed tree.
 Each filter is called with three arguments: the parse tree, as
-returned by `org-element-parse-buffer', the back-end, as
+returned by `org-element-parse-buffer', the backend, as
 a symbol, and the communication channel, as a plist.  It must
 return the modified parse tree to transcode.")
 
 (defvar org-export-filter-plain-text-functions nil
   "List of functions applied to plain text.
 Each filter is called with three arguments: a string which
-contains no Org syntax, the back-end, as a symbol, and the
+contains no Org syntax, the backend, as a symbol, and the
 communication channel, as a plist.  It must return a string or
 nil.")
 
 (defvar org-export-filter-body-functions nil
   "List of functions applied to transcoded body.
 Each filter is called with three arguments: a string which
-contains no Org syntax, the back-end, as a symbol, and the
+contains no Org syntax, the backend, as a symbol, and the
 communication channel, as a plist.  It must return a string or
 nil.")
 
 (defvar org-export-filter-final-output-functions nil
   "List of functions applied to the transcoded string.
 Each filter is called with three arguments: the full transcoded
-string, the back-end, as a symbol, and the communication channel,
+string, the backend, as a symbol, and the communication channel,
 as a plist.  It must return a string that will be used as the
 final export output.")
 
@@ -2160,176 +2248,176 @@ final export output.")
 (defvar org-export-filter-babel-call-functions nil
   "List of functions applied to a transcoded babel-call.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-center-block-functions nil
   "List of functions applied to a transcoded center block.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-clock-functions nil
   "List of functions applied to a transcoded clock.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-diary-sexp-functions nil
   "List of functions applied to a transcoded diary-sexp.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-drawer-functions nil
   "List of functions applied to a transcoded drawer.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-dynamic-block-functions nil
   "List of functions applied to a transcoded dynamic-block.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-example-block-functions nil
   "List of functions applied to a transcoded example-block.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-export-block-functions nil
   "List of functions applied to a transcoded export-block.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-fixed-width-functions nil
   "List of functions applied to a transcoded fixed-width.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-footnote-definition-functions nil
   "List of functions applied to a transcoded footnote-definition.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-headline-functions nil
   "List of functions applied to a transcoded headline.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-horizontal-rule-functions nil
   "List of functions applied to a transcoded horizontal-rule.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-inlinetask-functions nil
   "List of functions applied to a transcoded inlinetask.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-item-functions nil
   "List of functions applied to a transcoded item.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-keyword-functions nil
   "List of functions applied to a transcoded keyword.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-latex-environment-functions nil
   "List of functions applied to a transcoded latex-environment.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-node-property-functions nil
   "List of functions applied to a transcoded node-property.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-paragraph-functions nil
   "List of functions applied to a transcoded paragraph.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-plain-list-functions nil
   "List of functions applied to a transcoded plain-list.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-planning-functions nil
   "List of functions applied to a transcoded planning.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-property-drawer-functions nil
   "List of functions applied to a transcoded property-drawer.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-quote-block-functions nil
   "List of functions applied to a transcoded quote block.
 Each filter is called with three arguments: the transcoded quote
-data, as a string, the back-end, as a symbol, and the
+data, as a string, the backend, as a symbol, and the
 communication channel, as a plist.  It must return a string or
 nil.")
 
 (defvar org-export-filter-section-functions nil
   "List of functions applied to a transcoded section.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-special-block-functions nil
   "List of functions applied to a transcoded special block.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-src-block-functions nil
   "List of functions applied to a transcoded src-block.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-table-functions nil
   "List of functions applied to a transcoded table.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-table-cell-functions nil
   "List of functions applied to a transcoded table-cell.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-table-row-functions nil
   "List of functions applied to a transcoded table-row.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-verse-block-functions nil
   "List of functions applied to a transcoded verse block.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 
@@ -2338,128 +2426,128 @@ channel, as a plist.  It must return a string or nil.")
 (defvar org-export-filter-bold-functions nil
   "List of functions applied to transcoded bold text.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-code-functions nil
   "List of functions applied to transcoded code text.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-entity-functions nil
   "List of functions applied to a transcoded entity.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-export-snippet-functions nil
   "List of functions applied to a transcoded export-snippet.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-footnote-reference-functions nil
   "List of functions applied to a transcoded footnote-reference.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-inline-babel-call-functions nil
   "List of functions applied to a transcoded inline-babel-call.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-inline-src-block-functions nil
   "List of functions applied to a transcoded inline-src-block.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-italic-functions nil
   "List of functions applied to transcoded italic text.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-latex-fragment-functions nil
   "List of functions applied to a transcoded latex-fragment.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-line-break-functions nil
   "List of functions applied to a transcoded line-break.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-link-functions nil
   "List of functions applied to a transcoded link.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-radio-target-functions nil
   "List of functions applied to a transcoded radio-target.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-statistics-cookie-functions nil
   "List of functions applied to a transcoded statistics-cookie.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-strike-through-functions nil
   "List of functions applied to transcoded strike-through text.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-subscript-functions nil
   "List of functions applied to a transcoded subscript.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-superscript-functions nil
   "List of functions applied to a transcoded superscript.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-target-functions nil
   "List of functions applied to a transcoded target.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-timestamp-functions nil
   "List of functions applied to a transcoded timestamp.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-underline-functions nil
   "List of functions applied to transcoded underline text.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 (defvar org-export-filter-verbatim-functions nil
   "List of functions applied to transcoded verbatim text.
 Each filter is called with three arguments: the transcoded data,
-as a string, the back-end, as a symbol, and the communication
+as a string, the backend, as a symbol, and the communication
 channel, as a plist.  It must return a string or nil.")
 
 
 ;;;; Filters Tools
 ;;
 ;; Internal function `org-export-install-filters' installs filters
-;; hard-coded in back-ends (developer filters) and filters from global
+;; hard-coded in backends (developer filters) and filters from global
 ;; variables (user filters) in the communication channel.
 ;;
 ;; Internal function `org-export-filter-apply-functions' takes care
@@ -2471,7 +2559,7 @@ channel, as a plist.  It must return a string or nil.")
   "Call every function in FILTERS.
 
 Functions are called with three arguments: a value, the export
-back-end name and the communication channel.  First function in
+backend name and the communication channel.  First function in
 FILTERS is called with VALUE as its first argument.  Second
 function in FILTERS is called with the previous result as its
 value, etc.
@@ -2508,7 +2596,7 @@ Return the updated communication channel."
 			 (append (if (listp info-value) info-value
 				   (list info-value))
 				 default-value)))))
-    ;; Prepend back-end specific filters to that list.
+    ;; Prepend backend specific filters to that list.
     (dolist (p (org-export-get-all-filters (plist-get info :back-end)))
       ;; Single values get consed, lists are appended.
       (let ((key (car p)) (value (cdr p)))
@@ -2546,41 +2634,33 @@ Return the updated communication channel."
 ;; associated to the file, that is before parsing.
 ;;
 ;; `org-export-insert-default-template' is a command to insert
-;; a default template (or a back-end specific template) at point or in
+;; a default template (or a backend specific template) at point or in
 ;; current subtree.
+
+(defun org-export--set-variables (variable-alist)
+  "Set buffer-local variables according to VARIABLE-ALIST in current buffer."
+  (pcase-dolist (`(,var . ,val) variable-alist)
+    (set (make-local-variable var) (car val))))
 
 (cl-defun org-export-copy-buffer (&key to-buffer drop-visibility
                                        drop-narrowing drop-contents
                                        drop-locals)
   "Return a copy of the current buffer.
-The copy preserves Org buffer-local variables, visibility and
-narrowing.
+This function calls `org-element-copy-buffer', passing the same
+arguments TO-BUFFER, DROP-VISIBILITY, DROP-NARROWING, DROP-CONTENTS,
+and DROP-LOCALS.
 
-IMPORTANT: The buffer copy may also have `buffer-file-name' copied.
-To prevent Emacs overwriting the original buffer file,
-`write-contents-functions' is set to (always).  Do not alter this
-variable and do not do anything that might alter it (like calling a
-major mode) to prevent data corruption.  Also, do note that Emacs may
-jump into the created buffer if the original file buffer is closed and
-then re-opened.  Making edits in the buffer copy may also trigger
-Emacs save dialog.  Prefer using `org-export-with-buffer-copy' macro
-when possible.
-
-When optional key `:to-buffer' is non-nil, copy into BUFFER.
-
-Optional keys `:drop-visibility', `:drop-narrowing', `:drop-contents',
-and `:drop-locals' are passed to `org-export--generate-copy-script'."
-  (let ((copy-buffer-fun (org-export--generate-copy-script
-                          (current-buffer)
-                          :copy-unreadable 'do-not-check
-                          :drop-visibility drop-visibility
-                          :drop-narrowing drop-narrowing
-                          :drop-contents drop-contents
-                          :drop-locals drop-locals))
-	(new-buf (or to-buffer (generate-new-buffer (buffer-name)))))
-    (with-current-buffer new-buf
-      (funcall copy-buffer-fun)
-      (set-buffer-modified-p nil))
+In addition, buffer-local variables are set according to #+BIND:
+keywords."
+  (let ((new-buf (org-element-copy-buffer
+                  :to-buffer to-buffer
+                  :drop-visibility drop-visibility
+                  :drop-narrowing drop-narrowing
+                  :drop-contents drop-contents
+                  :drop-locals drop-locals)))
+    (let ((bind-variables (org-export--list-bound-variables)))
+      (with-current-buffer new-buf
+        (org-export--set-variables bind-variables)))
     new-buf))
 
 (cl-defmacro org-export-with-buffer-copy ( &rest body
@@ -2589,136 +2669,25 @@ and `:drop-locals' are passed to `org-export--generate-copy-script'."
                                            drop-locals
                                            &allow-other-keys)
   "Apply BODY in a copy of the current buffer.
-The copy preserves local variables, visibility and contents of
-the original buffer.  Point is at the beginning of the buffer
-when BODY is applied.
+This macro is like `org-element-with-buffer-copy', passing the same
+arguments BODY, TO-BUFFER, DROP-VISIBILITY, DROP-NARROWING,
+DROP-CONTENTS, and DROP-LOCALS.
 
-Optional keys can modify what is being copied and the generated buffer
-copy.  `:to-buffer', `:drop-visibility', `:drop-narrowing',
-`:drop-contents', and `:drop-locals' are passed as arguments to
-`org-export-copy-buffer'."
+In addition, buffer-local variables are set according to #+BIND:
+keywords."
   (declare (debug t))
-  (org-with-gensyms (buf-copy)
-    `(let ((,buf-copy (org-export-copy-buffer
-                       :to-buffer ,to-buffer
-                       :drop-visibility ,drop-visibility
-                       :drop-narrowing ,drop-narrowing
-                       :drop-contents ,drop-contents
-                       :drop-locals ,drop-locals)))
-       (unwind-protect
-	   (with-current-buffer ,buf-copy
-	     (goto-char (point-min))
-             (prog1
-	         (progn ,@body)
-               ;; `org-export-copy-buffer' carried the value of
-               ;; `buffer-file-name' from the original buffer.  When not
-               ;; killed, the new buffer copy may become a target of
-               ;; `find-file'.  Prevent this.
-               (setq buffer-file-name nil)))
-	 (and (buffer-live-p ,buf-copy)
-	      ;; Kill copy without confirmation.
-	      (progn (with-current-buffer ,buf-copy
-		       (restore-buffer-modified-p nil))
-                     (unless ,to-buffer
-		       (kill-buffer ,buf-copy))))))))
-
-(cl-defun org-export--generate-copy-script (buffer
-                                            &key
-                                            copy-unreadable
-                                            drop-visibility
-                                            drop-narrowing
-                                            drop-contents
-                                            drop-locals)
-  "Generate a function duplicating BUFFER.
-
-The copy will preserve local variables, visibility, contents and
-narrowing of the original buffer.  If a region was active in
-BUFFER, contents will be narrowed to that region instead.
-
-When optional key `:copy-unreadable' is non-nil, do not ensure that all
-the copied local variables will be readable in another Emacs session.
-
-When optional keys `:drop-visibility', `:drop-narrowing',
-`:drop-contents', or `:drop-locals' are non-nil, do not preserve
-visibility, narrowing, contents, or local variables correspondingly.
-
-The resulting function can be evaluated at a later time, from
-another buffer, effectively cloning the original buffer there.
-
-The function assumes BUFFER's major mode is `org-mode'."
-  (with-current-buffer buffer
-    (let ((str (unless drop-contents (org-with-wide-buffer (buffer-string))))
-          (narrowing
-           (unless drop-narrowing
-             (if (org-region-active-p)
-	         (list (region-beginning) (region-end))
-	       (list (point-min) (point-max)))))
-	  (pos (point))
-	  (varvals
-           (unless drop-locals
-	     (let ((bound-variables (org-export--list-bound-variables))
-		   (varvals nil))
-	       (dolist (entry (buffer-local-variables (buffer-base-buffer)))
-	         (when (consp entry)
-		   (let ((var (car entry))
-		         (val (cdr entry)))
-		     (and (not (memq var org-export-ignored-local-variables))
-			  (or (memq var
-				    '(default-directory
-                                       ;; Required to convert file
-                                       ;; links in the #+INCLUDEd
-                                       ;; files.  See
-                                       ;; `org-export--prepare-file-contents'.
-				       buffer-file-name
-				       buffer-file-coding-system
-                                       ;; Needed to preserve folding state
-                                       char-property-alias-alist))
-			      (assq var bound-variables)
-			      (string-match "^\\(org-\\|orgtbl-\\)"
-					    (symbol-name var)))
-			  ;; Skip unreadable values, as they cannot be
-			  ;; sent to external process.
-			  (or copy-unreadable (not val)
-                              (ignore-errors (read (format "%S" val))))
-			  (push (cons var val) varvals)))))
-               varvals)))
-	  (ols
-           (unless drop-visibility
-	     (let (ov-set)
-	       (dolist (ov (overlays-in (point-min) (point-max)))
-	         (let ((invis-prop (overlay-get ov 'invisible)))
-		   (when invis-prop
-		     (push (list (overlay-start ov) (overlay-end ov)
-			         invis-prop)
-			   ov-set))))
-	       ov-set))))
-      (lambda ()
-	(let ((inhibit-modification-hooks t))
-	  ;; Set major mode. Ignore `org-mode-hook' and other hooks as
-	  ;; they have been run already in BUFFER.
-          (unless (eq major-mode 'org-mode)
-            (delay-mode-hooks
-              (let ((org-inhibit-startup t)) (org-mode))))
-	  ;; Copy specific buffer local variables and variables set
-	  ;; through BIND keywords.
-	  (pcase-dolist (`(,var . ,val) varvals)
-	    (set (make-local-variable var) val))
-	  ;; Whole buffer contents when requested.
-          (when str (erase-buffer) (insert str))
-          ;; Make org-element-cache not complain about changed buffer
-          ;; state.
-          (org-element-cache-reset nil 'no-persistence)
-	  ;; Narrowing.
-          (when narrowing
-	    (apply #'narrow-to-region narrowing))
-	  ;; Current position of point.
-	  (goto-char pos)
-	  ;; Overlays with invisible property.
-	  (pcase-dolist (`(,start ,end ,invis) ols)
-	    (overlay-put (make-overlay start end) 'invisible invis))
-          ;; Never write the buffer copy to disk, despite
-          ;; `buffer-file-name' not being nil.
-          (setq write-contents-functions (list (lambda (&rest _) t))))))))
+  ;; Drop keyword arguments from BODY.
+  (while (keywordp (car body)) (pop body) (pop body))
+  (org-with-gensyms (bind-variables)
+    `(let ((,bind-variables (org-export--list-bound-variables)))
+       (org-element-with-buffer-copy
+        :to-buffer ,to-buffer
+        :drop-visibility ,drop-visibility
+        :drop-narrowing ,drop-narrowing
+        :drop-contents ,drop-contents
+        :drop-locals ,drop-locals
+        (org-export--set-variables ,bind-variables)
+        ,@body))))
 
 (defun org-export--delete-comment-trees ()
   "Delete commented trees and commented inlinetasks in the buffer.
@@ -2730,8 +2699,8 @@ Narrowing, if any, is ignored."
      (while (re-search-forward regexp nil t)
        (let ((element (org-element-at-point)))
 	 (when (org-element-property :commentedp element)
-	   (delete-region (org-element-property :begin element)
-			  (org-element-property :end element))))))))
+	   (delete-region (org-element-begin element)
+			  (org-element-end element))))))))
 
 (defun org-export--prune-tree (data info)
   "Prune non exportable elements from DATA.
@@ -2755,7 +2724,13 @@ from tree."
 		(let ((type (org-element-type data)))
 		  (if (org-export--skip-p data info selected excluded)
 		      (if (memq type '(table-cell table-row)) (push data ignore)
-			(org-element-extract-element data))
+                        (if-let* ((keep-spaces (org-export--keep-spaces data info)))
+			    ;; Keep spaces in place of removed
+			    ;; element, if necessary.
+			    ;; Example: "Foo.[10%] Bar" would become
+			    ;; "Foo.Bar" if we do not keep spaces.
+                            (org-element-set data keep-spaces)
+			  (org-element-extract data)))
 		    (if (and (eq type 'headline)
 			     (eq (plist-get info :with-archived-trees)
 				 'headline)
@@ -2770,26 +2745,26 @@ from tree."
 					  org-element-secondary-value-alist)))
 		      (mapc walk-data (org-element-property p data))))))))
 	   (definitions
-	     ;; Collect definitions before possibly pruning them so as
-	     ;; to avoid parsing them again if they are required.
-	     (org-element-map data '(footnote-definition footnote-reference)
-	       (lambda (f)
-		 (cond
-		  ((eq 'footnote-definition (org-element-type f)) f)
-		  ((and (eq 'inline (org-element-property :type f))
-			(org-element-property :label f))
-		   f)
-		  (t nil))))))
+	    ;; Collect definitions before possibly pruning them so as
+	    ;; to avoid parsing them again if they are required.
+	    (org-element-map data '(footnote-definition footnote-reference)
+	      (lambda (f)
+		(cond
+		 ((org-element-type-p f 'footnote-definition) f)
+		 ((and (eq 'inline (org-element-property :type f))
+		       (org-element-property :label f))
+		  f)
+		 (t nil))))))
     ;; If a select tag is active, also ignore the section before the
     ;; first headline, if any.
     (when selected
       (let ((first-element (car (org-element-contents data))))
-	(when (eq (org-element-type first-element) 'section)
-	  (org-element-extract-element first-element))))
+	(when (org-element-type-p first-element 'section)
+	  (org-element-extract first-element))))
     ;; Prune tree and communication channel.
     (funcall walk-data data)
     (dolist (entry (append
-		    ;; Priority is given to back-end specific options.
+		    ;; Priority is given to backend specific options.
 		    (org-export-get-all-options (plist-get info :back-end))
 		    org-export-options-alist))
       (when (eq (nth 4 entry) 'parse)
@@ -2818,7 +2793,7 @@ a list of footnote definitions or in the widened buffer."
     (let ((known-definitions
 	   (org-element-map tree '(footnote-reference footnote-definition)
 	     (lambda (f)
-	       (and (or (eq (org-element-type f) 'footnote-definition)
+	       (and (or (org-element-type-p f 'footnote-definition)
 			(eq (org-element-property :type f) 'inline))
 		    (org-element-property :label f)))))
 	  ) ;; seen
@@ -2834,27 +2809,27 @@ a list of footnote definitions or in the widened buffer."
     (while undefined
       (let* ((label (pop undefined))
 	     (definition
-	       (cond
-		((cl-some
-		  (lambda (d) (and (equal (org-element-property :label d) label)
-			           d))
-		  definitions))
-		((pcase (org-footnote-get-definition label)
-		   (`(,_ ,beg . ,_)
-		    (org-with-wide-buffer
-		     (goto-char beg)
-		     (let ((datum (org-element-context)))
-		       (if (eq (org-element-type datum) 'footnote-reference)
-			   datum
-			 ;; Parse definition with contents.
-			 (save-restriction
-			   (narrow-to-region
-			    (org-element-property :begin datum)
-			    (org-element-property :end datum))
-			   (org-element-map (org-element-parse-buffer)
-			       'footnote-definition #'identity nil t))))))
-		   (_ nil)))
-		(t (user-error "Definition not found for footnote %s" label)))))
+	      (cond
+	       ((cl-some
+		 (lambda (d) (and (equal (org-element-property :label d) label)
+			     d))
+		 definitions))
+	       ((pcase (org-footnote-get-definition label)
+		  (`(,_ ,beg . ,_)
+		   (org-with-wide-buffer
+		    (goto-char beg)
+		    (let ((datum (org-element-context)))
+		      (if (org-element-type-p datum 'footnote-reference)
+			  datum
+			;; Parse definition with contents.
+			(save-restriction
+			  (narrow-to-region
+			   (org-element-begin datum)
+			   (org-element-end datum))
+			  (org-element-map (org-element-parse-buffer nil nil 'defer)
+			      'footnote-definition #'identity nil t))))))
+		  (_ nil)))
+	       (t (user-error "Definition not found for footnote %s" label)))))
 	(push label defined)
 	(push definition missing-definitions)
 	;; Look for footnote references within DEFINITION, since
@@ -2867,7 +2842,7 @@ a list of footnote definitions or in the widened buffer."
     ;; definitions.  Make sure those are changed into real footnote
     ;; definitions.
     (mapcar (lambda (d)
-	      (if (eq (org-element-type d) 'footnote-definition) d
+	      (if (org-element-type-p d 'footnote-definition) d
 		(let ((label (org-element-property :label d)))
 		  (apply #'org-element-create
 			 'footnote-definition `(:label ,label :post-blank 1)
@@ -2893,13 +2868,13 @@ containing their first reference."
 	     (lambda (h) (and (org-element-property :footnote-section-p h) h))
 	     nil t)))
       (and footnote-section
-	   (apply #'org-element-adopt-elements
+	   (apply #'org-element-adopt
 		  footnote-section
 		  (nreverse definitions)))))
    ;; If there should be a footnote section, create one containing all
    ;; the definitions at the end of the tree.
    (org-footnote-section
-    (org-element-adopt-elements
+    (org-element-adopt
         tree
       (org-element-create 'headline
 			  (list :footnote-section-p t
@@ -2925,14 +2900,14 @@ containing their first reference."
 			(unless (member label seen)
 			  (push label seen)
 			  (let ((definition
-				  (cl-some
-				   (lambda (d)
-				     (and (equal (org-element-property :label d)
-						 label)
-					  d))
-				   definitions)))
-			    (org-element-adopt-elements
-			        (org-element-lineage reference '(section))
+				 (cl-some
+				  (lambda (d)
+				    (and (equal (org-element-property :label d)
+						label)
+					 d))
+				  definitions)))
+			    (org-element-adopt
+			        (org-element-lineage reference 'section)
 			      definition)
 			    ;; Also insert definitions for nested
 			    ;; references, if any.
@@ -2950,7 +2925,7 @@ returned by the function."
     (lambda (datum)
       (let* ((type (org-element-type datum))
 	     (post-blank
-	      (pcase (org-element-property :post-blank datum)
+	      (pcase (org-element-post-blank datum)
 		(`nil nil)
 		(n (make-string n (if (eq type 'latex-environment) ?\n ?\s)))))
 	     (new
@@ -2991,20 +2966,35 @@ returned by the function."
 				       post-blank)))))))))
 	(when new
 	  ;; Splice NEW at DATUM location in parse tree.
-	  (dolist (e new (org-element-extract-element datum))
+	  (dolist (e new (org-element-extract datum))
 	    (unless (equal e "") (org-element-insert-before e datum))))))
     info nil nil t)
   ;; Return modified parse tree.
   data)
+
+(defun org-export--expand-links (tree info)
+  "Modify TREE, expanding link paths according to `:expand-links' in INFO."
+  (when (plist-get info :expand-links)
+    (org-element-map tree 'link
+      (lambda (link)
+        (when (equal "file" (org-element-property :type link))
+          (org-element-put-property
+           link :path
+           (substitute-env-in-file-name
+            (org-element-property :path link)))))
+      info nil nil 'with-affiliated)))
 
 ;;;###autoload
 (defun org-export-as
     (backend &optional subtreep visible-only body-only ext-plist)
   "Transcode current Org buffer into BACKEND code.
 
-BACKEND is either an export back-end, as returned by, e.g.,
+See info node `(org)Advanced Export Configuration' for the details of
+the transcoding process.
+
+BACKEND is either an export backend, as returned by, e.g.,
 `org-export-create-backend', or a symbol referring to
-a registered back-end.
+a registered backend.
 
 If narrowing is active in the current buffer, only transcode its
 narrowed part.
@@ -3052,102 +3042,19 @@ Return code as a string."
 	       (info (org-combine-plists
 		      (org-export--get-export-attributes
 		       backend subtreep visible-only body-only)
-		      (org-export--get-buffer-attributes)))
-	       (parsed-keywords
-	        (delq nil
-		      (mapcar (lambda (o) (and (eq (nth 4 o) 'parse) (nth 1 o)))
-			      (append (org-export-get-all-options backend)
-				      org-export-options-alist))))
-	       tree modified-tick)
+		      (org-export--get-buffer-attributes))))
 	  ;; Update communication channel and get parse tree.  Buffer
 	  ;; isn't parsed directly.  Instead, all buffer modifications
 	  ;; and consequent parsing are undertaken in a temporary copy.
 	  (org-export-with-buffer-copy
            (font-lock-mode -1)
-	   ;; Run first hook with current back-end's name as argument.
-	   (run-hook-with-args 'org-export-before-processing-hook
-			       (org-export-backend-name backend))
-	   (org-export-expand-include-keyword)
-	   (org-export--delete-comment-trees)
-	   (org-macro-initialize-templates org-export-global-macros)
-	   (org-macro-replace-all org-macro-templates parsed-keywords)
-	   ;; Refresh buffer properties and radio targets after previous
-	   ;; potentially invasive changes.
-	   (org-set-regexps-and-options)
-	   (org-update-radio-target-regexp)
-           (setq modified-tick (buffer-chars-modified-tick))
-	   ;;  Possibly execute Babel code.  Re-run a macro expansion
-	   ;;  specifically for {{{results}}} since inline source blocks
-	   ;;  may have generated some more.  Refresh buffer properties
-	   ;;  and radio targets another time.
-	   (when org-export-use-babel
-	     (org-babel-exp-process-buffer)
-	     (org-macro-replace-all '(("results" . "$1")) parsed-keywords)
-             (unless (eq modified-tick (buffer-chars-modified-tick))
-	       (org-set-regexps-and-options)
-	       (org-update-radio-target-regexp))
-             (setq modified-tick (buffer-chars-modified-tick)))
-	   ;; Run last hook with current back-end's name as argument.
-	   ;; Update buffer properties and radio targets one last time
-	   ;; before parsing.
-	   (goto-char (point-min))
-	   (save-excursion
-	     (run-hook-with-args 'org-export-before-parsing-hook
-			         (org-export-backend-name backend)))
-           (unless (eq modified-tick (buffer-chars-modified-tick))
-	     (org-set-regexps-and-options)
-	     (org-update-radio-target-regexp))
-           (setq modified-tick (buffer-chars-modified-tick))
-	   ;; Update communication channel with environment.
-	   (setq info
-	         (org-combine-plists
-		  info (org-export-get-environment backend subtreep ext-plist)))
-           ;; Pre-process citations environment, i.e. install
-	   ;; bibliography list, and citation processor in INFO.
-	   (org-cite-store-bibliography info)
-           (org-cite-store-export-processor info)
-	   ;; De-activate uninterpreted data from parsed keywords.
-	   (dolist (entry (append (org-export-get-all-options backend)
-				  org-export-options-alist))
-	     (pcase entry
-	       (`(,p ,_ ,_ ,_ parse)
-	        (let ((value (plist-get info p)))
-		  (plist-put info
-			     p
-			     (org-export--remove-uninterpreted-data value info))))
-	       (_ nil)))
-	   ;; Install user's and developer's filters.
-	   (setq info (org-export-install-filters info))
-	   ;; Call options filters and update export options.  We do not
-	   ;; use `org-export-filter-apply-functions' here since the
-	   ;; arity of such filters is different.
-	   (let ((backend-name (org-export-backend-name backend)))
-	     (dolist (filter (plist-get info :filter-options))
-	       (let ((result (funcall filter info backend-name)))
-	         (when result (setq info result)))))
-	   ;; Parse buffer.
-	   (setq tree (org-element-parse-buffer nil visible-only))
-	   ;; Prune tree from non-exported elements and transform
-	   ;; uninterpreted elements or objects in both parse tree and
-	   ;; communication channel.
-	   (org-export--prune-tree tree info)
-	   (org-export--remove-uninterpreted-data tree info)
-	   ;; Call parse tree filters.
-	   (setq tree
-	         (org-export-filter-apply-functions
-		  (plist-get info :filter-parse-tree) tree info))
-	   ;; Now tree is complete, compute its properties and add them
-	   ;; to communication channel.
-	   (setq info (org-export--collect-tree-properties tree info))
-           ;; Process citations and bibliography.  Replace each citation
-	   ;; and "print_bibliography" keyword in the parse tree with
-	   ;; the output of the selected citation export processor.
-           (org-cite-process-citations info)
-           (org-cite-process-bibliography info)
+           (setq info (org-export--annotate-info
+                       backend info subtreep visible-only ext-plist))
 	   ;; Eventually transcode TREE.  Wrap the resulting string into
 	   ;; a template.
 	   (let* ((body (org-element-normalize-string
-		         (or (org-export-data tree info) "")))
+		         (or (org-export-data (plist-get info :parse-tree) info)
+                             "")))
 		  (inner-template (cdr (assq 'inner-template
 					     (plist-get info :translate-alist))))
 		  (full-body (org-export-filter-apply-functions
@@ -3161,7 +3068,8 @@ Return code as a string."
                    (if (or (not (functionp template)) body-only) full-body
 	             (funcall template full-body info))))
              ;; Call citation export finalizer.
-             (setq output (org-cite-finalize-export output info))
+             (when (plist-get info :with-cite-processors)
+               (setq output (org-cite-finalize-export output info)))
 	     ;; Remove all text properties since they cannot be
 	     ;; retrieved from an external process.  Finally call
 	     ;; final-output filter and return result.
@@ -3170,13 +3078,133 @@ Return code as a string."
 	       (plist-get info :filter-final-output)
 	       output info)))))))))
 
+(defun org-export--annotate-info (backend info &optional subtreep visible-only ext-plist)
+  "Annotate the INFO plist according to the BACKEND.
+
+This is run in the context of the current buffer.
+
+When optional argument SUBTREEP is non-nil, transcode the
+sub-tree at point, extracting information from the headline
+properties first.
+
+When optional argument VISIBLE-ONLY is non-nil, don't process the
+contents of hidden elements.
+
+Optional argument EXT-PLIST, when provided, is a property list
+with external parameters overriding Org default settings, but
+still inferior to file-local settings."
+  (let ((parsed-keywords
+         (delq nil
+               (mapcar (lambda (o) (and (eq (nth 4 o) 'parse) (nth 1 o)))
+                       (append (org-export-get-all-options backend)
+                               org-export-options-alist))))
+        tree modified-tick)
+    ;; Run first hook with current backend's name as argument.
+    (run-hook-with-args 'org-export-before-processing-functions
+                        (org-export-backend-name backend))
+    (org-export-expand-include-keyword nil nil nil nil (plist-get info :expand-links))
+    (org-export--delete-comment-trees)
+    (when org-export-replace-macros
+      (org-macro-initialize-templates org-export-global-macros)
+      (org-macro-replace-all org-macro-templates parsed-keywords))
+    ;; Refresh buffer properties and radio targets after previous
+    ;; potentially invasive changes.
+    (org-set-regexps-and-options)
+    (org-update-radio-target-regexp)
+    (setq modified-tick (buffer-chars-modified-tick))
+    ;;  Possibly execute Babel code.  Re-run a macro expansion
+    ;;  specifically for {{{results}}} since inline source blocks
+    ;;  may have generated some more.  Refresh buffer properties
+    ;;  and radio targets another time.
+    (when org-export-use-babel
+      (org-babel-exp-process-buffer)
+      (org-macro-replace-all '(("results" . "$1")) parsed-keywords)
+      (unless (eq modified-tick (buffer-chars-modified-tick))
+        (org-set-regexps-and-options)
+        (org-update-radio-target-regexp))
+      (setq modified-tick (buffer-chars-modified-tick)))
+    ;; Run last hook with current backend's name as argument.
+    ;; Update buffer properties and radio targets one last time
+    ;; before parsing.
+    (goto-char (point-min))
+    (save-excursion
+      (run-hook-with-args 'org-export-before-parsing-functions
+                          (org-export-backend-name backend)))
+    (unless (eq modified-tick (buffer-chars-modified-tick))
+      (org-set-regexps-and-options)
+      (org-update-radio-target-regexp))
+    (setq modified-tick (buffer-chars-modified-tick))
+    ;; Update communication channel with environment.
+    (setq info
+          (org-combine-plists
+           info (org-export-get-environment backend subtreep ext-plist)))
+    ;; Pre-process citations environment, i.e. install
+    ;; bibliography list, and citation processor in INFO.
+    (when (plist-get info :with-cite-processors)
+      (org-cite-store-bibliography info)
+      (org-cite-store-export-processor info))
+    ;; De-activate uninterpreted data from parsed keywords.
+    (dolist (entry (append (org-export-get-all-options backend)
+                           org-export-options-alist))
+      (pcase entry
+        (`(,p ,_ ,_ ,_ parse)
+         (let ((value (plist-get info p)))
+           (plist-put info
+                      p
+                      (org-export--remove-uninterpreted-data value info))))
+        (_ nil)))
+    ;; Install user's and developer's filters.
+    (setq info (org-export-install-filters info))
+    ;; Call options filters and update export options.  We do not
+    ;; use `org-export-filter-apply-functions' here since the
+    ;; arity of such filters is different.
+    (let ((backend-name (org-export-backend-name backend)))
+      (dolist (filter (plist-get info :filter-options))
+        (let ((result (funcall filter info backend-name)))
+          (when result (setq info result)))))
+    ;; Parse buffer.
+    (setq tree (org-element-parse-buffer nil visible-only 'defer))
+    ;; Force parsing ALT_TITLE property of headlines.
+    (org-element-map tree '(headline inlinetask)
+      (lambda (h)
+        (when-let* ((alt-title (org-element-property :ALT_TITLE h)))
+          (org-element-put-property
+           h :ALT_TITLE
+           (org-element-parse-secondary-string
+	    alt-title (org-element-restriction 'headline) h))
+          (org-element-put-property
+           h :secondary
+           (cons :ALT_TITLE (org-element-property :secondary h))))))
+    ;; Prune tree from non-exported elements and transform
+    ;; uninterpreted elements or objects in both parse tree and
+    ;; communication channel.
+    (org-export--prune-tree tree info)
+    (org-export--remove-uninterpreted-data tree info)
+    ;; Expand environment variables in link paths.
+    (org-export--expand-links tree info)
+    ;; Call parse tree filters.
+    (setq tree
+          (org-export-filter-apply-functions
+           (plist-get info :filter-parse-tree) tree info))
+    ;; Now tree is complete, compute its properties and add them
+    ;; to communication channel.  This is responsible for setting
+    ;; :parse-tree to TREE.
+    (setq info (org-export--collect-tree-properties tree info))
+    ;; Process citations and bibliography.  Replace each citation
+    ;; and "print_bibliography" keyword in the parse tree with
+    ;; the output of the selected citation export processor.
+    (when (plist-get info :with-cite-processors)
+      (org-cite-process-citations info)
+      (org-cite-process-bibliography info))
+    info))
+
 ;;;###autoload
 (defun org-export-string-as (string backend &optional body-only ext-plist)
   "Transcode STRING into BACKEND code.
 
-BACKEND is either an export back-end, as returned by, e.g.,
+BACKEND is either an export backend, as returned by, e.g.,
 `org-export-create-backend', or a symbol referring to
-a registered back-end.
+a registered backend.
 
 When optional argument BODY-ONLY is non-nil, only return body
 code, without preamble nor postamble.
@@ -3194,9 +3222,9 @@ Return code as a string."
 ;;;###autoload
 (defun org-export-replace-region-by (backend)
   "Replace the active region by its export to BACKEND.
-BACKEND is either an export back-end, as returned by, e.g.,
+BACKEND is either an export backend, as returned by, e.g.,
 `org-export-create-backend', or a symbol referring to
-a registered back-end."
+a registered backend."
   (unless (org-region-active-p) (user-error "No active region to replace"))
   (insert
    (org-export-string-as
@@ -3207,7 +3235,7 @@ a registered back-end."
   "Insert all export keywords with default values at beginning of line.
 
 BACKEND is a symbol referring to the name of a registered export
-back-end, for which specific export options should be added to
+backend, for which specific export options should be added to
 the template, or `default' for default template.  When it is nil,
 the user will be prompted for a category.
 
@@ -3247,7 +3275,7 @@ locally for the subtree through node properties."
          (option (unless (assoc option options)
                    (push (cons option (eval (nth 3 entry) t)) options))))))
     ;; Move to an appropriate location in order to insert options.
-    (unless subtreep (beginning-of-line))
+    (unless subtreep (forward-line 0))
     ;; First (multiple) OPTIONS lines.  Never go past fill-column.
     (when options
       (let ((items
@@ -3267,12 +3295,12 @@ locally for the subtree through node properties."
 		  (cl-incf width (1+ (length item))))))
 	    (insert "\n")))))
     ;; Then the rest of keywords, in the order specified in either
-    ;; `org-export-options-alist' or respective export back-ends.
+    ;; `org-export-options-alist' or respective export backends.
     (dolist (key (nreverse keywords))
       (let ((val (cond ((equal (car key) "DATE")
 			(or (cdr key)
 			    (with-temp-buffer
-			      (org-insert-time-stamp nil))))
+			      (org-insert-timestamp nil))))
 		       ((equal (car key) "TITLE")
 			(or (let ((visited-file
 				   (buffer-file-name (buffer-base-buffer))))
@@ -3287,18 +3315,29 @@ locally for the subtree through node properties."
 		   (downcase (car key))
 		   (if (org-string-nw-p val) (format " %s" val) ""))))))))
 
-(defun org-export-expand-include-keyword (&optional included dir footnotes)
+(defun org-export-expand-include-keyword (&optional included dir footnotes includer-file expand-env)
   "Expand every include keyword in buffer.
+
 Optional argument INCLUDED is a list of included file names along
 with their line restriction, when appropriate.  It is used to
-avoid infinite recursion.  Optional argument DIR is the current
-working directory.  It is used to properly resolve relative
-paths.  Optional argument FOOTNOTES is a hash-table used for
-storing and resolving footnotes.  It is created automatically."
-  (let ((includer-file (buffer-file-name (buffer-base-buffer)))
+avoid infinite recursion.
+
+Optional argument DIR is the current working directory.  It is used to
+properly resolve relative paths.
+
+Optional argument FOOTNOTES is a hash-table used for
+storing and resolving footnotes.  It is created automatically.
+
+Optional argument INCLUDER-FILE is the file path corresponding to the
+buffer contents being included.  It is used when current buffer does
+not have `buffer-file-name' assigned.
+
+When optional argument EXPAND-ENV is non-nil, expand environment
+variables in include file names."
+  (let ((includer-file (or includer-file
+                           (buffer-file-name (buffer-base-buffer))))
 	(case-fold-search t)
 	(file-prefix (make-hash-table :test #'equal))
-	(current-prefix 0)
 	(footnotes (or footnotes (make-hash-table :test #'equal)))
 	(include-re "^[ \t]*#\\+INCLUDE:"))
     ;; If :minlevel is not set the text-property
@@ -3314,128 +3353,198 @@ storing and resolving footnotes.  It is created automatically."
     (goto-char (point-min))
     (while (re-search-forward include-re nil t)
       (unless (org-in-commented-heading-p)
-	(let ((element (save-match-data (org-element-at-point))))
-	  (when (eq (org-element-type element) 'keyword)
-	    (beginning-of-line)
-	    ;; Extract arguments from keyword's value.
-	    (let* ((value (org-element-property :value element))
-		   (ind (org-current-text-indentation))
-		   location
-		   (coding-system-for-read
-		    (or (and (string-match ":coding +\\(\\S-+\\)>" value)
-			     (prog1 (intern (match-string 1 value))
-			       (setq value (replace-match "" nil nil value))))
-			coding-system-for-read))
-		   (file
-		    (and (string-match "^\\(\".+?\"\\|\\S-+\\)\\(?:\\s-+\\|$\\)"
-				       value)
-			 (prog1
-			     (save-match-data
-			       (let ((matched (match-string 1 value))
-                                     stripped)
-				 (when (string-match "\\(::\\(.*?\\)\\)\"?\\'"
-						     matched)
-				   (setq location (match-string 2 matched))
-				   (setq matched
-					 (replace-match "" nil nil matched 1)))
-                                 (setq stripped (org-strip-quotes matched))
-                                 (if (org-url-p stripped)
-                                     stripped
-                                   (expand-file-name stripped dir))))
-                           (setq value (replace-match "" nil nil value)))))
-		   (only-contents
-		    (and (string-match ":only-contents *\\([^: \r\t\n]\\S-*\\)?"
-				       value)
-			 (prog1 (org-not-nil (match-string 1 value))
-			   (setq value (replace-match "" nil nil value)))))
-		   (lines
-		    (and (string-match
-			  ":lines +\"\\([0-9]*-[0-9]*\\)\""
-			  value)
-			 (prog1 (match-string 1 value)
-			   (setq value (replace-match "" nil nil value)))))
-		   (env (cond
-			 ((string-match "\\<example\\>" value) 'literal)
-			 ((string-match "\\<export\\(?: +\\(.*\\)\\)?" value)
-			  'literal)
-			 ((string-match "\\<src\\(?: +\\(.*\\)\\)?" value)
-			  'literal)))
-		   ;; Minimal level of included file defaults to the
-		   ;; child level of the current headline, if any, or
-		   ;; one.  It only applies is the file is meant to be
-		   ;; included as an Org one.
-		   (minlevel
-		    (and (not env)
-			 (if (string-match ":minlevel +\\([0-9]+\\)" value)
-			     (prog1 (string-to-number (match-string 1 value))
-			       (setq value (replace-match "" nil nil value)))
-			   (get-text-property (point)
-					      :org-include-induced-level))))
-		   (args (and (eq env 'literal) (match-string 1 value)))
-		   (block (and (string-match "\\<\\(\\S-+\\)\\>" value)
-			       (match-string 1 value))))
-	      ;; Remove keyword.
-	      (delete-region (point) (line-beginning-position 2))
-	      (cond
-	       ((not file) nil)
-	       ((and (not (org-url-p file)) (not (file-readable-p file)))
-		(error "Cannot include file %s" file))
-	       ;; Check if files has already been parsed.  Look after
-	       ;; inclusion lines too, as different parts of the same
-	       ;; file can be included too.
-	       ((member (list file lines) included)
-		(error "Recursive file inclusion: %s" file))
-	       (t
-		(cond
-		 ((eq env 'literal)
-		  (insert
-		   (let ((ind-str (make-string ind ?\s))
-			 (arg-str (if (stringp args) (format " %s" args) ""))
-			 (contents
-			  (org-escape-code-in-string
-			   (org-export--prepare-file-contents file lines))))
-		     (format "%s#+BEGIN_%s%s\n%s%s#+END_%s\n"
-			     ind-str block arg-str contents ind-str block))))
-		 ((stringp block)
-		  (insert
-		   (let ((ind-str (make-string ind ?\s))
-			 (contents
-			  (org-export--prepare-file-contents file lines)))
-		     (format "%s#+BEGIN_%s\n%s%s#+END_%s\n"
-			     ind-str block contents ind-str block))))
-		 (t
-		  (insert
-		   (with-temp-buffer
-		     (let ((org-inhibit-startup t)
-			   (lines
-			    (if location
-				(org-export--inclusion-absolute-lines
-				 file location only-contents lines)
-			      lines)))
-		       (org-mode)
-		       (insert
-			(org-export--prepare-file-contents
-			 file lines ind minlevel
-			 (or (gethash file file-prefix)
-			     (puthash file
-				      (cl-incf current-prefix)
-				      file-prefix))
-			 footnotes
-			 includer-file)))
-		     (org-export-expand-include-keyword
-		      (cons (list file lines) included)
-                      (unless (org-url-p file)
-                        (file-name-directory file))
-                      footnotes)
-		     (buffer-string)))))
-		;; Expand footnotes after all files have been
-		;; included.  Footnotes are stored at end of buffer.
-		(unless included
-		  (org-with-wide-buffer
-		   (goto-char (point-max))
-		   (maphash (lambda (k v)
-			      (insert (format "\n[fn:%s] %s\n" k v)))
-			    footnotes))))))))))))
+        (let ((element (org-element-at-point)))
+          (when (org-element-type-p element 'keyword)
+            (forward-line 0)
+            ;; Extract arguments from keyword's value.
+            (let* ((indentation (org-current-text-indentation))
+                   (value (org-element-property :value element))
+                   (parameters (org-export-parse-include-value value dir))
+                   (file (if expand-env
+                             (substitute-env-in-file-name
+                              (plist-get parameters :file))
+                           (plist-get parameters :file))))
+              ;; Remove keyword.
+              (delete-region (point) (line-beginning-position 2))
+              (cond
+               ((not file)) ; Do nothing.
+               ((and (not (org-url-p file))
+                     (not (file-readable-p file)))
+                (error "Cannot include file %s" file))
+               ;; Check if files has already been parsed.  Look after
+               ;; inclusion lines too, as different parts of the same
+               ;; file can be included too.
+               ((member (list file (plist-get parameters :lines)) included)
+                (error "Recursive file inclusion: %s" file))
+               (t
+                (org-export--blindly-expand-include
+                 parameters
+                 :includer-file includer-file
+                 :file-prefix file-prefix
+                 :footnotes footnotes
+                 :already-included included
+                 :expand-env expand-env
+                 :indentation indentation)
+                ;; Expand footnotes after all files have been
+                ;; included.  Footnotes are stored at end of buffer.
+                (unless included
+                  (org-with-wide-buffer
+                   (goto-char (point-max))
+                   (maphash (lambda (k v)
+                              (insert (format "\n[fn:%s] %s\n" k v)))
+                            footnotes))))))))))))
+
+(defun org-export-parse-include-value (value &optional dir)
+  "Extract the various parameters from #+include: VALUE.
+
+More specifically, this extracts the following parameters to a
+plist: :file, :coding-system, :location, :only-contents, :lines,
+:env, :minlevel, :args, and :block.
+
+The :file parameter is expanded relative to DIR.
+
+The :file, :block, and :args parameters are extracted
+positionally, while the remaining parameters are extracted as
+plist-style keywords.
+
+Any remaining unmatched content is passed through
+`org-babel-parse-header-arguments' (without evaluation) and
+provided as the :unmatched parameter."
+  (let* (location
+         (coding-system
+          (and (string-match ":coding +\\(\\S-+\\)>" value)
+               (prog1 (intern (match-string 1 value))
+                 (setq value (replace-match "" nil nil value)))))
+         (file
+          (and (string-match "^\\(\".+?\"\\|\\S-+\\)\\(?:\\s-+\\|$\\)" value)
+               (let ((matched (match-string 1 value)) stripped)
+                 (setq value (replace-match "" nil nil value))
+                 (when (string-match "\\(::\\(.*?\\)\\)\"?\\'"
+                                     matched)
+                   (setq location (match-string 2 matched))
+                   (setq matched
+                         (replace-match "" nil nil matched 1)))
+                 (setq stripped (org-strip-quotes matched))
+                 (if (org-url-p stripped)
+                     stripped
+                   (expand-file-name stripped dir)))))
+         (only-contents
+          (and (string-match ":only-contents *\\([^: \r\t\n]\\S-*\\)?"
+                             value)
+               (prog1 (org-not-nil (match-string 1 value))
+                 (setq value (replace-match "" nil nil value)))))
+         (lines
+          (and (string-match
+                ":lines +\"\\([0-9]*-[0-9]*\\)\""
+                value)
+               (prog1 (match-string 1 value)
+                 (setq value (replace-match "" nil nil value)))))
+         (env (cond
+               ((string-match "\\<example\\>" value) 'literal)
+               ((string-match "\\<export\\(?: +\\(.*\\)\\)?" value)
+                'literal)
+               ((string-match "\\<src\\(?: +\\(.*\\)\\)?" value)
+                'literal)))
+         ;; Minimal level of included file defaults to the
+         ;; child level of the current headline, if any, or
+         ;; one.  It only applies is the file is meant to be
+         ;; included as an Org one.
+         (minlevel
+          (and (not env)
+               (if (string-match ":minlevel +\\([0-9]+\\)" value)
+                   (prog1 (string-to-number (match-string 1 value))
+                     (setq value (replace-match "" nil nil value)))
+                 (get-text-property (point)
+                                    :org-include-induced-level))))
+         (args (and (eq env 'literal)
+                    (prog1 (match-string 1 value)
+                      (when (match-string 1 value)
+                        (setq value (replace-match "" nil nil value 1))))))
+         (block (and (or (string-match "\"\\(\\S-+\\)\"" value)
+                         (string-match "\\<\\(\\S-+\\)\\>" value))
+                     (or (= (match-beginning 0) 0)
+                         (not (= ?: (aref value (1- (match-beginning 0))))))
+                     (prog1 (match-string 1 value)
+                       (setq value (replace-match "" nil nil value))))))
+    (list :file file
+          :coding-system coding-system
+          :location location
+          :only-contents only-contents
+          :lines lines
+          :env env
+          :minlevel minlevel
+          :args args
+          :block block
+          :unmatched (org-babel-parse-header-arguments value t))))
+
+(cl-defun org-export--blindly-expand-include
+    (parameters
+     &key includer-file file-prefix footnotes
+     already-included expand-env indentation)
+  "Unconditionally include reference defined by PARAMETERS in the buffer.
+PARAMETERS is a plist of the form returned by `org-export-parse-include-value'.
+
+INCLUDER-FILE is a path to the file where the include keyword is
+being expanded.  FILE-PREFIX is a hash-table of file and
+prefixes, which can be provided to ensure consistent prefixing.
+FOOTNOTES is a hash-table for storing and resolving footnotes,
+which when provided allows footnotes to be handled appropriately.
+ALREADY-INCLUDED is a list of included names along with their
+line restriction which prevents recursion.  EXPAND-ENV is a flag to
+expand environment variables for #+INCLUDE keywords in the included
+file.  INDENTATION is the common indentation to be added."
+  (let* ((coding-system-for-read
+          (or (plist-get parameters :coding-system)
+              coding-system-for-read))
+         (file (plist-get parameters :file))
+         (lines (plist-get parameters :lines))
+         (args (plist-get parameters :args))
+         (block (plist-get parameters :block))
+         (ind indentation))
+    (cond
+     ((eq (plist-get parameters :env) 'literal)
+      (insert
+       (let ((ind-str (make-string ind ?\s))
+             (arg-str (if (stringp args) (format " %s" args) ""))
+             (contents
+              (org-escape-code-in-string
+               (org-export--prepare-file-contents file lines))))
+         (format "%s#+BEGIN_%s%s\n%s%s#+END_%s\n"
+                 ind-str block arg-str contents ind-str block))))
+     ((stringp block)
+      (insert
+       (let ((ind-str (make-string ind ?\s))
+             (contents
+              (org-export--prepare-file-contents file lines)))
+         (format "%s#+BEGIN_%s\n%s%s#+END_%s\n"
+                 ind-str block contents ind-str block))))
+     (t
+      (insert
+       (with-temp-buffer
+         (let ((org-inhibit-startup t)
+               (lines
+                (if-let* ((location (plist-get parameters :location)))
+                    (org-export--inclusion-absolute-lines
+                     file location
+                     (plist-get parameters :only-contents)
+                     lines)
+                  lines)))
+           (org-mode)
+           (insert
+            (org-export--prepare-file-contents
+             file lines ind (plist-get parameters :minlevel)
+             (and file-prefix
+                  (or (gethash file file-prefix)
+                      (puthash file
+                               (hash-table-count file-prefix)
+                               file-prefix)))
+             footnotes includer-file)))
+         (org-export-expand-include-keyword
+          (cons (list file lines) already-included)
+          (unless (org-url-p file)
+            (file-name-directory file))
+          footnotes includer-file expand-env)
+         (buffer-string)))))))
 
 (defun org-export--inclusion-absolute-lines (file location only-contents lines)
   "Resolve absolute lines for an included file with file-link.
@@ -3460,12 +3569,12 @@ Return a string of lines to be included in the format expected by
        (error "%s for %s::%s" (error-message-string err) file location)))
     (let* ((element (org-element-at-point))
 	   (contents-begin
-	    (and only-contents (org-element-property :contents-begin element))))
+	    (and only-contents (org-element-contents-begin element))))
       (narrow-to-region
-       (or contents-begin (org-element-property :begin element))
+       (or contents-begin (org-element-begin element))
        (org-element-property (if contents-begin :contents-end :end) element))
       (when (and only-contents
-		 (memq (org-element-type element) '(headline inlinetask)))
+		 (org-element-type-p element '(headline inlinetask)))
 	;; Skip planning line and property-drawer.
 	(goto-char (point-min))
 	(when (looking-at-p org-planning-line-re) (forward-line))
@@ -3474,7 +3583,7 @@ Return a string of lines to be included in the format expected by
 	(narrow-to-region (point) (point-max))))
     (when lines
       (org-skip-whitespace)
-      (beginning-of-line)
+      (forward-line 0)
       (let* ((lines (split-string lines "-"))
 	     (lbeg (string-to-number (car lines)))
 	     (lend (string-to-number (cadr lines)))
@@ -3512,18 +3621,18 @@ Move point after the link."
     (if (or (not (string= "file" (org-element-property :type link)))
 	    (file-remote-p path)
 	    (file-name-absolute-p path))
-	(goto-char (org-element-property :end link))
+	(goto-char (org-element-end link))
       (let ((new-path (file-relative-name (expand-file-name path file-dir)
 					  includer-dir))
 	    (new-link (org-element-copy link)))
 	(org-element-put-property new-link :path new-path)
-	(when (org-element-property :contents-begin link)
-	  (org-element-adopt-elements new-link
+	(when (org-element-contents-begin link)
+	  (org-element-adopt new-link
 	    (buffer-substring
-	     (org-element-property :contents-begin link)
-	     (org-element-property :contents-end link))))
-	(delete-region (org-element-property :begin link)
-		       (org-element-property :end link))
+	     (org-element-contents-begin link)
+	     (org-element-contents-end link))))
+	(delete-region (org-element-begin link)
+		       (org-element-end link))
 	(insert (org-element-interpret-data new-link))))))
 
 (defun org-export--prepare-file-contents
@@ -3582,18 +3691,18 @@ is to happen."
 	    (while (re-search-forward org-link-any-re nil t)
 	      (let ((link (save-excursion
 			    (forward-char -1)
-			    (save-match-data (org-element-context)))))
-		(when (eq 'link (org-element-type link))
+			    (org-element-context))))
+		(when (org-element-type-p link 'link)
 		  ;; Look for file links within link's description.
 		  ;; Org doesn't support such construct, but
 		  ;; `org-export-insert-image-links' may activate
 		  ;; them.
 		  (let ((contents-begin
-			 (org-element-property :contents-begin link))
-			(begin (org-element-property :begin link)))
+			 (org-element-contents-begin link))
+			(begin (org-element-begin link)))
 		    (when contents-begin
 		      (save-excursion
-			(goto-char (org-element-property :contents-end link))
+			(goto-char (org-element-contents-end link))
 			(while (re-search-backward regexp contents-begin t)
 			  (save-match-data
 			    (org-export--update-included-link
@@ -3609,7 +3718,7 @@ is to happen."
     ;; override blank lines in included file.
     (goto-char (point-min))
     (org-skip-whitespace)
-    (beginning-of-line)
+    (forward-line 0)
     (delete-region (point-min) (point))
     (goto-char (point-max))
     (skip-chars-backward " \r\t\n")
@@ -3625,8 +3734,8 @@ is to happen."
 	(while (not (or (eobp) (looking-at org-outline-regexp-bol)))
 	  ;; Do not move footnote definitions out of column 0.
 	  (unless (and (looking-at org-footnote-definition-re)
-		       (eq (org-element-type (org-element-at-point))
-			   'footnote-definition))
+		       (org-element-type-p
+                        (org-element-at-point) 'footnote-definition))
 	    (insert ind-str))
 	  (forward-line))))
     ;; When MINLEVEL is specified, compute minimal level for headlines
@@ -3664,7 +3773,7 @@ is to happen."
 	     (lambda (f old new)
 	       ;; Replace OLD label with NEW in footnote F.
 	       (save-excursion
-		 (goto-char (+ (org-element-property :begin f) 4))
+		 (goto-char (+ (org-element-begin f) 4))
 		 (looking-at (regexp-quote old))
 		 (replace-match new))))
 	    (seen-alist))
@@ -3673,8 +3782,8 @@ is to happen."
 	  (let ((footnote (save-excursion
 			    (backward-char)
 			    (org-element-context))))
-	    (when (memq (org-element-type footnote)
-			'(footnote-definition footnote-reference))
+	    (when (org-element-type-p
+                   footnote '(footnote-definition footnote-reference))
 	      (let* ((label (org-element-property :label footnote)))
 		;; Update the footnote-reference at point and collect
 		;; the new label, which is only used for footnotes
@@ -3709,10 +3818,10 @@ See also `org-export-copy-to-kill-ring'."
 
 
 
-;;; Tools For Back-Ends
+;;; Tools For Backends
 ;;
 ;; A whole set of tools is available to help build new exporters.  Any
-;; function general enough to have its use across many back-ends
+;; function general enough to have its use across many backends
 ;; should be added here.
 
 ;;;; For Affiliated Keywords
@@ -3777,23 +3886,24 @@ Caption lines are separated by a white space."
 	(`nil nil)
 	(c
 	 (setq caption
-	       (nconc (list " ")
-		      (copy-sequence c) caption)))))
-    (cdr caption)))
+               (if caption
+	           (nconc caption (list " ") (copy-sequence c))
+                 (copy-sequence c))))))
+    caption))
 
 
-;;;; For Derived Back-ends
+;;;; For Derived Backends
 ;;
 ;; `org-export-with-backend' is a function allowing to locally use
-;; another back-end to transcode some object or element.  In a derived
-;; back-end, it may be used as a fall-back function once all specific
+;; another backend to transcode some object or element.  In a derived
+;; backend, it may be used as a fall-back function once all specific
 ;; cases have been treated.
 
 (defun org-export-with-backend (backend data &optional contents info)
   "Call a transcoder from BACKEND on DATA.
-BACKEND is an export back-end, as returned by, e.g.,
+BACKEND is an export backend, as returned by, e.g.,
 `org-export-create-backend', or a symbol referring to
-a registered back-end.  DATA is an Org element, object, secondary
+a registered backend.  DATA is an Org element, object, secondary
 string or string.  CONTENTS, when non-nil, is the transcoded
 contents of DATA element, as a string.  INFO, when non-nil, is
 the communication channel used for export, as a plist."
@@ -3811,7 +3921,7 @@ the communication channel used for export, as a plist."
 		    :back-end backend
 		    :translate-alist all-transcoders
 		    :exported-data (make-hash-table :test #'eq :size 401)))))
-	;; `:internal-references' are shared across back-ends.
+	;; `:internal-references' are shared across backends.
 	(prog1 (if (eq type 'plain-text)
 		   (funcall transcoder data new-info)
 		 (funcall transcoder data contents new-info))
@@ -3821,20 +3931,20 @@ the communication channel used for export, as a plist."
 
 ;;;; For Export Snippets
 ;;
-;; Every export snippet is transmitted to the back-end.  Though, the
+;; Every export snippet is transmitted to the backend.  Though, the
 ;; latter will only retain one type of export-snippet, ignoring
-;; others, based on the former's target back-end.  The function
-;; `org-export-snippet-backend' returns that back-end for a given
+;; others, based on the former's target backend.  The function
+;; `org-export-snippet-backend' returns that backend for a given
 ;; export-snippet.
 
 (defun org-export-snippet-backend (export-snippet)
-  "Return EXPORT-SNIPPET targeted back-end as a symbol.
+  "Return EXPORT-SNIPPET targeted backend as a symbol.
 Translation, with `org-export-snippet-translation-alist', is
 applied."
-  (let ((back-end (org-element-property :back-end export-snippet)))
+  (let ((backend (org-element-property :back-end export-snippet)))
     (intern
-     (or (cdr (assoc back-end org-export-snippet-translation-alist))
-	 back-end))))
+     (or (cdr (assoc backend org-export-snippet-translation-alist))
+	 backend))))
 
 
 ;;;; For Footnotes
@@ -3845,7 +3955,7 @@ applied."
 ;; transcoded data.
 ;;
 ;; `org-export-footnote-first-reference-p' is a predicate used by some
-;; back-ends, when they need to attach the footnote definition only to
+;; backends, when they need to attach the footnote definition only to
 ;; the first occurrence of the corresponding label.
 ;;
 ;; `org-export-get-footnote-definition' and
@@ -4113,7 +4223,7 @@ inherited from parent headlines and FILETAGS keywords."
      (let ((current-tag-list (org-element-property :tags element)))
        (dolist (parent (org-element-lineage element))
 	 (dolist (tag (org-element-property :tags parent))
-	   (when (and (memq (org-element-type parent) '(headline inlinetask))
+	   (when (and (org-element-type-p parent '(headline inlinetask))
 		      (not (member tag current-tag-list)))
 	     (push tag current-tag-list))))
        ;; Add FILETAGS keywords and return results.
@@ -4129,15 +4239,10 @@ If optional argument INHERITED is non-nil, the value can be
 inherited from a parent headline.
 
 Return value is a string or nil."
-  (let ((headline (if (eq (org-element-type datum) 'headline) datum
-		    (org-export-get-parent-headline datum))))
+  (let ((headline (if (org-element-type-p datum 'headline) datum
+		    (org-element-lineage datum 'headline))))
     (if (not inherited) (org-element-property property datum)
-      (let ((parent headline))
-	(catch 'found
-	  (while parent
-	    (when (plist-member (nth 1 parent) property)
-	      (throw 'found (org-element-property property parent)))
-	    (setq parent (org-element-property :parent parent))))))))
+      (org-element-property-inherited property headline 'with-self nil nil t))))
 
 (defun org-export-get-category (blob info)
   "Return category for element or object BLOB.
@@ -4160,18 +4265,17 @@ fail, the fall-back value is \"???\"."
 (defun org-export-get-alt-title (headline _)
   "Return alternative title for HEADLINE, as a secondary string.
 If no optional title is defined, fall-back to the regular title."
-  (let ((alt (org-element-property :ALT_TITLE headline)))
-    (if alt (org-element-parse-secondary-string
-	     alt (org-element-restriction 'headline) headline)
-      (org-element-property :title headline))))
+  (or (org-element-property :ALT_TITLE headline)
+      (org-element-property :title headline)))
 
 (defun org-export-first-sibling-p (blob info)
   "Non-nil when BLOB is the first sibling in its parent.
 BLOB is an element or an object.  If BLOB is a headline, non-nil
 means it is the first sibling in the sub-tree.  INFO is a plist
 used as a communication channel."
-  (memq (org-element-type (org-export-get-previous-element blob info))
-	'(nil section)))
+  (org-element-type-p
+   (org-export-get-previous-element blob info)
+   '(nil section)))
 
 (defun org-export-last-sibling-p (datum info)
   "Non-nil when DATUM is the last sibling in its parent.
@@ -4179,7 +4283,7 @@ DATUM is an element or an object.  INFO is a plist used as
 a communication channel."
   (let ((next (org-export-get-next-element datum info)))
     (or (not next)
-	(and (eq 'headline (org-element-type datum))
+	(and (org-element-type-p datum 'headline)
 	     (> (org-element-property :level datum)
 		(org-element-property :level next))))))
 
@@ -4205,7 +4309,7 @@ meant to be translated with `org-export-data' or alike."
     (cond ((not date) nil)
 	  ((and fmt
 		(not (cdr date))
-		(eq (org-element-type (car date)) 'timestamp))
+		(org-element-type-p (car date) 'timestamp))
 	   (org-format-timestamp (car date) fmt))
 	  (t date))))
 
@@ -4249,11 +4353,11 @@ meant to be translated with `org-export-data' or alike."
   "Try exporting LINK object with a dedicated function.
 
 DESC is its description, as a string, or nil.  BACKEND is the
-back-end used for export, as a symbol.
+backend used for export, as a symbol.
 
 Return output as a string, or nil if no protocol handles LINK.
 
-A custom protocol has precedence over regular back-end export.
+A custom protocol has precedence over regular backend export.
 The function ignores links with an implicit type (e.g.,
 \"custom-id\")."
   (let ((type (org-element-property :type link)))
@@ -4307,13 +4411,13 @@ This only applies to links without a description."
   "Insert image links in DATA.
 
 Org syntax does not support nested links.  Nevertheless, some
-export back-ends support images as descriptions of links.  Since
+export backends support images as descriptions of links.  Since
 images are really links to image files, we need to make an
 exception about links nesting.
 
 This function recognizes links whose contents are really images
 and turn them into proper nested links.  It is meant to be used
-as a parse tree filter in back-ends supporting such constructs.
+as a parse tree filter in backends supporting such constructs.
 
 DATA is a parse tree.  INFO is the current state of the export
 process, as a plist.
@@ -4340,8 +4444,8 @@ Return modified DATA."
 				    (string-match-p (cdr rule) path)))
 			     (or rules org-export-default-inline-image-rule))
 		;; Replace contents with image link.
-		(org-element-adopt-elements
-		    (org-element-set-contents l nil)
+		(org-element-adopt
+		    (org-element-set-contents l)
 		  (with-temp-buffer
 		    (save-excursion (insert contents))
 		    (org-element-link-parser))))))))
@@ -4394,13 +4498,14 @@ A search cell follows the pattern (TYPE . SEARCH) where
     - NAME or RESULTS affiliated keyword if TYPE is `other'.
 
 A search cell is the internal representation of a fuzzy link.  It
-ignores white spaces and statistics cookies, if applicable."
+ignores case, white spaces, and statistics cookies, if applicable."
   (pcase (org-element-type datum)
     (`headline
-     (let ((title (split-string
-		   (replace-regexp-in-string
-		    "\\[[0-9]*\\(?:%\\|/[0-9]*\\)\\]" " "
-		    (org-element-property :raw-value datum)))))
+     (let ((title (mapcar #'upcase
+                          (split-string
+		           (replace-regexp-in-string
+		            "\\[[0-9]*\\(?:%\\|/[0-9]*\\)\\]" " "
+		            (org-element-property :raw-value datum))))))
        (delq nil
 	     (list
 	      (cons 'headline title)
@@ -4408,7 +4513,9 @@ ignores white spaces and statistics cookies, if applicable."
 	      (let ((custom-id (org-element-property :custom-id datum)))
 		(and custom-id (cons 'custom-id custom-id)))))))
     (`target
-     (list (cons 'target (split-string (org-element-property :value datum)))))
+     (list (cons 'target
+                 (mapcar #'upcase
+                         (split-string (org-element-property :value datum))))))
     ((and (let name (or (org-element-property :name datum)
                         (car (org-element-property :results datum))))
 	  (guard name))
@@ -4419,12 +4526,19 @@ ignores white spaces and statistics cookies, if applicable."
   "Return search cells associated to string S.
 S is either the path of a fuzzy link or a search option, i.e., it
 tries to match either a headline (through custom ID or title),
-a target or a named element."
+a target or a named element.
+
+The title match is case-insensitive."
   (pcase (string-to-char s)
-    (?* (list (cons 'headline (split-string (substring s 1)))))
+    (?* (list (cons 'headline (mapcar #'upcase (split-string (substring s 1))))))
     (?# (list (cons 'custom-id (substring s 1))))
     ((let search (split-string s))
-     (list (cons 'target search) (cons 'other search)))))
+     (cl-remove-duplicates
+      (list (cons 'target search)
+            (cons 'other search)
+            (cons 'target (mapcar #'upcase search))
+            (cons 'other (mapcar #'upcase search)))
+      :test #'equal))))
 
 (defun org-export-match-search-cell-p (datum cells)
   "Non-nil when DATUM matches search cells CELLS.
@@ -4452,7 +4566,7 @@ Return value can be an object or an element:
 - Otherwise, throw an error.
 
 PSEUDO-TYPES are pseudo-elements types, i.e., elements defined
-specifically in an export back-end, that could have a name
+specifically in an export backend, that could have a name
 affiliated keyword.
 
 Assume LINK type is \"fuzzy\".  White spaces are not
@@ -4491,7 +4605,7 @@ significant."
 	 ;; Matching both a name and a target is not valid, and
 	 ;; therefore undefined.
 	 (or (cl-some (lambda (datum)
-			(and (not (eq (org-element-type datum) 'headline))
+			(and (not (org-element-type-p datum 'headline))
 			     datum))
 		      matches)
 	     (car matches))
@@ -4609,7 +4723,6 @@ Return value can be an object or an element:
         (org-persist-register location-type path
                               :write-immediately t))))
 
-(require 'subr-x) ;; FIXME: For `thread-first' in Emacs 26.
 (defun org-export-link-localise (link)
   "Convert remote LINK to local link.
 If LINK refers to a remote resource, modify it to point to a local
@@ -4693,7 +4806,7 @@ matching DATUM before creating a new reference."
 	       ;; unique, e.g., there might be duplicate custom ID or
 	       ;; two headings with the same title in the file.
 	       ;;
-	       ;; As a consequence, before re-using any reference to
+	       ;; As a consequence, before reusing any reference to
 	       ;; an element or object, we check that it doesn't refer
 	       ;; to a previous element or object.
 	       (new (or (cl-some
@@ -4741,7 +4854,7 @@ case, return the sequence number of ELEMENT among elements or
 objects of the same type."
   ;; Ordinal of a target object refer to the ordinal of the closest
   ;; table, item, or headline containing the object.
-  (when (eq (org-element-type element) 'target)
+  (when (org-element-type-p element 'target)
     (setq element
 	  (org-element-lineage
 	   element
@@ -4752,7 +4865,7 @@ objects of the same type."
     ;; Special case 2: An item returns its number as a list.
     (item (let ((struct (org-element-property :structure element)))
 	    (org-list-get-item-number
-	     (org-element-property :begin element)
+	     (org-element-begin element)
 	     struct
 	     (org-list-prevs-alist struct)
 	     (org-list-parents-alist struct))))
@@ -4767,7 +4880,10 @@ objects of the same type."
 	 (lambda (el)
            (let ((cached (org-element-property :org-export--counter el)))
 	     (cond
-	      ((eq element el) (1+ counter))
+	      ((and (eq element el)
+                    (or (not predicate)
+                        (funcall predicate el info)))
+               (1+ counter))
               ;; Use cached result.
               ((and cached
                     (equal predicate (car cached))
@@ -4789,13 +4905,13 @@ objects of the same type."
 ;;;; For Raw objects
 ;;
 ;; `org-export-raw-string' builds a pseudo-object out of a string
-;; that any export back-end returns as-is.
+;; that any export backend returns as-is.
 
 ;;;###autoload
 (defun org-export-raw-string (s)
   "Return a raw object containing string S.
 A raw string is exported as-is, with no additional processing
-from the export back-end."
+from the export backend."
   (unless (stringp s) (error "Wrong raw contents type: %S" s))
   (org-element-create 'raw nil s))
 
@@ -4867,9 +4983,7 @@ reference on that line (string)."
 	 ;; to the code proper.
 	 (code (replace-regexp-in-string
 		"\n\\'" ""
-		(if (or org-src-preserve-indentation
-			(org-element-property :preserve-indent element))
-		    value
+		(if (org-src-preserve-indentation-p element) value
 		  (org-remove-indentation value))))
 	 ;; Build a regexp matching a loc with a reference.
 	 (ref-re (org-src-coderef-regexp (org-src-coderef-format element))))
@@ -5039,8 +5153,7 @@ A table has a header when it contains at least two row groups."
 		 cache)))))
 
 (defun org-export-table-row-is-special-p (table-row _)
-  "Non-nil if TABLE-ROW is considered special.
-All special rows will be ignored during export."
+  "Non-nil if TABLE-ROW is considered special."
   (when (eq (org-element-property :type table-row) 'standard)
     (let ((first-cell (org-element-contents
 		       (car (org-element-contents table-row)))))
@@ -5051,7 +5164,7 @@ All special rows will be ignored during export."
        ;; ... the table contains a special column and the row start
        ;; with a marking character among, "^", "_", "$" or "!",
        (and (org-export-table-has-special-column-p
-	     (org-export-get-parent table-row))
+	     (org-element-parent table-row))
 	    (member first-cell '(("^") ("_") ("$") ("!"))))
        ;; ... it contains only alignment cookies and empty cells.
        (let ((special-row-p 'empty))
@@ -5087,7 +5200,7 @@ header."
 	;; First time a row is queried, populate cache with all the
 	;; rows from the table.
 	(let ((group 0) row-flag)
-	  (org-element-map (org-export-get-parent table-row) 'table-row
+	  (org-element-map (org-element-parent table-row) 'table-row
 	    (lambda (row)
 	      (if (eq (org-element-property :type row) 'rule)
 		  (setq row-flag nil)
@@ -5103,8 +5216,8 @@ INFO is a plist used as the communication channel.
 
 Return value is the width given by the last width cookie in the
 same column as TABLE-CELL, or nil."
-  (let* ((row (org-export-get-parent table-cell))
-	 (table (org-export-get-parent row))
+  (let* ((row (org-element-parent table-cell))
+	 (table (org-element-parent row))
 	 (cells (org-element-contents row))
 	 (columns (length cells))
 	 (column (- columns (length (memq table-cell cells))))
@@ -5152,8 +5265,8 @@ column (see `org-table-number-fraction' for more information).
 Possible values are `left', `right' and `center'."
   ;; Load `org-table-number-fraction' and `org-table-number-regexp'.
   (require 'org-table)
-  (let* ((row (org-export-get-parent table-cell))
-	 (table (org-export-get-parent row))
+  (let* ((row (org-element-parent table-cell))
+	 (table (org-element-parent row))
 	 (cells (org-element-contents row))
 	 (columns (length cells))
 	 (column (- columns (length (memq table-cell cells))))
@@ -5177,7 +5290,7 @@ Possible values are `left', `right' and `center'."
 	      (total-cells 0)
 	      cookie-align
 	      previous-cell-number-p)
-	  (dolist (row (org-element-contents (org-export-get-parent row)))
+	  (dolist (row (org-element-contents (org-element-parent row)))
 	    (cond
 	     ;; In a special row, try to find an alignment cookie at
 	     ;; COLUMN.
@@ -5236,8 +5349,8 @@ Return value is a list of symbols, or nil.  Possible values are:
 row (resp. last row) of the table, ignoring table rules, if any.
 
 Returned borders ignore special rows."
-  (let* ((row (org-export-get-parent table-cell))
-	 (table (org-export-get-parent-table table-cell))
+  (let* ((row (org-element-parent table-cell))
+	 (table (org-element-lineage table-cell 'table))
 	 borders)
     ;; Top/above border?  TABLE-CELL has a border above when a rule
     ;; used to demarcate row groups can be found above.  Hence,
@@ -5316,7 +5429,7 @@ INFO is a plist used as a communication channel."
   ;; A cell starts a column group either when it is at the beginning
   ;; of a row (or after the special column, if any) or when it has
   ;; a left border.
-  (or (eq (org-element-map (org-export-get-parent table-cell) 'table-cell
+  (or (eq (org-element-map (org-element-parent table-cell) 'table-cell
 	    'identity info 'first-match)
 	  table-cell)
       (memq 'left (org-export-table-cell-borders table-cell info))))
@@ -5327,7 +5440,7 @@ INFO is a plist used as a communication channel."
   ;; A cell ends a column group either when it is at the end of a row
   ;; or when it has a right border.
   (or (eq (car (last (org-element-contents
-		      (org-export-get-parent table-cell))))
+		      (org-element-parent table-cell))))
 	  table-cell)
       (memq 'right (org-export-table-cell-borders table-cell info))))
 
@@ -5354,7 +5467,7 @@ INFO is a plist used as a communication channel."
 INFO is a plist used as a communication channel.  Always return
 nil for special rows and rows separators."
   (and (org-export-table-has-header-p
-	(org-export-get-parent-table table-row) info)
+	(org-element-lineage table-row 'table) info)
        (eql (org-export-table-row-group table-row info) 1)))
 
 (defun org-export-table-row-starts-header-p (table-row info)
@@ -5370,10 +5483,11 @@ INFO is a plist used as a communication channel."
        (org-export-table-row-ends-rowgroup-p table-row info)))
 
 (defun org-export-table-row-number (table-row info)
-  "Return TABLE-ROW number.
+  "Return TABLE-ROW number in the exported table.
 INFO is a plist used as a communication channel.  Return value is
 zero-indexed and ignores separators.  The function returns nil
-for special rows and separators."
+when TABLE-ROW is a separator or when it is listed in :ignore-list
+property of the INFO plist."
   (when (eq (org-element-property :type table-row) 'standard)
     (let* ((cache (or (plist-get info :table-row-number-cache)
 		      (let ((table (make-hash-table :test #'eq)))
@@ -5384,7 +5498,7 @@ for special rows and separators."
 	;; First time a row is queried, populate cache with all the
 	;; rows from the table.
 	(let ((number -1))
-	  (org-element-map (org-export-get-parent-table table-row) 'table-row
+	  (org-element-map (org-element-lineage table-row 'table) 'table-row
 	    (lambda (row)
 	      (when (eq (org-element-property :type row) 'standard)
 		(puthash row (cl-incf number) cache)))
@@ -5421,7 +5535,7 @@ a communication channel.
 Address is a CONS cell (ROW . COLUMN), where ROW and COLUMN are
 zero-based index.  Only exportable cells are considered.  The
 function returns nil for other cells."
-  (let* ((table-row (org-export-get-parent table-cell))
+  (let* ((table-row (org-element-parent table-cell))
 	 (row-number (org-export-table-row-number table-row info)))
     (when row-number
       (cons row-number
@@ -5468,7 +5582,7 @@ return nil."
 ;; `org-export-collect-tables', `org-export-collect-figures' and
 ;; `org-export-collect-listings' can be derived from it.
 ;;
-;; `org-export-toc-entry-backend' builds a special anonymous back-end
+;; `org-export-toc-entry-backend' builds a special anonymous backend
 ;; useful to export table of contents' entries.
 
 (defun org-export-collect-headlines (info &optional n scope)
@@ -5490,21 +5604,19 @@ argument N becomes relative to the level of that headline.
 Return a list of all exportable headlines as parsed elements.
 Footnote sections are ignored."
   (let* ((scope (cond ((not scope) (plist-get info :parse-tree))
-		      ((eq (org-element-type scope) 'headline) scope)
-		      ((org-export-get-parent-headline scope))
+		      ((org-element-type-p scope 'headline) scope)
+		      ((org-element-lineage scope 'headline))
 		      (t (plist-get info :parse-tree))))
 	 (limit (plist-get info :headline-levels))
 	 (n (if (not (wholenump n)) limit
-	      (min (if (eq (org-element-type scope) 'org-data) n
+	      (min (if (org-element-type-p scope 'org-data) n
 		     (+ (org-export-get-relative-level scope info) n))
 		   limit))))
     (org-element-map (org-element-contents scope) 'headline
-      (lambda (h)
-	(and (not (org-element-property :footnote-section-p h))
-	     (not (equal "notoc"
-			 (org-export-get-node-property :UNNUMBERED h t)))
-	     (>= n (org-export-get-relative-level h info))
-	     h))
+      (lambda (headline)
+        (and (not (org-export-excluded-from-toc-p headline info))
+             (>= n (org-export-get-relative-level headline info))
+             headline))
       info)))
 
 (defun org-export-collect-elements (type info &optional predicate)
@@ -5544,7 +5656,7 @@ collected.
 
 A figure is a paragraph type element, with a caption, verifying
 PREDICATE.  The latter has to be provided since a \"figure\" is
-a vague concept that may depend on back-end.
+a vague concept that may depend on backend.
 
 Return a list of elements recognized as figures."
   (org-export-collect-elements 'paragraph info predicate))
@@ -5569,15 +5681,19 @@ contents.  However, it is useful if some additional processing is
 required on headlines excluded from table of contents."
   (or (org-element-property :footnote-section-p headline)
       (org-export-low-level-p headline info)
-      (equal "notoc" (org-export-get-node-property :UNNUMBERED headline t))))
+      (equal "notoc" (org-export-get-node-property :UNNUMBERED headline t))
+      (let ((toc-depth (plist-get info :with-toc)))
+        (and (wholenump toc-depth)
+             (> (org-export-get-relative-level headline info)
+                toc-depth)))))
 
 (defun org-export-toc-entry-backend (parent &rest transcoders)
-  "Return an export back-end appropriate for table of contents entries.
+  "Return an export backend appropriate for table of contents entries.
 
-PARENT is an export back-end the returned back-end should inherit
+PARENT is an export backend the returned backend should inherit
 from.
 
-By default, the back-end removes footnote references and targets.
+By default, the backend removes footnote references and targets.
 It also changes links and radio targets into regular text.
 TRANSCODERS optional argument, when non-nil, specifies additional
 transcoders.  A transcoder follows the pattern (TYPE . FUNCTION)
@@ -5607,7 +5723,7 @@ transcoding it."
 ;; Dictionary for smart quotes is stored in
 ;; `org-export-smart-quotes-alist'.
 
-(defconst org-export-smart-quotes-alist
+(defcustom org-export-smart-quotes-alist
   '(("ar"
      (primary-opening
       :utf-8 "«" :html "&laquo;" :latex "\\guillemotleft{}"
@@ -5762,7 +5878,7 @@ transcoding it."
       :utf-8 "„" :html "&bdquo;" :latex "\\glqq{}" :texinfo "@quotedblbase{}")
      (secondary-closing
       :utf-8 "“" :html "&ldquo;" :latex "\\grqq{}" :texinfo "@quotedblleft{}")
-     (apostrophe :utf-8 "’" :html: "&#39;"))
+     (apostrophe :utf-8 "’" :html "&#39;"))
     ("sl"
      ;; Based on https://sl.wikipedia.org/wiki/Narekovaj
      (primary-opening :utf-8 "«" :html "&laquo;" :latex "{}<<"
@@ -5794,17 +5910,40 @@ A quote type can be any symbol among `primary-opening',
 Valid encodings include `:utf-8', `:html', `:latex' and
 `:texinfo'.
 
-If no translation is found, the quote character is left as-is.")
+If no translation is found, the quote character is left as-is."
+  :group 'org-export-general
+  :package-version '(Org . "9.7")
+  :type '(alist
+          :key-type
+          (string :tag "Language name")
+          :value-type
+          (alist
+           :key-type
+           (choice
+            (const :tag "Primary opening" primary-opening)
+            (const :tag "Primary closing" primary-closing)
+            (const :tag "Secondary opening" secondary-opening)
+            (const :tag "Secondary closing" secondary-closing)
+            (const :tag "Apostrophe" apostrophe))
+           :value-type
+           (plist
+            :key-type
+            (choice
+             (const :tag "UTF-8 ASCII translation" :utf-8)
+             (const :tag "HTML translation" :html)
+             (const :tag "LaTeX translation" :latex)
+             (const :tag "TeXInfo translation" :texinfo))
+            :value-type string))))
 
 (defun org-export--smart-quote-status (s info)
   "Return smart quote status at the beginning of string S.
 INFO is the current export state, as a plist."
-  (let* ((parent (org-element-property :parent s))
+  (let* ((parent (org-element-parent s))
 	 (cache (or (plist-get info :smart-quote-cache)
 		    (let ((table (make-hash-table :test #'eq)))
 		      (plist-put info :smart-quote-cache table)
 		      table)))
-	 (value (gethash parent cache 'missing-data)))
+	 (value (gethash (cons parent (org-element-secondary-p s)) cache 'missing-data)))
     (if (not (eq value 'missing-data)) (cdr (assq s value))
       (let (level1-open full-status)
 	(org-element-map
@@ -5835,7 +5974,7 @@ INFO is the current export state, as a plist."
 				       text info)))
 			       (cond ((not p) nil)
 				     ((stringp p) (substring p -1))
-				     ((memq (org-element-property :post-blank p)
+				     ((memq (org-element-post-blank p)
 					    '(0 nil))
 				      'no-blank)
 				     (t 'blank)))))
@@ -5872,7 +6011,57 @@ INFO is the current export state, as a plist."
 	      (when current-status
 		(push (cons text (nreverse current-status)) full-status))))
 	  info nil org-element-recursive-objects)
-	(puthash parent full-status cache)
+        ;; When quotes are not balanced, treat them as apostrophes.
+        (setq full-status (nreverse full-status))
+        (let (primary-openings secondary-openings)
+          (dolist (substatus full-status)
+            (let ((status (cdr substatus)))
+              (while status
+                (pcase (car status)
+                  (`apostrophe nil)
+                  (`primary-opening
+                   (push status primary-openings))
+                  (`secondary-opening
+                   (push status secondary-openings))
+                  (`secondary-closing
+                   (if secondary-openings
+                       ;; Remove matched opening.
+                       (pop secondary-openings)
+                     ;; No matching openings for a given closing.  Replace
+                     ;; it with apostrophe.
+                     (setcar status 'apostrophe)))
+                  (`primary-closing
+                   (when secondary-openings
+                     ;; Some secondary opening quotes are not closed
+                     ;; within "...".  Replace them all with apostrophes.
+                     (dolist (opening secondary-openings)
+                       (setcar opening 'apostrophe))
+                     (setq secondary-openings nil))
+                   (if primary-openings
+                       ;; Remove matched opening.
+                       (pop primary-openings)
+                     ;; No matching openings for a given closing.
+                     (error "This should no happen"))))
+                (setq status (cdr status)))))
+          (when primary-openings
+            ;; Trailing unclosed "
+            (unless (= 1 (length primary-openings))
+              (error "This should not happen"))
+            ;; Mark for not replacing.
+            (setcar (car primary-openings) nil)
+            ;; Mark all the secondary openings and closings after
+            ;; trailing unclosed " as apostrophes.
+            (let ((after-unbalanced-primary nil))
+              (dolist (substatus full-status)
+                (let ((status (cdr substatus)))
+                  (while status
+                    (when (eq status (car primary-openings))
+                      (setq after-unbalanced-primary t))
+                    (when after-unbalanced-primary
+                      (when (memq (car status) '(secondary-opening secondary-closing))
+                        (setcar status 'apostrophe)))
+                    (setq status (cdr status))))))))
+	(puthash (cons parent (org-element-secondary-p s)) full-status cache)
 	(cdr (assq s full-status))))))
 
 (defun org-export-activate-smart-quotes (s encoding info &optional original)
@@ -5905,29 +6094,21 @@ Return the new string."
 ;;
 ;; Here are various functions to retrieve information about the
 ;; neighborhood of a given element or object.  Neighbors of interest
-;; are direct parent (`org-export-get-parent'), parent headline
-;; (`org-export-get-parent-headline'), first element containing an
-;; object, (`org-export-get-parent-element'), parent table
-;; (`org-export-get-parent-table'), previous element or object
-;; (`org-export-get-previous-element') and next element or object
-;; (`org-export-get-next-element').
-
-;; defsubst org-export-get-parent must be defined before first use
+;; are parent headline (`org-export-get-parent-headline'), first
+;; element containing an object, (`org-element-parent-element'),
+;; parent table (`org-export-get-parent-table'), previous element or
+;; object (`org-export-get-previous-element') and next element or
+;; object (`org-export-get-next-element').
 
 (defun org-export-get-parent-headline (blob)
   "Return BLOB parent headline or nil.
 BLOB is the element or object being considered."
-  (org-element-lineage blob '(headline)))
-
-(defun org-export-get-parent-element (object)
-  "Return first element containing OBJECT or nil.
-OBJECT is the object to consider."
-  (org-element-lineage object org-element-all-elements))
+  (org-element-lineage blob 'headline))
 
 (defun org-export-get-parent-table (object)
   "Return OBJECT parent table or nil.
 OBJECT is either a `table-cell' or `table-element' type object."
-  (org-element-lineage object '(table)))
+  (org-element-lineage object 'table))
 
 (defun org-export-get-previous-element (blob info &optional n)
   "Return previous element or object.
@@ -5941,7 +6122,7 @@ containing up to N siblings before BLOB, from farthest to
 closest.  With any other non-nil value, return a list containing
 all of them."
   (let* ((secondary (org-element-secondary-p blob))
-	 (parent (org-export-get-parent blob))
+	 (parent (org-element-parent blob))
 	 (siblings
 	  (if secondary (org-element-property secondary parent)
 	    (org-element-contents parent)))
@@ -5966,7 +6147,7 @@ containing up to N siblings after BLOB, from closest to farthest.
 With any other non-nil value, return a list containing all of
 them."
   (let* ((secondary (org-element-secondary-p blob))
-	 (parent (org-export-get-parent blob))
+	 (parent (org-element-parent blob))
 	 (siblings
 	  (cdr (memq blob
 		     (if secondary (org-element-property secondary parent)
@@ -6015,7 +6196,7 @@ them."
      ("ro" :default "Autor")
      ("ru" :html "&#1040;&#1074;&#1090;&#1086;&#1088;" :utf-8 "Автор")
      ("sl" :default "Avtor")
-     ("sv" :html "F&ouml;rfattare")
+     ("sv" :default "Författare")
      ("tr" :default "Yazar")
      ("uk" :html "&#1040;&#1074;&#1090;&#1086;&#1088;" :utf-8 "Автор")
      ("zh-CN" :html "&#20316;&#32773;" :utf-8 "作者")
@@ -6025,11 +6206,13 @@ them."
      ("cs" :default "Pokračování z předchozí strany")
      ("de" :default "Fortsetzung von vorheriger Seite")
      ("es" :html "Contin&uacute;a de la p&aacute;gina anterior" :ascii "Continua de la pagina anterior" :default "Continúa de la página anterior")
+     ("et" :default "Jätk eelmisele leheküljele" :html "J&#228;tk eelmisele lehek&#252;ljele" :utf-8 "Jätk eelmisele leheküljele")
      ("fa" :default "ادامه از صفحهٔ قبل")
      ("fr" :default "Suite de la page précédente")
      ("it" :default "Continua da pagina precedente")
      ("ja" :default "前ページからの続き")
      ("nl" :default "Vervolg van vorige pagina")
+     ("nn" :default "Held fram frå førre side")
      ("pl" :default "Ciąg dalszy poprzedniej strony")
      ("pt" :default "Continuação da página anterior")
      ("pt_BR" :html "Continua&ccedil;&atilde;o da p&aacute;gina anterior" :ascii "Continuacao da pagina anterior" :default "Continuação da página anterior")
@@ -6037,32 +6220,41 @@ them."
      ("ru" :html "(&#1055;&#1088;&#1086;&#1076;&#1086;&#1083;&#1078;&#1077;&#1085;&#1080;&#1077;)"
       :utf-8 "(Продолжение)")
      ("sl" :default "Nadaljevanje s prejšnje strani")
+     ("sv" :default "Fortsättning från föregående sida")
      ("tr" :default "Önceki sayfadan devam ediyor"))
     ("Continued on next page"
      ("ar" :default "التتمة في الصفحة التالية")
      ("cs" :default "Pokračuje na další stránce")
      ("de" :default "Fortsetzung nächste Seite")
      ("es" :html "Contin&uacute;a en la siguiente p&aacute;gina" :ascii "Continua en la siguiente pagina" :default "Continúa en la siguiente página")
+     ("et" :default "Jätkub järgmisel leheküljel" :html "J&#228;tkub j&#228;rgmisel lehek&#252;ljel" :utf-8 "Jätkub järgmisel leheküljel")
      ("fa" :default "ادامه در صفحهٔ بعد")
      ("fr" :default "Suite page suivante")
      ("it" :default "Continua alla pagina successiva")
      ("ja" :default "次ページに続く")
      ("nl" :default "Vervolg op volgende pagina")
-     ("pl" :default "Kontynuacja na następnej stronie")
+     ("nn" :default "Held fram på neste side")
+     ("pl" :default "Ciąg dalszy na następnej stronie")
      ("pt" :default "Continua na página seguinte")
      ("pt_BR" :html "Continua na pr&oacute;xima p&aacute;gina" :ascii "Continua na proxima pagina" :default "Continua na próxima página")
      ("ro" :default "Continuare pe pagina următoare")
      ("ru" :html "(&#1055;&#1088;&#1086;&#1076;&#1086;&#1083;&#1078;&#1077;&#1085;&#1080;&#1077; &#1089;&#1083;&#1077;&#1076;&#1091;&#1077;&#1090;)"
       :utf-8 "(Продолжение следует)")
      ("sl" :default "Nadaljevanje na naslednji strani")
+     ("sv" :default "Fortsätter på nästa sida")
      ("tr" :default "Devamı sonraki sayfada"))
     ("Created"
      ("cs" :default "Vytvořeno")
+     ("de" :default "Erstellt am")
+     ("et" :default "Loodud")
      ("fa" :default "ساخته شده")
      ("nl" :default "Gemaakt op")  ;; must be followed by a date or date+time
+     ("nn" :default "Oppretta")
+     ("pl" :default "Wygenerowano o") ; must be followed by a date or date+time
      ("pt_BR" :default "Criado em")
      ("ro" :default "Creat")
      ("sl" :default "Ustvarjeno")
+     ("sv" :default "Skapat")
      ("tr" :default "Oluşturuldu"))
     ("Date"
      ("ar" :default "بتاريخ")
@@ -6072,7 +6264,7 @@ them."
      ("de" :default "Datum")
      ("eo" :default "Dato")
      ("es" :default "Fecha")
-     ("et" :html "Kuup&#228;ev" :utf-8 "Kuupäev")
+     ("et" :default "Kuupäev" :html "Kuup&#228;ev" :utf-8 "Kuupäev")
      ("fa" :default "تاریخ")
      ("fi" :html "P&auml;iv&auml;m&auml;&auml;r&auml;")
      ("hu" :html "D&aacute;tum")
@@ -6099,7 +6291,7 @@ them."
      ("da" :default "Ligning")
      ("de" :default "Gleichung")
      ("es" :ascii "Ecuacion" :html "Ecuaci&oacute;n" :default "Ecuación")
-     ("et" :html "V&#245;rrand" :utf-8 "Võrrand")
+     ("et" :default "Võrrand" :html "V&#245;rrand" :utf-8 "Võrrand")
      ("fa" :default "معادله")
      ("fr" :ascii "Equation" :default "Équation")
      ("is" :default "Jafna")
@@ -6108,6 +6300,7 @@ them."
      ("no" :default "Ligning")
      ("nb" :default "Ligning")
      ("nn" :default "Likning")
+     ("pl" :default "Równanie" :ascii "Rownanie")
      ("pt_BR" :html "Equa&ccedil;&atilde;o" :default "Equação" :ascii "Equacao")
      ("ro" :default "Ecuația")
      ("ru" :html "&#1059;&#1088;&#1072;&#1074;&#1085;&#1077;&#1085;&#1080;&#1077;"
@@ -6131,6 +6324,7 @@ them."
      ("no" :default "Illustrasjon")
      ("nb" :default "Illustrasjon")
      ("nn" :default "Illustrasjon")
+     ("pl" :default "Obrazek") ; alternatively "Rysunek"
      ("pt_BR" :default "Figura")
      ("ro" :default "Imaginea")
      ("ru" :html "&#1056;&#1080;&#1089;&#1091;&#1085;&#1086;&#1082;" :utf-8 "Рисунок")
@@ -6140,24 +6334,25 @@ them."
     ("Figure %d:"
      ("ar" :default "شكل %d:")
      ("cs" :default "Obrázek %d:")
-     ("da" :default "Figur %d")
+     ("da" :default "Figur %d:")
      ("de" :default "Abbildung %d:")
      ("es" :default "Figura %d:")
      ("et" :default "Joonis %d:")
      ("fa" :default "شکل %d:")
-     ("fr" :default "Figure %d :" :html "Figure&nbsp;%d&nbsp;:")
-     ("is" :default "Mynd %d")
+     ("fr" :default "Figure %d:" :html "Figure&nbsp;%d&nbsp;:")
+     ("is" :default "Mynd %d:")
      ("it" :default "Figura %d:")
-     ("ja" :default "図%d: " :html "&#22259;%d: ")
+     ("ja" :default "図%d:" :html "&#22259;%d:")
      ("nl" :default "Figuur %d:" :html "Figuur&nbsp;%d:")
-     ("no" :default "Illustrasjon %d")
-     ("nb" :default "Illustrasjon %d")
-     ("nn" :default "Illustrasjon %d")
+     ("no" :default "Illustrasjon %d:")
+     ("nb" :default "Illustrasjon %d:")
+     ("nn" :default "Illustrasjon %d:")
+     ("pl" :default "Obrazek %d:") ; alternatively "Rysunek %d"
      ("pt_BR" :default "Figura %d:")
      ("ro" :default "Imaginea %d:")
      ("ru" :html "&#1056;&#1080;&#1089;. %d.:" :utf-8 "Рис. %d.:")
-     ("sl" :default "Slika %d")
-     ("sv" :default "Illustration %d")
+     ("sl" :default "Slika %d:")
+     ("sv" :default "Illustration %d:")
      ("tr" :default "Şekil %d:")
      ("zh-CN" :html "&#22270;%d&nbsp;" :utf-8 "图%d "))
     ("Footnotes"
@@ -6168,7 +6363,7 @@ them."
      ("de" :html "Fu&szlig;noten" :default "Fußnoten")
      ("eo" :default "Piednotoj")
      ("es" :ascii "Notas al pie de pagina" :html "Notas al pie de p&aacute;gina" :default "Notas al pie de página")
-     ("et" :html "Allm&#228;rkused" :utf-8 "Allmärkused")
+     ("et" :default "Allmärkused" :html "Allm&#228;rkused" :utf-8 "Allmärkused")
      ("fa" :default "پانوشت‌ها")
      ("fi" :default "Alaviitteet")
      ("fr" :default "Notes de bas de page")
@@ -6202,12 +6397,15 @@ them."
      ("fr" :default "Liste des programmes")
      ("ja" :default "ソースコード目次")
      ("nl" :default "Lijst van programma's")
+     ("nn" :default "Programliste")
      ("no" :default "Dataprogrammer")
      ("nb" :default "Dataprogrammer")
+     ("pl" :default "Indeks") ; probably too vague but better than nothing
      ("pt_BR" :html "&Iacute;ndice de Listagens" :default "Índice de Listagens" :ascii "Indice de Listagens")
      ("ru" :html "&#1057;&#1087;&#1080;&#1089;&#1086;&#1082; &#1088;&#1072;&#1089;&#1087;&#1077;&#1095;&#1072;&#1090;&#1086;&#1082;"
       :utf-8 "Список распечаток")
      ("sl" :default "Seznam programskih izpisov")
+     ("sv" :default "Programlistningar")
      ("tr" :default "Program Listesi")
      ("zh-CN" :html "&#20195;&#30721;&#30446;&#24405;" :utf-8 "代码目录"))
     ("List of Tables"
@@ -6226,6 +6424,7 @@ them."
      ("no" :default "Tabeller")
      ("nb" :default "Tabeller")
      ("nn" :default "Tabeller")
+     ("pl" :default "Indeks tabel")
      ("pt_BR" :html "&Iacute;ndice de Tabelas" :default "Índice de Tabelas" :ascii "Indice de Tabelas")
      ("ro" :default "Tabele")
      ("ru" :html "&#1057;&#1087;&#1080;&#1089;&#1086;&#1082; &#1090;&#1072;&#1073;&#1083;&#1080;&#1094;"
@@ -6246,34 +6445,40 @@ them."
      ("it" :default "Listato")
      ("ja" :default "ソースコード")
      ("nl" :default "Programma")
+     ("nn" :default "Program")
      ("no" :default "Dataprogram")
      ("nb" :default "Dataprogram")
+     ("pl" :default "Indeks")
      ("pt_BR" :default "Listagem")
      ("ro" :default "Lista")
      ("ru" :html "&#1056;&#1072;&#1089;&#1087;&#1077;&#1095;&#1072;&#1090;&#1082;&#1072;"
       :utf-8 "Распечатка")
      ("sl" :default "Izpis programa")
+     ("sv" :default "Programlistning")
      ("tr" :default "Program")
      ("zh-CN" :html "&#20195;&#30721;" :utf-8 "代码"))
     ("Listing %d:"
      ("ar" :default "برنامج %d:")
      ("cs" :default "Program %d:")
-     ("da" :default "Program %d")
-     ("de" :default "Programmlisting %d")
-     ("es" :default "Listado de programa %d")
-     ("et" :default "Loend %d")
+     ("da" :default "Program %d:")
+     ("de" :default "Programmlisting %d:")
+     ("es" :default "Listado de programa %d:")
+     ("et" :default "Loend %d:")
      ("fa" :default "برنامه‌ریزی %d:")
-     ("fr" :default "Programme %d :" :html "Programme&nbsp;%d&nbsp;:")
-     ("it" :default "Listato %d :")
+     ("fr" :default "Programme %d:" :html "Programme&nbsp;%d&nbsp;:")
+     ("it" :default "Listato %d:")
      ("ja" :default "ソースコード%d:")
      ("nl" :default "Programma %d:" :html "Programma&nbsp;%d:")
-     ("no" :default "Dataprogram %d")
-     ("nb" :default "Dataprogram %d")
-     ("ro" :default "Lista %d")
+     ("nn" :default "Program %d:")
+     ("no" :default "Dataprogram %d:")
+     ("nb" :default "Dataprogram %d:")
+     ("ro" :default "Lista %d:")
+     ("pl" :default "Indeks %d:")
      ("pt_BR" :default "Listagem %d:")
      ("ru" :html "&#1056;&#1072;&#1089;&#1087;&#1077;&#1095;&#1072;&#1090;&#1082;&#1072; %d.:"
       :utf-8 "Распечатка %d.:")
-     ("sl" :default "Izpis programa %d")
+     ("sl" :default "Izpis programa %d:")
+     ("sv" :default "Programlistning %d:")
      ("tr" :default "Program %d:")
      ("zh-CN" :html "&#20195;&#30721;%d&nbsp;" :utf-8 "代码%d "))
     ("References"
@@ -6281,69 +6486,91 @@ them."
      ("cs" :default "Reference")
      ("de" :default "Quellen")
      ("es" :default "Referencias")
+     ("et" :default "Viited")
      ("fa" :default "منابع")
      ("fr" :ascii "References" :default "Références")
      ("it" :default "Riferimenti")
      ("nl" :default "Bronverwijzingen")
+     ("nn" :default "Kjelder")
+     ("pl" :default "Odwołania") ; could be "Referencje" but I think it's too Englishy
      ("pt_BR" :html "Refer&ecirc;ncias" :default "Referências" :ascii "Referencias")
      ("ro" :default "Bibliografie")
      ("sl" :default "Reference")
+     ("sv" :default "Referenser")
      ("tr" :default "Referanslar"))
     ("See figure %s"
      ("cs" :default "Viz obrázek %s")
+     ("et" :default "Vaata joonist %s")
+     ("de" :default "Siehe Abbildung %s")
      ("fa" :default "نمایش شکل %s")
      ("fr" :default "cf. figure %s"
       :html "cf.&nbsp;figure&nbsp;%s" :latex "cf.~figure~%s")
      ("it" :default "Vedi figura %s")
      ("nl" :default "Zie figuur %s"
       :html "Zie figuur&nbsp;%s" :latex "Zie figuur~%s")
+     ("nn" :default "Sjå figur %s")
+     ("pl" :default "Patrz obrazek %s") ; alternatively "Patrz rysunek %s"
      ("pt_BR" :default "Veja a figura %s")
      ("ro" :default "Vezi figura %s")
      ("sl" :default "Glej sliko %s")
+     ("sv" :default "Se illustration %s")
      ("tr" :default "bkz. şekil %s"))
     ("See listing %s"
      ("cs" :default "Viz program %s")
+     ("et" :default "Vaata loendit %s")
+     ("de" :default "Siehe Programmlisting %s")
      ("fa" :default "نمایش برنامه‌ریزی %s")
      ("fr" :default "cf. programme %s"
       :html "cf.&nbsp;programme&nbsp;%s" :latex "cf.~programme~%s")
      ("nl" :default "Zie programma %s"
       :html "Zie programma&nbsp;%s" :latex "Zie programma~%s")
+     ("nn" :default "Sjå program %s")
+     ("pl" :default "Patrz indeks %s")
      ("pt_BR" :default "Veja a listagem %s")
      ("ro" :default "Vezi tabelul %s")
      ("sl" :default "Glej izpis programa %s")
+     ("sv" :default "Se programlistning %s")
      ("tr" :default "bkz. program %s"))
     ("See section %s"
      ("ar" :default "انظر قسم %s")
      ("cs" :default "Viz sekce %s")
      ("da" :default "jævnfør afsnit %s")
-     ("de" :default "siehe Abschnitt %s")
+     ("de" :default "Siehe Abschnitt %s")
      ("es" :ascii "Vea seccion %s" :html "Vea secci&oacute;n %s" :default "Vea sección %s")
-     ("et" :html "Vaata peat&#252;kki %s" :utf-8 "Vaata peatükki %s")
+     ("et" :default "Vaata peatükki %s" :html "Vaata peat&#252;kki %s" :utf-8 "Vaata peatükki %s")
      ("fa" :default "نمایش بخش %s")
      ("fr" :default "cf. section %s")
      ("it" :default "Vedi sezione %s")
      ("ja" :default "セクション %s を参照")
      ("nl" :default "Zie sectie %s"
       :html "Zie sectie&nbsp;%s" :latex "Zie sectie~%s")
+     ("nn" :default "Sjå del %s")
+     ("pl" :default "Patrz sekcja %s") ; seems rough
      ("pt_BR" :html "Veja a se&ccedil;&atilde;o %s" :default "Veja a seção %s"
       :ascii "Veja a secao %s")
      ("ro" :default "Vezi secțiunea %s")
      ("ru" :html "&#1057;&#1084;. &#1088;&#1072;&#1079;&#1076;&#1077;&#1083; %s"
       :utf-8 "См. раздел %s")
      ("sl" :default "Glej poglavje %d")
+     ("sv" :default "Se avsnitt %s")
      ("tr" :default "bkz. bölüm %s")
      ("zh-CN" :html "&#21442;&#35265;&#31532;%s&#33410;" :utf-8 "参见第%s节"))
     ("See table %s"
      ("cs" :default "Viz tabulka %s")
+     ("et" :default "Vaata tabelit %s")
+     ("de" :default "Siehe Tabelle %s")
      ("fa" :default "نمایش جدول %s")
      ("fr" :default "cf. tableau %s"
       :html "cf.&nbsp;tableau&nbsp;%s" :latex "cf.~tableau~%s")
      ("it" :default "Vedi tabella %s")
      ("nl" :default "Zie tabel %s"
       :html "Zie tabel&nbsp;%s" :latex "Zie tabel~%s")
+     ("nn" :default "Sjå tabell %s")
+     ("pl" :default "Patrz tabela %s")
      ("pt_BR" :default "Veja a tabela %s")
      ("ro" :default "Vezi tabelul %s")
      ("sl" :default "Glej tabelo %s")
+     ("sv" :default "Se tabell %s")
      ("tr" :default "bkz. tablo %s"))
     ("Table"
      ("ar" :default "جدول")
@@ -6357,35 +6584,39 @@ them."
      ("it" :default "Tabella")
      ("ja" :default "表" :html "&#34920;")
      ("nl" :default "Tabel")
+     ("nn" :default "Tabell")
+     ("pl" :default "Tabela")
      ("pt_BR" :default "Tabela")
      ("ro" :default "Tabel")
      ("ru" :html "&#1058;&#1072;&#1073;&#1083;&#1080;&#1094;&#1072;"
       :utf-8 "Таблица")
+     ("sv" :default "Tabell")
      ("tr" :default "Tablo")
      ("zh-CN" :html "&#34920;" :utf-8 "表"))
     ("Table %d:"
      ("ar" :default "جدول %d:")
      ("cs" :default "Tabulka %d:")
-     ("da" :default "Tabel %d")
-     ("de" :default "Tabelle %d")
-     ("es" :default "Tabla %d")
-     ("et" :default "Tabel %d")
-     ("fa" :default "جدول %d")
-     ("fr" :default "Tableau %d :")
-     ("is" :default "Tafla %d")
+     ("da" :default "Tabel %d:")
+     ("de" :default "Tabelle %d:")
+     ("es" :default "Tabla %d:")
+     ("et" :default "Tabel %d:")
+     ("fa" :default "جدول %d:")
+     ("fr" :default "Tableau %d:")
+     ("is" :default "Tafla %d:")
      ("it" :default "Tabella %d:")
      ("ja" :default "表%d:" :html "&#34920;%d:")
      ("nl" :default "Tabel %d:" :html "Tabel&nbsp;%d:")
-     ("no" :default "Tabell %d")
-     ("nb" :default "Tabell %d")
-     ("nn" :default "Tabell %d")
+     ("no" :default "Tabell %d:")
+     ("nb" :default "Tabell %d:")
+     ("nn" :default "Tabell %d:")
+     ("pl" :default "Tabela %d:")
      ("pt_BR" :default "Tabela %d:")
-     ("ro" :default "Tabel %d")
+     ("ro" :default "Tabel %d:")
      ("ru" :html "&#1058;&#1072;&#1073;&#1083;&#1080;&#1094;&#1072; %d.:"
       :utf-8 "Таблица %d.:")
-     ("sl" :default "Tabela %d")
-     ("sv" :default "Tabell %d")
-     ("tr" :default "Tablo %d")
+     ("sl" :default "Tabela %d:")
+     ("sv" :default "Tabell %d:")
+     ("tr" :default "Tablo %d:")
      ("zh-CN" :html "&#34920;%d&nbsp;" :utf-8 "表%d "))
     ("Table of Contents"
      ("ar" :default "قائمة المحتويات")
@@ -6407,13 +6638,13 @@ them."
      ("no" :default "Innhold")
      ("nb" :default "Innhold")
      ("nn" :default "Innhald")
-     ("pl" :html "Spis tre&#x015b;ci")
+     ("pl" :default "Spis treści" :html "Spis tre&#x015b;ci")
      ("pt_BR" :html "&Iacute;ndice" :utf-8 "Índice" :ascii "Indice")
      ("ro" :default "Cuprins")
      ("ru" :html "&#1057;&#1086;&#1076;&#1077;&#1088;&#1078;&#1072;&#1085;&#1080;&#1077;"
       :utf-8 "Содержание")
      ("sl" :default "Kazalo")
-     ("sv" :html "Inneh&aring;ll")
+     ("sv" :default "Innehåll")
      ("tr" :default "İçindekiler")
      ("uk" :html "&#1047;&#1084;&#1110;&#1089;&#1090;" :utf-8 "Зміст")
      ("zh-CN" :html "&#30446;&#24405;" :utf-8 "目录")
@@ -6429,11 +6660,14 @@ them."
      ("it" :default "Riferimento sconosciuto")
      ("ja" :default "不明な参照先")
      ("nl" :default "Onbekende verwijzing")
+     ("nn" :default "Ukjend kjelde")
+     ("pl" :default "Nieznane odwołanie") ; alternatively "Nieokreślone odwołanie"
      ("pt_BR" :html "Refer&ecirc;ncia desconhecida" :default "Referência desconhecida" :ascii "Referencia desconhecida")
      ("ro" :default "Referință necunoscută")
      ("ru" :html "&#1053;&#1077;&#1080;&#1079;&#1074;&#1077;&#1089;&#1090;&#1085;&#1072;&#1103; &#1089;&#1089;&#1099;&#1083;&#1082;&#1072;"
       :utf-8 "Неизвестная ссылка")
      ("sl" :default "Neznana referenca")
+     ("sv" :default "Okänd referens")
      ("tr" :default "Bilinmeyen referans")
      ("zh-CN" :html "&#26410;&#30693;&#24341;&#29992;" :utf-8 "未知引用")))
   "Dictionary for export engine.
@@ -6489,14 +6723,14 @@ to `:default' encoding.  If it fails, return S."
 ;;`org-export-stack-remove', `org-export-stack-view' and
 ;;`org-export-stack-clear'.
 ;;
-;; For back-ends, `org-export-add-to-stack' add a new source to stack.
+;; For backends, `org-export-add-to-stack' add a new source to stack.
 ;; It should be used whenever `org-export-async-start' is called.
 
 (defun org-export-async-start  (fun body)
   "Call function FUN on the results returned by BODY evaluation.
 
 FUN is an anonymous function of one argument.  BODY should be a valid
-ELisp source expression.  BODY evaluation happens in an asynchronous process,
+Elisp source expression.  BODY evaluation happens in an asynchronous process,
 from a buffer which is an exact copy of the current one.
 
 Use `org-export-add-to-stack' in FUN in order to register results
@@ -6509,9 +6743,12 @@ and `org-export-to-file' for more specialized functions."
   ;; buffer to a temporary file, as it may be too long for program
   ;; args in `start-process'.
   (with-temp-message "Initializing asynchronous export process"
-    (let ((copy-fun (org-export--generate-copy-script (current-buffer)))
+    (let ((copy-fun (org-element--generate-copy-script
+                     ;; Text properties may contain unreadable Elisp
+                     ;; objects. Avoid them.
+                     (current-buffer) :drop-text-properties t))
           (temp-file (make-temp-file "org-export-process")))
-      (let ((coding-system-for-write 'utf-8-emacs-unix))
+      (let ((coding-system-for-write 'emacs-internal))
         (write-region
          ;; Null characters (from variable values) are inserted
          ;; within the file.  As a consequence, coding system for
@@ -6581,9 +6818,9 @@ and `org-export-to-file' for more specialized functions."
 	     post-process)
   "Call `org-export-as' with output to a specified buffer.
 
-BACKEND is either an export back-end, as returned by, e.g.,
+BACKEND is either an export backend, as returned by, e.g.,
 `org-export-create-backend', or a symbol referring to
-a registered back-end.
+a registered backend.
 
 BUFFER is the name of the output buffer.  If it already exists,
 it will be erased first, otherwise, it will be created.
@@ -6600,7 +6837,7 @@ see.
 
 Optional argument POST-PROCESS is a function which should accept
 no argument.  It is always called within the current process,
-from BUFFER, with point at its beginning.  Export back-ends can
+from BUFFER, with point at its beginning.  Export backends can
 use it to set a major mode there, e.g.,
 
   (defun org-latex-export-as-latex
@@ -6608,7 +6845,7 @@ use it to set a major mode there, e.g.,
     (interactive)
     (org-export-to-buffer \\='latex \"*Org LATEX Export*\"
       async subtreep visible-only body-only ext-plist
-      #\\='LaTeX-mode))
+      (major-mode-remap \\='latex-mode)))
 
 When expressed as an anonymous function, using `lambda',
 POST-PROCESS needs to be quoted.
@@ -6650,9 +6887,9 @@ This function returns BUFFER."
 	     post-process)
   "Call `org-export-as' with output to a specified file.
 
-BACKEND is either an export back-end, as returned by, e.g.,
+BACKEND is either an export backend, as returned by, e.g.,
 `org-export-create-backend', or a symbol referring to
-a registered back-end.  FILE is the name of the output file, as
+a registered backend.  FILE is the name of the output file, as
 a string.
 
 A non-nil optional argument ASYNC means the process should happen
@@ -6665,7 +6902,7 @@ see.
 
 Optional argument POST-PROCESS is called with FILE as its
 argument and happens asynchronously when ASYNC is non-nil.  It
-has to return a file name, or nil.  Export back-ends can use this
+has to return a file name, or nil.  Export backends can use this
 to send the output file through additional processing, e.g,
 
   (defun org-latex-export-to-latex
@@ -6701,7 +6938,7 @@ or FILE."
                  ;; non-binary data.
                  (unless (bolp) (insert "\n"))
 		 (let ((coding-system-for-write ',encoding))
-		   (write-region (point-min) (point-max) ,file)))
+		   (write-region nil nil ,file)))
 	       (or (ignore-errors (funcall ',post-process ,file)) ,file)))
         (let ((output (org-export-as
                        backend subtreep visible-only body-only ext-plist)))
@@ -6713,7 +6950,7 @@ or FILE."
             ;; non-binary data.
             (unless (bolp) (insert "\n"))
             (let ((coding-system-for-write encoding))
-	      (write-region (point-min) (point-max) file)))
+	      (write-region nil nil file)))
           (when (and (org-export--copy-to-kill-ring-p) (org-string-nw-p output))
             (org-kill-new output))
           ;; Get proper return value.
@@ -6748,7 +6985,7 @@ Return file name as a string."
 		   (while (re-search-forward
 			   "^[ \t]*#\\+EXPORT_FILE_NAME:[ \t]+\\S-" nil t)
 		     (let ((element (org-element-at-point)))
-		       (when (eq 'keyword (org-element-type element))
+		       (when (org-element-type-p element 'keyword)
 			 (throw :found
 				(org-element-property :value element))))))))
 	     ;; Extract from buffer's associated file, if any.
@@ -6779,7 +7016,7 @@ Return file name as a string."
   "Add a new result to export stack if not present already.
 
 SOURCE is a buffer or a file name containing export results.
-BACKEND is a symbol representing export back-end used to generate
+BACKEND is a symbol representing export backend used to generate
 it.
 
 Entries already pointing to SOURCE and unavailable entries are
@@ -6824,8 +7061,8 @@ within Emacs."
   (interactive "P")
   (let ((source (org-export--stack-source-at-point)))
     (cond ((processp source)
-	   (org-switch-to-buffer-other-window (process-buffer source)))
-	  ((bufferp source) (org-switch-to-buffer-other-window source))
+	   (switch-to-buffer-other-window (process-buffer source)))
+	  ((bufferp source) (switch-to-buffer-other-window source))
 	  (t (org-open-file source in-emacs)))))
 
 (defvar org-export-stack-mode-map
@@ -6862,7 +7099,7 @@ or buffers, only display.
 \\{org-export-stack-mode-map}"
   (setq tabulated-list-format
 	(vector (list "#" 4 #'org-export--stack-num-predicate)
-		(list "Back-End" 12 t)
+		(list "Backend" 12 t)
 		(list "Age" 6 nil)
 		(list "Source" 0 nil)))
   (setq tabulated-list-sort-key (cons "#" nil))
@@ -6895,7 +7132,7 @@ appropriate for `tabulated-list-print'."
 	       (vector
 		;; Counter.
 		(number-to-string (cl-incf counter))
-		;; Back-End.
+		;; Backend.
 		(if (nth 1 entry) (symbol-name (nth 1 entry)) "")
 		;; Age.
 		(let ((info (nth 2 entry)))
@@ -6915,7 +7152,7 @@ appropriate for `tabulated-list-print'."
     (if (not source) (error "Source unavailable, please refresh buffer")
       (let ((source-name (if (stringp source) source (buffer-name source))))
 	(if (save-excursion
-	      (beginning-of-line)
+	      (forward-line 0)
 	      (looking-at-p (concat ".* +" (regexp-quote source-name) "$")))
 	    source
 	  ;; SOURCE is not consistent with current line.  The stack
@@ -6958,22 +7195,26 @@ asynchronous export stack."
   (let* ((input
 	  (cond ((equal arg '(16)) '(stack))
 		((and arg org-export-dispatch-last-action))
-		(t (save-window-excursion
-		     (unwind-protect
-			 (progn
-			   ;; Remember where we are
-			   (move-marker org-export-dispatch-last-position
-					(point)
-					(org-base-buffer (current-buffer)))
-			   ;; Get and store an export command
-			   (setq org-export-dispatch-last-action
-				 (org-export--dispatch-ui
-				  (list org-export-initial-scope
-					(and org-export-in-background 'async))
-				  nil
-				  org-export-dispatch-use-expert-ui)))
-		       (and (get-buffer "*Org Export Dispatcher*")
-			    (kill-buffer "*Org Export Dispatcher*")))))))
+		(t (unwind-protect
+		       (progn
+		         ;; Remember where we are
+		         (move-marker org-export-dispatch-last-position
+				      (point)
+				      (org-base-buffer (current-buffer)))
+		         ;; Get and store an export command
+		         (setq org-export-dispatch-last-action
+			       (org-export--dispatch-ui
+			        (list org-export-initial-scope
+				      (and org-export-body-only 'body)
+				      (and org-export-visible-only 'visible)
+				      (and org-export-force-publishing 'force)
+				      (and org-export-in-background 'async))
+			        nil
+			        org-export-dispatch-use-expert-ui)))
+                     (and (get-buffer-window "*Org Export Dispatcher*" t)
+                          (quit-window 'kill (get-buffer-window "*Org Export Dispatcher*" t)))
+		     (and (get-buffer "*Org Export Dispatcher*")
+			  (kill-buffer "*Org Export Dispatcher*"))))))
 	 (action (car input))
 	 (optns (cdr input)))
     (unless (memq 'subtree optns)
@@ -7045,7 +7286,7 @@ back to standard interface."
 	    ;; Fontify VALUE string.
 	    (propertize value 'face 'font-lock-variable-name-face)))
 	 ;; Prepare menu entries by extracting them from registered
-	 ;; back-ends and sorting them by access key and by ordinal,
+	 ;; backends and sorting them by access key and by ordinal,
 	 ;; if any.
 	 (entries
 	  (sort (sort (delq nil
@@ -7097,7 +7338,7 @@ back to standard interface."
 		     (funcall fontify-key "C-a" t)
 		     (funcall fontify-value
 			      (if (memq 'async options) "On " "Off")))
-	     ;; Display registered back-end entries.  When a key
+	     ;; Display registered backend entries.  When a key
 	     ;; appears for the second time, do not create another
 	     ;; entry, but append its sub-menu to existing menu.
 	     (let (last-key)
@@ -7119,14 +7360,14 @@ back to standard interface."
 			     (lambda (sub-entry)
 			       (cl-incf index)
 			       (format
-				(if (zerop (mod index 2)) "    [%s] %-26s"
+				(if (cl-evenp index) "    [%s] %-26s"
 				  "[%s] %s\n")
 				(funcall fontify-key
 					 (char-to-string (car sub-entry))
 					 top-key)
 				(nth 1 sub-entry)))
 			     sub-menu "")
-			    (when (zerop (mod index 2)) "\n"))))))))
+			    (when (cl-evenp index) "\n"))))))))
 		entries ""))
 	     ;; Publishing menu is hard-coded.
 	     (format "\n[%s] Publish
@@ -7163,43 +7404,42 @@ back to standard interface."
     (if expertp
 	(org-export--dispatch-action
 	 expert-prompt allowed-keys entries options first-key expertp)
-      ;; At first call, create frame layout in order to display menu.
-      (unless (get-buffer "*Org Export Dispatcher*")
-	(delete-other-windows)
-	(org-switch-to-buffer-other-window
-	 (get-buffer-create "*Org Export Dispatcher*"))
-        (setq cursor-type nil)
-        (setq header-line-format
-              (let ((propertize-help-key
-                     (lambda (key)
-                       ;; Add `face' *and* `font-lock-face' to "work
-                       ;; reliably in any buffer", per a comment in
-                       ;; `help--key-description-fontified'.
-                       (propertize key
-                                   'font-lock-face 'help-key-binding
-                                   'face 'help-key-binding))))
-                (apply 'format
-                       (cons "Use %s, %s, %s, or %s to navigate."
-                             (mapcar propertize-help-key
-                                     (list "SPC" "DEL" "C-n" "C-p"))))))
-	;; Make sure that invisible cursor will not highlight square
-	;; brackets.
-	(set-syntax-table (copy-syntax-table))
-	(modify-syntax-entry ?\[ "w"))
-      ;; At this point, the buffer containing the menu exists and is
-      ;; visible in the current window.  So, refresh it.
-      (with-current-buffer "*Org Export Dispatcher*"
-	;; Refresh help.  Maintain display continuity by re-visiting
-	;; previous window position.
-	(let ((pt (point))
-	      (wstart (window-start)))
-	  (erase-buffer)
-	  (insert help)
-	  (goto-char pt)
-	  (set-window-start nil wstart)))
-      (org-fit-window-to-buffer)
-      (org-export--dispatch-action
-       standard-prompt allowed-keys entries options first-key expertp))))
+      (save-window-excursion
+        ;; At first call, create frame layout in order to display menu.
+        (unless (get-buffer "*Org Export Dispatcher*")
+          (pop-to-buffer "*Org Export Dispatcher*" '(org-display-buffer-split))
+          (setq cursor-type nil)
+          (setq header-line-format
+                (let ((propertize-help-key
+                       (lambda (key)
+                         ;; Add `face' *and* `font-lock-face' to "work
+                         ;; reliably in any buffer", per a comment in
+                         ;; `help--key-description-fontified'.
+                         (propertize key
+                                     'font-lock-face 'help-key-binding
+                                     'face 'help-key-binding))))
+                  (apply 'format
+                         (cons "Use %s, %s, %s, or %s to navigate."
+                               (mapcar propertize-help-key
+                                       (list "SPC" "DEL" "C-n" "C-p"))))))
+	  ;; Make sure that invisible cursor will not highlight square
+	  ;; brackets.
+	  (set-syntax-table (copy-syntax-table))
+	  (modify-syntax-entry ?\[ "w"))
+        ;; At this point, the buffer containing the menu exists and is
+        ;; visible in the current window.  So, refresh it.
+        (with-current-buffer "*Org Export Dispatcher*"
+	  ;; Refresh help.  Maintain display continuity by re-visiting
+	  ;; previous window position.
+	  (let ((pt (point))
+                (wstart (window-start)))
+	    (erase-buffer)
+	    (insert help)
+	    (goto-char pt)
+	    (set-window-start nil wstart)))
+        (org-fit-window-to-buffer)
+        (org-export--dispatch-action
+         standard-prompt allowed-keys entries options first-key expertp)))))
 
 (defun org-export--dispatch-action
     (prompt allowed-keys entries options first-key expertp)
@@ -7215,9 +7455,22 @@ Toggle export options when required.  Otherwise, return value is
 a list with action as CAR and a list of interactive export
 options as CDR."
   (let (key)
-    ;; Scrolling: when in non-expert mode, act on motion keys (C-n,
-    ;; C-p, SPC, DEL).
-    (while (and (setq key (read-char-exclusive prompt))
+    ;; Scrolling: When in non-expert mode, act on motion keys (C-n,
+    ;; C-p, SPC, DEL), and translate down/up arrow keys and scroll
+    ;; wheel to C-n/C-p, respectively.
+    (while (and (setq key
+                      (pcase (read-event prompt)
+                        ((or 'up
+                             `(wheel-up . ,_)
+                             `(double-wheel-up . ,_)
+                             `(triple-wheel-up . ,_))
+                         ?\C-p)
+                        ((or 'down
+                             `(wheel-down . ,_)
+                             `(double-wheel-down . ,_)
+                             `(triple-wheel-down . ,_))
+                         ?\C-n)
+                        (event event)))
 		(not expertp)
 		;; FIXME: Don't use C-v (22) here, as it is used as a
 		;; modifier key in the export dispatch.

@@ -1,4 +1,4 @@
-;; configuration for AUCTeX on OS X
+;; configuration for AUCTeX on OS X  -*- lexical-binding: nil -*-
 
 ;; Maintainer: David Reitter
 ;; originally authored by Kevin Walzer

@@ -1,4 +1,4 @@
-;; compatibility bridge for Emacs trunk / cocoa port.
+;; compatibility bridge for Emacs trunk / cocoa port.  -*- lexical-binding: nil -*-
 
 ;; mostly missing functions.
 

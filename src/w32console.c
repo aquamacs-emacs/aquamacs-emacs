@@ -1,5 +1,5 @@
 /* Terminal hooks for GNU Emacs on the Microsoft Windows API.
-   Copyright (C) 1992, 1999, 2001-2024 Free Software Foundation, Inc.
+   Copyright (C) 1992, 1999, 2001-2026 Free Software Foundation, Inc.
 
 This file is part of GNU Emacs.
 
@@ -19,6 +19,9 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 /*
    Tim Fleehart (apollo@online.com)		1-17-92
    Geoff Voelker (voelker@cs.washington.edu)	9-12-93
+   Ewan Townshend (ewan@etown.dev)              2025-08
+   * c. ~ 2025: 24bit RGB support in Windows (10+) Terminal
+   * https://learn.microsoft.com/en-us/windows/console/console-virtual-terminal-sequences
 */
 
 
@@ -53,20 +56,31 @@ static void w32con_set_terminal_modes (struct terminal *t);
 static void w32con_update_begin (struct frame * f);
 static void w32con_update_end (struct frame * f);
 static WORD w32_face_attributes (struct frame *f, int face_id);
+static int  w32con_write_vt_seq (const char *);
+static void turn_on_face (struct frame *, int face_id);
+static void turn_off_face (struct frame *, int face_id);
+static COORD w32con_get_cursor_coords (void);
 
 static COORD	cursor_coords;
 static HANDLE	prev_screen, cur_screen;
 static WORD	char_attr_normal;
 static DWORD	prev_console_mode;
+static DWORD	prev_output_mode;
+static int      bg_normal;
+static int      fg_normal;
 
 static CONSOLE_CURSOR_INFO console_cursor_info;
 #ifndef USE_SEPARATE_SCREEN
 static CONSOLE_CURSOR_INFO prev_console_cursor;
 #endif
 
+extern HANDLE  keyboard_handle;
 HANDLE  keyboard_handle;
 int w32_console_unicode_input;
-
+extern int w32_use_virtual_terminal;
+int w32_use_virtual_terminal = 1;
+extern struct tty_display_info *current_tty;
+struct tty_display_info *current_tty = NULL;
 
 /* Setting this as the ctrl handler prevents emacs from being killed when
    someone hits ^C in a 'suspended' session (child shell).
@@ -82,6 +96,38 @@ ctrl_c_handler (unsigned long type)
 	  && (type == CTRL_C_EVENT || type == CTRL_BREAK_EVENT));
 }
 
+#define DEFAULTP(p)							\
+  (p == FACE_TTY_DEFAULT_COLOR						\
+   || p == FACE_TTY_DEFAULT_FG_COLOR					\
+   || p == FACE_TTY_DEFAULT_BG_COLOR)
+
+#define SEQMAX 256 /* Arbitrary upper limit on VT sequence size */
+
+#define SSPRINTF(buf, i, sz, fmt, ...)					\
+  do {									\
+    eassert (*i < sz && sz <= SEQMAX);					\
+    if (fmt && *i < sz && sz <= SEQMAX)				\
+      *i += snprintf (buf + *i, sz - *i, fmt, __VA_ARGS__);		\
+  } while (0)
+
+/* Writes virtual terminal sequence to screen */
+static int
+w32con_write_vt_seq (const char *seq)
+{
+  char buf[SEQMAX];
+  DWORD n = 0, k = 0;
+  SSPRINTF (buf, &n, SEQMAX, seq, NULL);
+  if (n) WriteConsole (cur_screen, (LPCSTR) buf, n, &k, NULL);
+  return k;
+}
+
+static COORD
+w32con_get_cursor_coords (void)
+{
+  CONSOLE_SCREEN_BUFFER_INFO info;
+  GetConsoleScreenBufferInfo (GetStdHandle (STD_OUTPUT_HANDLE), &info);
+  return info.dwCursorPosition;
+}
 
 /* Move the cursor to (ROW, COL) on FRAME.  */
 static void
@@ -110,6 +156,32 @@ w32con_show_cursor (void)
   console_cursor_info.bVisible = TRUE;
   SetConsoleCursorInfo (cur_screen, &console_cursor_info);
 }
+
+static void
+w32con_set_cursor_size (EMACS_INT esize)
+{
+
+  if (w32_use_virtual_terminal && !w32__terminal_is_conhost)
+    {
+      /* The Virtual Terminal Sequences don't support arbitrary sizes of
+         the block and underline cursor, so we can only provide 2
+         extreme shapes.  */
+      if (esize < 50)
+	w32con_write_vt_seq ("\x1b[3 q");
+      else
+	w32con_write_vt_seq ("\x1b[1 q");
+    }
+  else
+    {
+      /* Use legacy APIs, which on Windows Terminal don't change the
+         cursor shape.  */
+      CONSOLE_CURSOR_INFO cci;
+      cci.dwSize = esize;
+      cci.bVisible = TRUE;
+      (void) SetConsoleCursorInfo (cur_screen, &cci);
+    }
+}
+
 
 /* Clear from cursor to end of screen.  */
 static void
@@ -167,6 +239,7 @@ w32con_clear_end_of_line (struct frame *f, int end)
       for (i = 0; i < glyphs_len; i++)
         {
 	  memcpy (&glyphs[i], &space_glyph, sizeof (struct glyph));
+	  glyphs[i].frame = NULL;
         }
       ceol_initialized = TRUE;
     }
@@ -307,9 +380,10 @@ w32con_write_glyphs (struct frame *f, register struct glyph *string,
                      register int len)
 {
   DWORD r;
-  WORD char_attr;
   LPCSTR conversion_buffer;
   struct coding_system *coding;
+
+  w32con_hide_cursor();
 
   if (len <= 0)
     return;
@@ -327,14 +401,19 @@ w32con_write_glyphs (struct frame *f, register struct glyph *string,
     {
       /* Identify a run of glyphs with the same face.  */
       int face_id = string->face_id;
+      /* Since this is called to deliver the frame glyph matrix to the
+	 glass, some of the glyphs might be from a child frame, which
+	 affects the interpretation of face ID.  */
+      struct frame *face_id_frame = string->frame;
       int n;
 
       for (n = 1; n < len; ++n)
-	if (string[n].face_id != face_id)
+	if (!(string[n].face_id == face_id
+	      && string[n].frame == face_id_frame))
 	  break;
 
-      /* Turn appearance modes of the face of the run on.  */
-      char_attr = w32_face_attributes (f, face_id);
+      /* w32con_clear_end_of_line sets frame of glyphs to NULL.  */
+      struct frame *attr_frame = face_id_frame ? face_id_frame : f;
 
       if (n == len)
 	/* This is the last run.  */
@@ -342,28 +421,45 @@ w32con_write_glyphs (struct frame *f, register struct glyph *string,
       conversion_buffer = (LPCSTR) encode_terminal_code (string, n, coding);
       if (coding->produced > 0)
 	{
-	  /* Set the attribute for these characters.  */
-	  if (!FillConsoleOutputAttribute (cur_screen, char_attr,
-					   coding->produced, cursor_coords,
-					   &r))
+	  if (w32_use_virtual_terminal)
 	    {
-	      printf ("Failed writing console attributes: %lu\n",
-		      GetLastError ());
-	      fflush (stdout);
+	      turn_on_face (f, face_id);
+	      WriteConsole (cur_screen, conversion_buffer,
+			    coding->produced, &r, NULL);
+	      turn_off_face (f, face_id);
+	      cursor_coords = w32con_get_cursor_coords ();
 	    }
-
-	  /* Write the characters.  */
-	  if (!WriteConsoleOutputCharacter (cur_screen, conversion_buffer,
-					    coding->produced, cursor_coords,
-					    &r))
+	  else
 	    {
-	      printf ("Failed writing console characters: %lu\n",
-		      GetLastError ());
-	      fflush (stdout);
-	    }
+	      /* Account for character width.
+		 FIXME: this doesn't handle character compositions.  */
+	      ptrdiff_t ncols = strwidth (coding->source, coding->src_bytes);
 
-	  cursor_coords.X += coding->produced;
-	  w32con_move_cursor (f, cursor_coords.Y, cursor_coords.X);
+	      /* Turn appearance modes of the face of the run on.  */
+	      WORD char_attr = w32_face_attributes (attr_frame, face_id);
+
+	      /* Set the attribute for these characters.  */
+	      if (!FillConsoleOutputAttribute (cur_screen, char_attr, ncols,
+					       cursor_coords, &r))
+		{
+		  printf ("Failed writing console attributes: %lu\n",
+			  GetLastError ());
+		  fflush (stdout);
+		}
+
+	      /* Write the characters.  */
+	      if (!WriteConsoleOutputCharacter (cur_screen, conversion_buffer,
+						coding->produced, cursor_coords,
+						&r))
+		{
+		  printf ("Failed writing console characters: %lu\n",
+			  GetLastError ());
+		  fflush (stdout);
+		}
+
+	      cursor_coords.X += ncols;
+	      w32con_move_cursor (f, cursor_coords.Y, cursor_coords.X);
+	    }
 	}
       len -= n;
       string += n;
@@ -378,6 +474,8 @@ w32con_write_glyphs_with_face (struct frame *f, register int x, register int y,
 {
   LPCSTR conversion_buffer;
   struct coding_system *coding;
+
+  w32con_hide_cursor();
 
   if (len <= 0)
     return;
@@ -395,58 +493,130 @@ w32con_write_glyphs_with_face (struct frame *f, register int x, register int y,
   if (coding->produced > 0)
     {
       DWORD filled, written;
-      /* Compute the character attributes corresponding to the face.  */
-      DWORD char_attr = w32_face_attributes (f, face_id);
-      COORD start_coords;
-
-      start_coords.X = x;
-      start_coords.Y = y;
-      /* Set the attribute for these characters.  */
-      if (!FillConsoleOutputAttribute (cur_screen, char_attr,
-				       coding->produced, start_coords,
-				       &filled))
-	DebPrint (("Failed writing console attributes: %d\n", GetLastError ()));
+      if (w32_use_virtual_terminal)
+	{
+	  COORD saved_coords = cursor_coords;
+	  w32con_move_cursor(f, y, x);
+	  turn_on_face (f, face_id);
+	  WriteConsole (cur_screen, conversion_buffer,
+			coding->produced, &written, NULL);
+	  turn_off_face (f, face_id);
+	  w32con_move_cursor(f, saved_coords.Y, saved_coords.X);
+	}
       else
 	{
-	  /* Write the characters.  */
-	  if (!WriteConsoleOutputCharacter (cur_screen, conversion_buffer,
-					    filled, start_coords, &written))
-	    DebPrint (("Failed writing console characters: %d\n",
-		       GetLastError ()));
+	  /* Compute the character attributes corresponding to the face.  */
+	  DWORD char_attr = w32_face_attributes (f, face_id);
+	  COORD start_coords;
+
+	  start_coords.X = x;
+	  start_coords.Y = y;
+
+	  /* Account for character width.
+	     FIXME: this doesn't handle character compositions.  */
+	  ptrdiff_t ncols = strwidth (coding->source, coding->src_bytes);
+
+	  /* Set the attribute for these characters.  */
+	  if (!FillConsoleOutputAttribute (cur_screen, char_attr, ncols,
+					   start_coords, &filled))
+	    DebPrint (("Failed writing console attributes: %d\n", GetLastError ()));
+	  else
+	    {
+	      /* Write the characters.  */
+	      if (!WriteConsoleOutputCharacter (cur_screen, conversion_buffer,
+						coding->produced, start_coords,
+						&written))
+		DebPrint (("Failed writing console characters: %d\n",
+			   GetLastError ()));
+	    }
 	}
     }
 }
 
 /* Implementation of draw_row_with_mouse_face for W32 console.  */
 void
-tty_draw_row_with_mouse_face (struct window *w, struct glyph_row *row,
-			      int start_hpos, int end_hpos,
+tty_draw_row_with_mouse_face (struct window *w, struct glyph_row *window_row,
+			      int window_start_x, int window_end_x,
 			      enum draw_glyphs_face draw)
 {
-  int nglyphs = end_hpos - start_hpos;
   struct frame *f = XFRAME (WINDOW_FRAME (w));
-  struct tty_display_info *tty = FRAME_TTY (f);
-  int face_id = tty->mouse_highlight.mouse_face_face_id;
-  int pos_x, pos_y;
+  struct frame *root = root_frame (f);
 
-  if (end_hpos >= row->used[TEXT_AREA])
-    nglyphs = row->used[TEXT_AREA] - start_hpos;
+  /* Window coordinates are relative to the text area.  Make
+     them relative to the window's left edge,  */
+  window_end_x = min (window_end_x, window_row->used[TEXT_AREA]);
+  window_start_x += window_row->used[LEFT_MARGIN_AREA];
+  window_end_x += window_row->used[LEFT_MARGIN_AREA];
 
-  pos_y = row->y + WINDOW_TOP_EDGE_Y (w);
-  pos_x = row->used[LEFT_MARGIN_AREA] + start_hpos + WINDOW_LEFT_EDGE_X (w);
+  /* Translate from window to window's frame.  */
+  int frame_start_x = WINDOW_LEFT_EDGE_X (w) + window_start_x;
+  int frame_end_x = WINDOW_LEFT_EDGE_X (w) + window_end_x;
+  int frame_y = window_row->y + WINDOW_TOP_EDGE_Y (w);
 
-  if (draw == DRAW_MOUSE_FACE)
-    w32con_write_glyphs_with_face (f, pos_x, pos_y,
-				   row->glyphs[TEXT_AREA] + start_hpos,
-				   nglyphs, face_id);
-  else if (draw == DRAW_NORMAL_TEXT)
+  /* Translate from (possible) child frame to root frame.  */
+  int root_start_x, root_end_x, root_y;
+  root_xy (f, frame_start_x, frame_y, &root_start_x, &root_y);
+  root_xy (f, frame_end_x, frame_y, &root_end_x, &root_y);
+  struct glyph_row *root_row = MATRIX_ROW (root->current_matrix, root_y);
+
+  /* Remember current cursor coordinates so that we can restore
+     them at the end.  */
+  COORD save_coords = cursor_coords;
+
+  /* If the root frame displays child frames, we cannot naively
+     write to the terminal what the window thinks should be drawn.
+     Instead, write only those parts that are not obscured by
+     other frames.  */
+  for (int root_x = root_start_x; root_x < root_end_x; )
     {
-      COORD save_coords = cursor_coords;
+      /* Find the start of a run of glyphs from frame F.  */
+      struct glyph *root_start = root_row->glyphs[TEXT_AREA] + root_x;
+      while (root_x < root_end_x && root_start->frame != f)
+	++root_x, ++root_start;
 
-      w32con_move_cursor (f, pos_y, pos_x);
-      write_glyphs (f, row->glyphs[TEXT_AREA] + start_hpos, nglyphs);
-      w32con_move_cursor (f, save_coords.Y, save_coords.X);
+      /* If start of a run of glyphs from F found.  */
+      int root_run_start_x = root_x;
+      if (root_run_start_x < root_end_x)
+	{
+	  /* Find the end of the run of glyphs from frame F.  */
+	  struct glyph *root_end = root_start;
+	  while (root_x < root_end_x && root_end->frame == f)
+	    ++root_x, ++root_end;
+
+	  /* If we have a run glyphs to output, do it.  */
+	  if (root_end > root_start)
+	    {
+	      w32con_move_cursor (root, root_y, root_run_start_x);
+
+	      ptrdiff_t nglyphs = root_end - root_start;
+	      switch (draw)
+		{
+		case DRAW_NORMAL_TEXT:
+		  write_glyphs (f, root_start, nglyphs);
+		  break;
+
+		case DRAW_MOUSE_FACE:
+		  {
+		    struct tty_display_info *tty = FRAME_TTY (f);
+		    int face_id = tty->mouse_highlight.mouse_face_face_id;
+		    w32con_write_glyphs_with_face (f, root_run_start_x, root_y,
+						   root_start, nglyphs,
+						   face_id);
+		  }
+		  break;
+
+		case DRAW_INVERSE_VIDEO:
+		case DRAW_CURSOR:
+		case DRAW_IMAGE_RAISED:
+		case DRAW_IMAGE_SUNKEN:
+		  emacs_abort ();
+		}
+	    }
+	}
     }
+
+  /* Restore cursor where it was before.  */
+  w32con_move_cursor (f, save_coords.Y, save_coords.X);
 }
 
 static void
@@ -459,6 +629,33 @@ w32con_delete_glyphs (struct frame *f, int n)
   scroll_line (f, n, LEFT);
 }
 
+static void
+w32con_setup_virtual_terminal (void)
+{
+  /* Disable unless 24bit color is supported (v. > 10.0.15063).  */
+  w32_use_virtual_terminal = w32_use_virtual_terminal
+    && (w32_major_version > 10
+	|| (w32_major_version == 10
+	    && (w32_minor_version > 0 || w32_build_number > 15063)));
+
+  DWORD out_mode;
+  GetConsoleMode (cur_screen, &out_mode);
+  out_mode |= ENABLE_PROCESSED_OUTPUT;
+  out_mode |= DISABLE_NEWLINE_AUTO_RETURN;
+
+  if (w32_use_virtual_terminal)
+    out_mode |= ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+  else
+    out_mode &= ~ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+
+  int out_mode_set = SetConsoleMode (cur_screen, out_mode);
+  w32_use_virtual_terminal = w32_use_virtual_terminal && out_mode_set;
+
+  int max_colors = w32_use_virtual_terminal ? 16777216 : 16;
+  tty_setup_colors (current_tty, max_colors);
+
+  safe_calln (Qtty_set_up_initial_frame_faces);
+}
 
 static void
 w32con_reset_terminal_modes (struct terminal *t)
@@ -486,6 +683,8 @@ w32con_reset_terminal_modes (struct terminal *t)
   SetConsoleActiveScreenBuffer (prev_screen);
 #else
   SetConsoleCursorInfo (prev_screen, &prev_console_cursor);
+  if (w32_use_virtual_terminal)
+    w32con_set_cursor_size (prev_console_cursor.dwSize);
 #endif
 
   SetConsoleMode (keyboard_handle, prev_console_mode);
@@ -494,12 +693,8 @@ w32con_reset_terminal_modes (struct terminal *t)
 static void
 w32con_set_terminal_modes (struct terminal *t)
 {
-  CONSOLE_CURSOR_INFO cci;
-
-  /* make cursor big and visible (100 on Windows 95 makes it disappear)  */
-  cci.dwSize = 99;
-  cci.bVisible = TRUE;
-  (void) SetConsoleCursorInfo (cur_screen, &cci);
+  /* Make cursor big and visible (100 on Windows 95 makes it disappear).  */
+  w32con_set_cursor_size (99);
 
   SetConsoleActiveScreenBuffer (cur_screen);
 
@@ -515,6 +710,7 @@ w32con_set_terminal_modes (struct terminal *t)
   /* Initialize input mode: interrupt_input off, no flow control, allow
      8 bit character input, standard quit char.  */
   Fset_input_mode (Qnil, Qnil, make_fixnum (2), Qnil);
+  w32con_setup_virtual_terminal ();
 }
 
 /* hmmm... perhaps these let us bracket screen changes so that we can flush
@@ -530,6 +726,11 @@ static void
 w32con_update_end (struct frame * f)
 {
   SetConsoleCursorPosition (cur_screen, cursor_coords);
+  if (!XWINDOW (selected_window)->cursor_off_p
+      && cursor_coords.X < FRAME_COLS (f))
+    w32con_show_cursor ();
+  else
+    w32con_hide_cursor ();
 }
 
 /***********************************************************************
@@ -556,7 +757,7 @@ sys_tgetstr (char *cap, char **area)
 			stubs from cm.c
  ***********************************************************************/
 
-struct tty_display_info *current_tty = NULL;
+extern int cost;
 int cost = 0;
 
 int evalcost (int);
@@ -659,6 +860,105 @@ w32_face_attributes (struct frame *f, int face_id)
   return char_attr;
 }
 
+static void
+turn_on_face (struct frame *f, int face_id)
+{
+  struct face *face = FACE_FROM_ID (f, face_id);
+  struct tty_display_info *tty = FRAME_TTY (f);
+  unsigned long fg = face->foreground;
+  unsigned long bg = face->background;
+
+  /* construct combined VT sequence for face attributes */
+  DWORD n = 0;
+  size_t sz = SEQMAX;
+  char seq[sz];
+  sz--;
+
+  if (face->tty_bold_p)
+    SSPRINTF (seq, &n, sz, tty->TS_enter_bold_mode, NULL);
+  if (face->tty_italic_p)
+    SSPRINTF (seq, &n, sz, tty->TS_enter_italic_mode, NULL);
+  if (face->tty_strike_through_p)
+    SSPRINTF (seq, &n, sz, tty->TS_enter_strike_through_mode, NULL);
+  if (face->underline != 0)
+    SSPRINTF (seq, &n, sz, tty->TS_enter_underline_mode, NULL);
+  /* Note: when face->tty_reverse_p != 0 and fg and bg are specified,
+     their values are already swapped and reversing them here would swap
+     them back, but we need to handle the reversal when unspecified.  */
+  if (face->tty_reverse_p && DEFAULTP (fg) && DEFAULTP (bg))
+    SSPRINTF (seq, &n, sz, tty->TS_enter_reverse_mode, NULL);
+
+  if (DEFAULTP (fg)) fg = fg_normal;
+  if (DEFAULTP (bg)) bg = bg_normal;
+
+  const char *set_fg = tty->TS_set_foreground;
+  const char *set_bg = tty->TS_set_background;
+  if (tty->TN_max_colors == 8  || tty->TN_max_colors == 16)
+    {
+      /* fg and bg are indices into 16 base colors (see link at top).  */
+      unsigned long fgi = 0, bgi = 0;
+
+      fgi = (fg >= 0  && fg < 8)
+	    ? fg + 30
+	    : (fg >= 8  && fg < 16)
+	      ? fg - 8 + 90
+	      : 0;
+      if (fgi)
+	SSPRINTF (seq, &n, sz, set_fg, fgi);
+
+      bgi = (bg >= 0  && bg < 8)
+	    ? bg + 40
+	    : (bg >= 8  && bg < 16)
+	      ? bg - 8 + 100
+	      : 0;
+      if (bgi)
+	SSPRINTF (seq, &n, sz, set_bg, bgi);
+    }
+  else if (tty->TN_max_colors == 256)
+    {
+      /* fg and bg are xterm indices.  */
+      if (fg >= 0 && fg < 256)
+	SSPRINTF (seq, &n, sz, set_fg, fg);
+
+      if (bg >= 0 && bg < 256)
+	SSPRINTF (seq, &n, sz, set_bg, bg);
+    }
+  else if (tty->TN_max_colors == 16777216)
+    {
+      /* fg and bg are pixel values -- decompose to rgb triples.  */
+      unsigned long rf = fg/65536, gf = (fg/256)&255, bf = fg&255;
+      unsigned long rb = bg/65536, gb = (bg/256)&255, bb = bg&255;
+      SSPRINTF (seq, &n, sz, set_fg, rf, gf, bf);
+      SSPRINTF (seq, &n, sz, set_bg, rb, gb, bb);
+    }
+  w32con_write_vt_seq ((const char *) seq);
+}
+
+static void
+turn_off_face (struct frame *f, int face_id)
+{
+  struct tty_display_info *tty = FRAME_TTY (f);
+  w32con_write_vt_seq (tty->TS_exit_attribute_mode);
+}
+
+/* The IME window is needed to receive the session notifications
+   required to reset the low level keyboard hook state.  */
+
+static BOOL CALLBACK
+find_ime_window (HWND hwnd, LPARAM arg)
+{
+  char window_class[32];
+
+  GetClassName (hwnd, window_class, sizeof (window_class));
+  if (strcmp (window_class, "IME") == 0)
+    {
+      *(HWND *) arg = hwnd;
+      return FALSE;
+    }
+  /* keep looking */
+  return TRUE;
+}
+
 void
 initialize_w32_display (struct terminal *term, int *width, int *height)
 {
@@ -730,6 +1030,13 @@ initialize_w32_display (struct terminal *term, int *width, int *height)
   GetConsoleCursorInfo (prev_screen, &prev_console_cursor);
 #endif
 
+  /* Record whether we are on ConHost or Windows Terminal.  */
+  const DWORD virt_mode_flags
+    = (ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+  GetConsoleMode (cur_screen, &prev_output_mode);
+  w32__terminal_is_conhost =
+    (prev_output_mode & virt_mode_flags) != virt_mode_flags;
+
   /* Respect setting of LINES and COLUMNS environment variables.  */
   {
     char * lines = getenv ("LINES");
@@ -773,6 +1080,8 @@ initialize_w32_display (struct terminal *term, int *width, int *height)
     }
 
   char_attr_normal = info.wAttributes;
+  fg_normal = char_attr_normal & 0x000f;
+  bg_normal = (char_attr_normal >> 4) & 0x000f;
 
   /* Determine if the info returned by GetConsoleScreenBufferInfo
      is realistic.  Old MS Telnet servers used to only fill out
@@ -818,46 +1127,96 @@ initialize_w32_display (struct terminal *term, int *width, int *height)
   else
     w32_console_unicode_input = 0;
 
-  /* Setup w32_display_info structure for this frame. */
+  /* Setup w32_display_info structure for this frame.  */
   w32_initialize_display_info (build_string ("Console"));
 
+  HWND hwnd = NULL;
+  EnumThreadWindows (GetCurrentThreadId (), find_ime_window, (LPARAM) &hwnd);
+
   /* Set up the keyboard hook.  */
-  setup_w32_kbdhook ();
+  setup_w32_kbdhook (hwnd);
+
+  /* Set current_tty to the tty of this terminal */
+  current_tty = term->display_info.tty;
 }
 
 
-DEFUN ("set-screen-color", Fset_screen_color, Sset_screen_color, 2, 2, 0,
+DEFUN ("set-screen-color", Fset_screen_color, Sset_screen_color, 2, 3, 0,
        doc: /* Set screen foreground and background colors.
 
-Arguments should be indices between 0 and 15, see w32console.el.  */)
-  (Lisp_Object foreground, Lisp_Object background)
+Arguments should be indices for colors in the list returned by `tty-color-alist'.
+If VTP is non-nil, settings affect virtual terminal processing only.
+Otherwise, arguments should be between 0 and 15, and settings will
+be effective only when virtual terminal processing is disabled.
+
+See w32console.el and the documentation for `w32-use-virtual-terminal'.  */)
+  (Lisp_Object foreground, Lisp_Object background, Lisp_Object vtp)
 {
-  char_attr_normal = XFIXNAT (foreground) + (XFIXNAT (background) << 4);
+  int fg = XFIXNAT (foreground);
+  int bg = XFIXNAT (background);
+
+  if (NILP (vtp))
+    {
+      char_attr_normal = fg + (bg << 4);
+    }
+  else
+    {
+      fg_normal = fg;
+      bg_normal = bg;
+    }
 
   Frecenter (Qnil, Qt);
   return Qt;
 }
 
-DEFUN ("get-screen-color", Fget_screen_color, Sget_screen_color, 0, 0, 0,
+DEFUN ("get-screen-color", Fget_screen_color, Sget_screen_color, 0, 1, 0,
        doc: /* Get color indices of the current screen foreground and background.
 
-The colors are returned as a list of 2 indices (FOREGROUND BACKGROUND).
-See w32console.el and `tty-defined-color-alist' for mapping of indices
-to colors.  */)
+The colors are returned as a list of 2 indices (FOREGROUND BACKGROUND) for
+colors in the list returned by `tty-color-alist`.
+
+If VTP is non-nil, returns settings effective when virtual terminal
+processing is enabled.  Otherwise, returns settings effective when
+virtual terminal processing is disabled.
+
+See w32console.el and the documentation for `w32-use-virtual-terminal'.  */)
+  (Lisp_Object vtp)
+{
+  int fg = NILP (vtp) ? char_attr_normal & 0x000f : fg_normal;
+  int bg = NILP (vtp) ? (char_attr_normal >> 4) & 0x000f : bg_normal;
+
+  return Fcons (make_fixnum (fg), Fcons (make_fixnum (bg), Qnil));
+}
+
+DEFUN ("w32-use-virtual-terminal", Fw32_use_virtual_terminal, Sw32_use_virtual_terminal, 1, 1, 0,
+       doc: /* Enables (disables) virtual terminal sequence processing if argument is t (nil).  */)
+  (Lisp_Object arg)
+{
+  if (EQ (arg, Qt))
+    w32_use_virtual_terminal = 1;
+  else if (EQ (arg, Qnil))
+    w32_use_virtual_terminal = 0;
+  else {
+    error ("Invalid argument: expects t or nil.");
+    return Qnil;
+  }
+
+  w32con_setup_virtual_terminal ();
+  return Qt;
+}
+
+DEFUN ("w32-use-virtual-terminal-p", Fw32_use_virtual_terminal_p, Sw32_use_virtual_terminal_p, 0, 0, 0,
+       doc: /* Returns t (nil) if virtual terminal sequence processing is enabled (disabled).  */)
   (void)
 {
-  return Fcons (make_fixnum (char_attr_normal & 0x000f),
-		Fcons (make_fixnum ((char_attr_normal >> 4) & 0x000f), Qnil));
+  return w32_use_virtual_terminal ? Qt : Qnil;
 }
 
 DEFUN ("set-cursor-size", Fset_cursor_size, Sset_cursor_size, 1, 1, 0,
        doc: /* Set cursor size.  */)
   (Lisp_Object size)
 {
-  CONSOLE_CURSOR_INFO cci;
-  cci.dwSize = XFIXNAT (size);
-  cci.bVisible = TRUE;
-  (void) SetConsoleCursorInfo (cur_screen, &cci);
+  w32con_set_cursor_size (XFIXNAT (size));
 
   return Qt;
 }
@@ -874,7 +1233,15 @@ may be preferable when working directly at the console with a large
 scroll-back buffer.  */);
   w32_use_full_screen_buffer = 0;
 
+  DEFVAR_BOOL ("w32--terminal-is-conhost",
+	       w32__terminal_is_conhost,
+	       doc: /* Non-nil means Emacs text-mode terminal is MS-Windows ConHost.
+If nil, Emacs is displaying text-mode frames on the Windows Terminal.  */);
+  w32__terminal_is_conhost = 0;
+
   defsubr (&Sset_screen_color);
   defsubr (&Sget_screen_color);
+  defsubr (&Sw32_use_virtual_terminal);
+  defsubr (&Sw32_use_virtual_terminal_p);
   defsubr (&Sset_cursor_size);
 }

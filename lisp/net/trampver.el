@@ -1,14 +1,14 @@
 ;;; trampver.el --- Transparent Remote Access, Multiple Protocol  -*- lexical-binding:t -*-
 ;;; lisp/trampver.el.  Generated from trampver.el.in by configure.
 
-;; Copyright (C) 2003-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2003-2026 Free Software Foundation, Inc.
 
 ;; Author: Kai Großjohann <kai.grossjohann@gmx.net>
 ;; Maintainer: Michael Albinus <michael.albinus@gmx.de>
 ;; Keywords: comm, processes
 ;; Package: tramp
-;; Version: 2.6.3
-;; Package-Requires: ((emacs "26.1"))
+;; Version: 2.8.2.31.1
+;; Package-Requires: ((emacs "28.1"))
 ;; Package-Type: multi
 ;; URL: https://www.gnu.org/software/tramp/
 
@@ -40,7 +40,7 @@
 ;; ./configure" to change them.
 
 ;;;###tramp-autoload
-(defconst tramp-version "2.6.3"
+(defconst tramp-version "2.8.2.31.1"
   "This version of Tramp.")
 
 ;;;###tramp-autoload
@@ -55,11 +55,9 @@
 	  (dir (or (locate-dominating-file (locate-library "tramp") ".git")
 		   source-directory))
 	  debug-on-error)
-      ;; `emacs-repository-get-branch' has been introduced with Emacs 27.1.
-      (with-no-warnings
-	(and (stringp dir) (file-directory-p dir)
-	     (executable-find "git")
-	     (emacs-repository-get-branch dir)))))
+      (and (stringp dir) (file-directory-p dir)
+	   (executable-find "git")
+	   (emacs-repository-get-branch dir))))
   "The repository branch of the Tramp sources.")
 
 (defconst tramp-repository-version
@@ -76,16 +74,20 @@
   "The repository revision of the Tramp sources.")
 
 ;; Check for Emacs version.
-(let ((x   (if (not (string-version-lessp emacs-version "26.1"))
+(let ((x   (if (not (string-version-lessp emacs-version "28.1"))
       "ok"
-    (format "Tramp 2.6.3 is not fit for %s"
+    (format "Tramp 2.8.2.31.1 is not fit for %s"
             (replace-regexp-in-string "\n" "" (emacs-version))))))
   (unless (string-equal "ok" x) (error "%s" x)))
 
 (defun tramp-inside-emacs ()
   "Version string provided by INSIDE_EMACS environment variable."
-  (concat (or (getenv "INSIDE_EMACS") emacs-version)
-	  ",tramp:" tramp-version))
+  (let ((version-string (concat ",tramp:" tramp-version)))
+    (concat
+     ;; Remove duplicate entries.
+     (string-replace
+      version-string "" (or (getenv "INSIDE_EMACS") emacs-version))
+     version-string)))
 
 ;; Tramp versions integrated into Emacs.  If a user option declares a
 ;; `:package-version' which doesn't belong to an integrated Tramp
@@ -106,7 +108,9 @@
          ("2.4.3.27.1" . "27.1") ("2.4.5.27.2" . "27.2")
          ("2.5.2.28.1" . "28.1") ("2.5.3.28.2" . "28.2") ("2.5.4" . "28.3")
          ("2.6.0.29.1" . "29.1") ("2.6.2.29.2" . "29.2") ("2.6.3-pre" . "29.3")
-	 ("2.6.3" . "29.4")))
+	 ("2.6.3" . "29.4")
+	 ("2.7.1.30.1" . "30.1") ("2.7.3.30.2" . "30.2")
+	 ("2.8.2.31.1" . "31.1")))
 
 (add-hook 'tramp-unload-hook
 	  (lambda ()

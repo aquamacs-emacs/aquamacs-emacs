@@ -1,6 +1,6 @@
 @c -*-texinfo-*-
 @c This is part of the GNU Emacs Lisp Reference Manual.
-@c Copyright (C) 1990--1995, 1998--1999, 2001--2024 Free Software
+@c Copyright (C) 1990--1995, 1998--1999, 2001--2026 Free Software
 @c Foundation, Inc.
 @c See the file elisp.texi for copying conditions.
 @node Processes
@@ -47,7 +47,7 @@ Processes}.
 
 @menu
 * Subprocess Creation::      Functions that start subprocesses.
-* Shell Arguments::          Quoting an argument to pass it to a shell.
+* Shell Arguments::          Quoting & partitioning command arguments.
 * Synchronous Processes::    Details of using synchronous subprocesses.
 * Asynchronous Processes::   Starting up an asynchronous subprocess.
 * Deleting Processes::       Eliminating an asynchronous subprocess.
@@ -113,6 +113,11 @@ want the name to be tried exactly as specified.  The default value is
 system-dependent.
 @end defopt
 
+@defun exec-suffixes
+This function returns the connection-local value of variable
+@code{exec-suffixes}.
+@end defun
+
   @strong{Please note:} The argument @var{program} contains only the
 name of the program file; it may not contain any command-line
 arguments.  You must use a separate argument, @var{args}, to provide
@@ -134,8 +139,8 @@ but all the 3 primitives allow optionally to direct the standard error
 stream to a different destination.
 
 @cindex program arguments
-  All three of the subprocess-creating functions allow to specify
-command-line arguments for the process to run. For @code{call-process}
+  All three of the subprocess-creating functions allow specifying
+command-line arguments for the process to run.  For @code{call-process}
 and @code{call-process-region}, these come in the form of a
 @code{&rest} argument, @var{args}.  For @code{make-process}, both the
 program to run and its command-line arguments are specified as a list
@@ -183,7 +188,27 @@ This function is an extension of the variable @code{exec-path}.  If
 returns a list of directories used for searching programs on the
 respective remote host.  In case of a local @code{default-directory},
 the function returns just the value of the variable @code{exec-path}.
+If you use @code{exec-suffixes} together with this function, you must
+also use the function @code{exec-suffixes} instead of the variable.
 @end defun
+
+@cindex programs distributed with Emacs, starting
+@vindex etags-program-name
+@vindex hexl-program-name
+@vindex emacsclient-program-name
+@vindex movemail-program-name
+@vindex ebrowse-program-name
+@vindex rcs2log-program-name
+  When starting a program that is part of the Emacs distribution, you
+must take into account that the program may have been renamed in order
+to comply with executable naming restrictions present on the system.
+
+  Instead of starting @command{emacsclient}, for example, you should specify
+the value of @code{emacsclient-program-name} instead.  Likewise, instead of
+starting @command{movemail}, you must start
+@code{movemail-program-name}, and the same goes for @command{etags},
+@command{hexl}, @code{rcs2log}, and
+@command{ebrowse}.
 
 @node Shell Arguments
 @section Shell Arguments
@@ -295,6 +320,66 @@ it in double quotes @code{"@dots{}"}.  In the simplest case, if you
 are consing a command from the individual command-line arguments,
 every argument that includes embedded blanks will be quoted.
 @end defun
+
+  Systems running Emacs impose a limit on the maximum total length of a
+command and its arguments submitted for execution.  If a list of
+arguments to be processed by an external command might be arbitrarily
+long, then there is a risk of exceeding this limit, in which case
+executing the command will fail.  In some cases this problem can be
+avoided by running the command multiple times on subsequent partitions
+of the list of arguments.  When you know that it will not cause problems
+to run the command more than once, you can use this function to
+preemptively partition a list of arguments:
+
+@defun multiple-command-partition-arguments command arguments &optional shellp
+This function returns a list of subsequent partitions of
+@var{arguments}, a list of strings.  @var{command} is a string or list
+of strings specifying the command to be run on @var{arguments} (unless
+@var{shellp} is non-nil, see below), and including any arguments that
+must be passed to every invocation of the command.  Then, running a
+command formed of @var{command} plus any one of the returned partitions
+will not exceed the system's limits on the maximum total length of a
+command and its arguments.
+
+If optional argument @var{shellp} is non-@code{nil}, this function
+implicitly includes @code{shell-file-name} and
+@code{shell-command-switch} at the beginning of @var{command}
+(@pxref{Asynchronous Processes}).  In addition, in that case, this
+function accounts for the extra length taken up by quoting and space
+characters in its partitioning calculations.
+
+On systems where the @code{process-environment} (@pxref{System
+Environment}) counts against command line length limits, this function
+takes that into account too.
+
+In the following example we impose an artificially small limit on
+command line length and provide a fixed @code{process-environment} for
+demonstration purposes.  The partitioning of the list of arguments into
+two sublists in the returned value implies that running @w{@code{cmd foo
+bar baz}} on this hypothetical system would exceed system limits, and
+thus fail.  The calling code should run @code{cmd} twice, on each of the
+two partitions, so @w{@code{cmd foo bar}} and then @w{@code{cmd baz}}.
+
+@smallexample
+(let ((system-type 'gnu/linux)
+      (command-line-max-length 20)
+      (process-environment '("BLAH=blah")))
+  (multiple-command-partition-arguments "cmd" '("foo" "bar" "baz")))
+     @result{} (("foo" "bar") ("baz"))
+@end smallexample
+
+This function takes a conservative approach and does not try to minimize
+the number of partitions of @var{arguments}, because doing that would
+require a great deal of platform-specific information, and also
+information about encoding which is not currently made available to
+Lisp.
+@end defun
+
+@defvar command-line-max-length
+This variable holds the maximum length of a command and its arguments on
+this system, measured in characters, as used by
+@code{multiple-command-partition-arguments}.
+@end defvar
 
 @node Synchronous Processes
 @section Creating a Synchronous Process
@@ -501,7 +586,7 @@ This user option indicates whether a call of @code{process-file}
 returns a string describing the signal interrupting a remote process.
 
 When a process returns an exit code greater than 128, it is
-interpreted as a signal.  @code{process-file} requires to return a
+interpreted as a signal.  @code{process-file} requires returning a
 string describing this signal.
 
 Since there are processes violating this rule, returning exit codes
@@ -597,11 +682,24 @@ is similar than @code{call-process-region}, with process being a shell.
 The arguments @code{delete}, @code{destination} and the return value
 are like in @code{call-process-region}.
 Note that this function doesn't accept additional arguments.
+
+If @var{command} names a shell (e.g., via @code{shell-file-name}), keep
+in mind that behavior of various shells when commands are piped to their
+standard input is shell- and system-dependent, and thus non-portable.
+The differences are especially prominent when the region includes more
+than one line, i.e.@: when piping to a shell commands with embedded
+newlines.  Lisp programs using this technique will therefore need to
+format the text in the region differently, according to the expectations
+of the shell.
 @end defun
 
 @defun shell-command-to-string command
 This function executes @var{command} (a string) as a shell command,
-then returns the command's output as a string.
+then returns the command's output as a string.  If @var{command}
+actually includes more than one command, the behavior depends on the
+shell to be invoked (determined by @code{shell-file-name} for local
+commands).  In particular, the separator between the commands cannot be
+a newline on MS-Windows; use @samp{&&} instead.
 @end defun
 
 @c There is also shell-command-on-region, but that is more of a user
@@ -662,13 +760,13 @@ This function is the basic low-level primitive for starting
 asynchronous subprocesses.  It returns a process object representing
 the subprocess.  Compared to the more high-level @code{start-process},
 described below, it takes keyword arguments, is more flexible, and
-allows to specify process filters and sentinels in a single call.
+enables you to specify process filters and sentinels in a single call.
 
 The arguments @var{args} are a list of keyword/argument pairs.
 Omitting a keyword is always equivalent to specifying it with value
 @code{nil}.  Here are the meaningful keywords:
 
-@table @asis
+@table @code
 @item :name @var{name}
 Use the string @var{name} as the process name; if a process with this
 name already exists, then @var{name} is modified (by appending
@@ -798,13 +896,14 @@ Omitting a keyword is always equivalent to specifying it with value
 
 Here are the meaningful keywords:
 
-@table @asis
+@table @code
 @item :name @var{name}
 Use the string @var{name} as the process name.  As with
 @code{make-process}, it is modified if necessary to make it unique.
 
 @item :buffer @var{buffer}
-Use @var{buffer} as the process buffer.
+Use @var{buffer} as the process buffer.  If the value is @code{nil},
+the subprocess is not associated with any buffer.
 
 @item :coding @var{coding}
 If @var{coding} is a symbol, it specifies the coding system to be
@@ -925,6 +1024,7 @@ example the function @code{ange-ftp-hook-function}).  In such cases,
 this function does nothing and returns @code{nil}.
 @end defun
 
+@vindex shell-file-name
 @defun start-process-shell-command name buffer-or-name command
 This function is like @code{start-process}, except that it uses a
 shell to execute the specified @var{command}.  The argument
@@ -1570,9 +1670,10 @@ On some systems, when Emacs reads the output from a subprocess, the
 output data is read in very small blocks, potentially resulting in
 very poor performance.  This behavior can be remedied to some extent
 by setting the variable @code{process-adaptive-read-buffering} to a
-non-@code{nil} value (the default), as it will automatically delay reading
+non-@code{nil} value, as it will automatically delay reading
 from such processes, thus allowing them to produce more output before
-Emacs tries to read it.
+Emacs tries to read it.  The default is @code{nil}, since a
+non-@code{nil} value reduces performance.
 @end defvar
 
 @menu
@@ -1802,11 +1903,11 @@ text arrives, you could insert a line like the following just before the
   To force point to the end of the new output, no matter where it was
 previously, eliminate the variable @code{moving} from the example and
 call @code{goto-char} unconditionally.  Note that this doesn't
-necessarily move the window point.  The default filter actually uses
-@code{insert-before-markers} which moves all markers, including the
-window point.  This may move unrelated markers, so it's generally
-better to move the window point explicitly, or set its insertion type
-to @code{t} (@pxref{Window Point}).
+necessarily move window point.  The default filter actually uses
+@code{insert-before-markers} which moves all markers, including window
+point.  This may move unrelated markers, so it's generally better to
+move window point explicitly, or set its insertion type to @code{t}
+(@pxref{Window Point}).
 
 @ignore
   In earlier Emacs versions, every filter function that did regular
@@ -1950,7 +2051,8 @@ until output arrives from a process.
 
 @defun accept-process-output &optional process seconds millisec just-this-one
 This function allows Emacs to read pending output from processes.  The
-output is given to their filter functions.  If @var{process} is
+output is given to the filter functions set up by the processes
+(@pxref{Filter Functions}).  If @var{process} is
 non-@code{nil} then this function does not return until some output
 has been received from @var{process} or @var{process} has closed the
 connection.
@@ -1981,6 +2083,15 @@ got output from @var{process}, or from any process if @var{process} is
 corresponding connection contains buffered data.  The function returns
 @code{nil} if the timeout expired or the connection was closed before output
 arrived.
+
+Note that this function is not guaranteed to return as soon as some
+output is available from a subprocess, because the main purpose of the
+function is to let Emacs read output from subprocesses, not to wait as
+little as possible.  In particular, if @var{process} is @code{nil}, the
+function should not be expected to return before the specified timeout
+expires.  Thus, if a Lisp program needs to minimize the wait for the
+subprocess output, it should call this function with a non-@code{nil}
+value of a specific @var{process}.
 @end defun
 
 If a connection from a process contains buffered data,
@@ -2653,10 +2764,12 @@ If non-@code{nil}, do opportunistic @acronym{STARTTLS} upgrades even if Emacs
 doesn't have built-in @acronym{TLS} support.
 
 @item :warn-unless-encrypted @var{boolean}
-If non-@code{nil}, and @code{:return-value} is also non-@code{nil},
-Emacs will warn if the connection isn't encrypted.  This is useful for
-protocols like @acronym{IMAP} and the like, where most users would
-expect the network traffic to be encrypted.
+If non-@code{nil}, warn the user if the final connection type is not
+encrypted.  This is useful for protocols like @acronym{IMAP} and the
+like, where most users would expect the network traffic to be encrypted.
+This may be due to @acronym{STARTTLS} upgrade failure, specifying
+@code{:return-list} non-@code{nil} allows you to capture any error
+encountered.
 
 @vindex network-stream-use-client-certificates
 @item :client-certificate @var{list-or-t}
@@ -2682,6 +2795,9 @@ If non-@code{nil}, the greeting string returned by the host.
 If non-@code{nil}, the host's capability string.
 @item :type @var{symbol}
 The connection type: @samp{plain} or @samp{tls}.
+@item :error @var{symbol}
+A string describing any error encountered when performing
+@acronym{STARTTLS} upgrade.
 @end table
 
 @item :shell-command @var{string-or-nil}
@@ -2809,7 +2925,7 @@ equivalent to specifying it with value @code{nil}, except for
 are the meaningful keywords (those corresponding to network options
 are listed in the following section):
 
-@table @asis
+@table @code
 @item :name @var{name}
 Use the string @var{name} as the process name.  It is modified if
 necessary to make it unique.
@@ -2998,7 +3114,7 @@ modify these options later, using @code{set-network-process-option}.
 connections, so you will need to set the necessary options for each
 child connection as it is created.
 
-@table @asis
+@table @code
 @item :bindtodevice @var{device-name}
 If @var{device-name} is a non-empty string identifying a network
 interface name (see @code{network-interface-list}), only handle
@@ -3052,6 +3168,13 @@ listening on that port.  If @var{reuseaddr-flag} is @code{nil}, there
 may be a period of time after the last use of that port (by any
 process on the host) where it is not possible to make a new server on
 that port.
+
+@item :nodelay @var{nodelay-flag}
+If @var{nodelay-flag} is non-@code{nil}, the @code{TCP_NODELAY} option
+is enabled on the socket.  This disables the Nagle algorithm, meaning
+that network segments are sent as soon as possible, even when they
+contain little data.  This reduces network latency on the network
+connection, but can lead to many small packets being sent.
 @end table
 
 @defun set-network-process-option process option value &optional no-error
@@ -3121,7 +3244,7 @@ machine you are using.  The value is an alist whose elements have the
 form @code{(@var{ifname} . @var{address})}.  @var{ifname} is a string
 naming the interface, @var{address} has the same form as the
 @var{local-address} and @var{remote-address} arguments to
-@code{make-network-process}, i.e. a vector of integers.  By default
+@code{make-network-process}, i.e.@: a vector of integers.  By default
 both IPv4 and IPv6 addresses are returned if possible.
 
 Optional argument @var{full} non-@code{nil} means to instead return a

@@ -1,5 +1,5 @@
 /* NeXT/Open/GNUstep / macOS Cocoa selection processing for emacs.
-   Copyright (C) 1993-1994, 2005-2006, 2008-2024 Free Software
+   Copyright (C) 1993-1994, 2005-2006, 2008-2026 Free Software
    Foundation, Inc.
 
 This file is part of GNU Emacs.
@@ -210,6 +210,14 @@ ns_get_local_selection (Lisp_Object selection_name,
                         Lisp_Object target_type)
 {
   Lisp_Object local_value;
+  /* `yank-media' uses this combination to figure out what the
+     available types of the selection are.  Return nil here so that
+     ns_get_foreign_selection ends up being called to do that
+     (Bug#71377).  */
+  if (EQ (selection_name, QCLIPBOARD)
+      && EQ (target_type, QTARGETS))
+    return Qnil;
+
   local_value = assq_no_quit (selection_name, Vselection_alist);
   return local_value;
 }
@@ -445,7 +453,7 @@ anything that the functions on `selection-converter-alist' know about.  */)
     {
       /* FIXME: Use run-hook-with-args!  */
       for (rest = Vns_sent_selection_hooks; CONSP (rest); rest = Fcdr (rest))
-        call3 (Fcar (rest), selection, target_symbol, successful_p);
+        calln (Fcar (rest), selection, target_symbol, successful_p);
     }
 
   return value;

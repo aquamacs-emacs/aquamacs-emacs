@@ -1,6 +1,6 @@
 ;;; lread-tests.el --- tests for lread.c -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2016-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2016-2026 Free Software Foundation, Inc.
 
 ;; Author: Philipp Stephani <phst@google.com>
 
@@ -116,8 +116,27 @@
   (should-error (read "#") :type 'invalid-read-syntax))
 
 (ert-deftest lread-char-modifiers ()
-  (should (eq ?\C-\M-é (+ (- ?\M-a ?a) ?\C-é)))
-  (should (eq (- ?\C-ŗ ?ŗ) (- ?\C-é ?é))))
+  (should (equal ?\C-\M-é (+ (- ?\M-a ?a) ?\C-é)))
+  (should (equal (- ?\C-ŗ ?ŗ) (- ?\C-é ?é)))
+  (should (equal ?\C-\C-c #x4000003))
+  (should (equal ?\C-\M-\C-c #xc000003))
+  (should (equal ?\M-\C-\C-c #xc000003))
+  (should (equal ?\C-\C-\M-c #xc000003))
+  (should (equal ?\M-\S-\H-\A-\C-\s-x #xbc00018))
+
+  (should (equal "\s-x" " -x"))
+  (should (equal "\C-x" "\x18"))
+  (should (equal "\^x" "\x18"))
+  (should (equal "\M-x" "\xf8")))
+
+(ert-deftest lread-many-modifiers ()
+  ;; The string literal "\M-\M-...\M-a" should be equivalent to "\M-a",
+  ;; and we should not run out of stack space parsing it.
+  (let* ((n 500000)
+         (s (concat "\""
+                    (apply #'concat (make-list n "\\M-"))
+                    "a\"")))
+    (should (equal (read-from-string s) (cons "\M-a" (+ (* n 3) 3))))))
 
 (ert-deftest lread-record-1 ()
   (should (equal '(#s(foo) #s(foo))
@@ -135,13 +154,18 @@
 literals (Bug#20852)."
   (ert-with-temp-file file-name
     (write-region "?) ?( ?; ?\" ?[ ?]" nil file-name)
-    (should (equal (load file-name nil :nomessage :nosuffix) t))
+    (should (equal
+             (let ((warning-inhibit-types '((files missing-lexbind-cookie))))
+               (load file-name nil :nomessage :nosuffix))
+             t))
     (should (equal (lread-tests--last-message)
-                   (concat (format-message "Loading `%s': " file-name)
-                           "unescaped character literals "
-                           "`?\"', `?(', `?)', `?;', `?[', `?]' detected, "
-                           "`?\\\"', `?\\(', `?\\)', `?\\;', `?\\[', `?\\]' "
-                           "expected!")))))
+                   (format-message
+                    (concat "Loading `%s': "
+                            "unescaped character literals "
+                            "`?\"', `?(', `?)', `?;', `?[', `?]' detected, "
+                            "`?\\\"', `?\\(', `?\\)', `?\\;', `?\\[', `?\\]' "
+                            "expected!")
+                    file-name)))))
 
 (ert-deftest lread-test-bug26837 ()
   "Test for https://debbugs.gnu.org/26837 ."
@@ -152,6 +176,17 @@ literals (Bug#20852)."
     (should (string-suffix-p "/somelib2.el" (caar load-history)))
     (load "somelib" nil t)
     (should (string-suffix-p "/somelib.el" (caar load-history)))))
+
+(ert-deftest lread-test-bug70702 ()
+  "Test for certain wholesome error messages from `read'."
+  (setq eval-expression-debug-on-error nil)
+  (setq ert-debug-on-error nil)
+  (with-temp-buffer
+    (goto-char (point-min))
+    (insert "#<symbol lambda at 10>")
+    (goto-char (point-min))
+    (should (equal (should-error (read (current-buffer)))
+                   '(invalid-read-syntax "#<" 1 2)))))
 
 (ert-deftest lread-lread--substitute-object-in-subtree ()
   (let ((x (cons 0 1)))
@@ -168,7 +203,8 @@ literals (Bug#20852)."
     (should-not
      ;; This used to crash in lisp_file_lexically_bound_p before the
      ;; bug was fixed.
-     (eval-buffer))))
+     (let ((warning-inhibit-types '((files missing-lexbind-cookie))))
+       (eval-buffer)))))
 
 (ert-deftest lread-invalid-bytecodes ()
   (should-error
@@ -185,12 +221,6 @@ literals (Bug#20852)."
 
 (ert-deftest lread-circular-hash ()
   (should-error (read "#s(hash-table data #0=(#0# . #0#))")))
-
-(ert-deftest test-inhibit-interaction ()
-  (let ((inhibit-interaction t))
-    (should-error (read-char "foo: "))
-    (should-error (read-event "foo: "))
-    (should-error (read-char-exclusive "foo: "))))
 
 (ert-deftest lread-float ()
   (should (equal (read "13") 13))
@@ -322,19 +352,50 @@ literals (Bug#20852)."
   (should-error (read-from-string "?\\\n x"))
   (should (equal (read-from-string "\"a\\\nb\"") '("ab" . 6))))
 
+(ert-deftest lread-char-escape-eof ()
+  ;; Check that unfinished char escapes signal an error.
+  (should-error (read "?\\"))
+
+  (should-error (read "?\\^"))
+  (should-error (read "?\\C"))
+  (should-error (read "?\\M"))
+  (should-error (read "?\\S"))
+  (should-error (read "?\\H"))
+  (should-error (read "?\\A"))
+
+  (should-error (read "?\\C-"))
+  (should-error (read "?\\M-"))
+  (should-error (read "?\\S-"))
+  (should-error (read "?\\H-"))
+  (should-error (read "?\\A-"))
+  (should-error (read "?\\s-"))
+
+  (should-error (read "?\\C-\\"))
+  (should-error (read "?\\C-\\M"))
+  (should-error (read "?\\C-\\M-"))
+
+  (should-error (read "?\\x"))
+  (should-error (read "?\\u"))
+  (should-error (read "?\\u234"))
+  (should-error (read "?\\U"))
+  (should-error (read "?\\U0010010"))
+  (should-error (read "?\\N"))
+  (should-error (read "?\\N{"))
+  (should-error (read "?\\N{SPACE")))
+
 (ert-deftest lread-force-load-doc-strings ()
   ;; Verify that lazy doc strings are loaded lazily by default,
   ;; but eagerly with `force-load-doc-strings' set.
   (let ((file (expand-file-name "lazydoc.el" (ert-resource-directory))))
     (fmakunbound 'lazydoc-fun)
-    (load file)
+    (load file nil t)
     (let ((f (symbol-function 'lazydoc-fun)))
       (should (byte-code-function-p f))
       (should (equal (aref f 4) (cons file 87))))
 
     (fmakunbound 'lazydoc-fun)
     (let ((load-force-doc-strings t))
-      (load file)
+      (load file nil t)
       (let ((f (symbol-function 'lazydoc-fun)))
         (should (byte-code-function-p f))
         (should (equal (aref f 4) "My little\ndoc string\nhere"))))))
@@ -354,5 +415,93 @@ literals (Bug#20852)."
     (insert "( ")
     (goto-char (point-min))
     (should-error (read (current-buffer)) :type 'end-of-file)))
+
+(ert-deftest lread-function-source ()
+  (let* ((s '(#x41 #x222a #xff -1))
+         (val (read (lambda () (pop s)))))
+    (should (equal (symbol-name val) "A∪ÿ"))))
+
+(ert-deftest lread-unibyte-string-source ()
+  (let* ((src "\"a\xff\"")
+         (val (read src)))
+    (should (equal val "a\xff"))        ; not "aÿ"
+    (should-not (multibyte-string-p val))))
+
+(ert-deftest lread-unintern ()
+  (cl-flet ((oa-syms (oa) (let ((syms nil))
+                            (mapatoms (lambda (s) (push s syms)) oa)
+                            (sort syms))))
+    (let* ((oa (obarray-make))
+           (s1 (intern "abc" oa))
+           (s2 (intern "def" oa)))
+      (should-not (eq s1 'abc))
+      (should (eq (unintern "xyz" oa) nil))
+      (should (eq (unintern 'abc oa) nil))
+      (should (eq (unintern 'xyz oa) nil))
+      (should (equal (oa-syms oa) (list s1 s2)))
+      (should (eq (intern-soft "abc" oa) s1))
+      (should (eq (intern-soft "def" oa) s2))
+
+      (should (eq (unintern "abc" oa) t))
+      (should-not (intern-soft "abc" oa))
+      (should (eq (intern-soft "def" oa) s2))
+      (should (equal (oa-syms oa) (list s2)))
+
+      (should (eq (unintern s2 oa) t))
+      (should-not (intern-soft "def" oa))
+      (should (eq (oa-syms oa) nil)))
+
+    ;; with shorthand
+    (let* ((oa (obarray-make))
+           (read-symbol-shorthands '(("a·" . "ZZ•")))
+           (s1 (intern "a·abc" oa))
+           (s2 (intern "a·def" oa))
+           (s3 (intern "a·ghi" oa)))
+      (should (equal (oa-syms oa) (list s1 s2 s3)))
+      (should (equal (symbol-name s1) "ZZ•abc"))
+      (should (eq (intern-soft "ZZ•abc" oa) s1))
+      (should (eq (intern-soft "a·abc" oa) s1))
+      (should (eq (intern-soft "ZZ•def" oa) s2))
+      (should (eq (intern-soft "a·def" oa) s2))
+      (should (eq (intern-soft "ZZ•ghi" oa) s3))
+      (should (eq (intern-soft "a·ghi" oa) s3))
+
+      ;; unintern using long name
+      (should (eq (unintern "ZZ•abc" oa) t))
+      (should-not (intern-soft "ZZ•abc" oa))
+      (should-not (intern-soft "a·abc" oa))
+      (should (equal (oa-syms oa) (list s2 s3)))
+      (should (eq (intern-soft "ZZ•def" oa) s2))
+      (should (eq (intern-soft "a·def" oa) s2))
+      (should (eq (intern-soft "ZZ•ghi" oa) s3))
+      (should (eq (intern-soft "a·ghi" oa) s3))
+
+      ;; unintern using short name
+      (should (eq (unintern "a·def" oa) t))
+      (should-not (intern-soft "ZZ•def" oa))
+      (should-not (intern-soft "a·def" oa))
+      (should (equal (oa-syms oa) (list s3)))
+      (should (eq (intern-soft "ZZ•ghi" oa) s3))
+      (should (eq (intern-soft "a·ghi" oa) s3))
+
+      ;; unintern using symbol
+      (should (eq (unintern s3 oa) t))
+      (should-not (intern-soft "ZZ•ghi" oa))
+      (should-not (intern-soft "a·ghi" oa))
+      (should (eq (oa-syms oa) nil)))
+
+    ;; edge case: a symbol whose true name is another's shorthand
+    (let* ((oa (obarray-make))
+           (s1 (intern "a·abc" oa))
+           (read-symbol-shorthands '(("a·" . "ZZ•")))
+           (s2 (intern "a·abc" oa)))
+      (should (equal (oa-syms oa) (list s2 s1)))
+      (should (equal (symbol-name s1) "a·abc"))
+      (should (equal (symbol-name s2) "ZZ•abc"))
+
+      ;; unintern by symbol
+      (should (eq (unintern s1 oa) t))
+      (should (equal (oa-syms oa) (list s2))))
+    ))
 
 ;;; lread-tests.el ends here

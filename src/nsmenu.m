@@ -1,5 +1,5 @@
 /* NeXT/Open/GNUstep and macOS Cocoa menu and toolbar module.
-   Copyright (C) 2007-2024 Free Software Foundation, Inc.
+   Copyright (C) 2007-2026 Free Software Foundation, Inc.
 
 This file is part of GNU Emacs.
 
@@ -38,6 +38,9 @@ Carbon version by Yamamoto Mitsuharu. */
 #include "keyboard.h"
 #include "menu.h"
 #include "pdumper.h"
+#ifdef AQUAMACS_EMACS
+#include "nsaquamacs.h"
+#endif
 
 #define NSMENUPROFILE 0
 
@@ -47,7 +50,6 @@ Carbon version by Yamamoto Mitsuharu. */
 #endif
 
 
-extern long context_menu_value;
 EmacsMenu *svcsMenu;
 /* Nonzero means a menu is currently active.  */
 static int popup_activated_flag;
@@ -145,6 +147,16 @@ ns_update_menubar (struct frame *f, bool deep_p)
 #endif
       return;
     }
+
+#ifdef AQUAMACS_EMACS
+  /* Aquamacs: while a file panel is shown, panelMenu (from
+     nsaquamacs.m) is the main menu.  Leave it alone: the code below
+     would release it as an automatically created menu and replace it
+     with the Emacs menu, which takes the panel's editing keys and
+     later crashes when the released panelMenu is used again.  */
+  if (menu == panelMenu)
+    return;
+#endif
 
   XSETFRAME (Vmenu_updating_frame, f);
   last_menubar_frame = f;
@@ -738,8 +750,8 @@ prettify_key_token (const char *tok, ptrdiff_t toklen, char *out)
 
 /* Aquamacs: transform the key sequence KEY using Mac modifier
    symbols, e.g. "C-x A-s" becomes "⌃X ⌘S".  */
-static char *
-prettify_key_mac (const char *key)
+static Lisp_Object
+mac_key_description (const char *key)
 {
   /* The worst case is a bare uppercase letter, where 1 byte becomes
      a 3-byte shift symbol plus the letter, so four times the length
@@ -763,7 +775,26 @@ prettify_key_mac (const char *key)
 
   Lisp_Object result = build_string (buf);
   xfree (buf);
-  return SSDATA (result);
+  return result;
+}
+
+static char *
+prettify_key_mac (const char *key)
+{
+  return SSDATA (mac_key_description (key));
+}
+
+DEFUN ("ns-mac-key-description", Fns_mac_key_description,
+       Sns_mac_key_description, 1, 1, 0,
+       doc: /* Return the key sequence KEYS written with Mac symbols.
+KEYS is a string as returned by `key-description', e.g. "C-x A-s".
+Modifiers are shown as the symbols of the keys that produce them under
+the current `ns-command-modifier' and related settings, e.g. "⌃X ⌘S".
+A key using a modifier that no key produces is left as it is.  */)
+  (Lisp_Object keys)
+{
+  CHECK_STRING (keys);
+  return mac_key_description (SSDATA (keys));
 }
 
 /* Transform the key sequence KEY into something prettier by
@@ -2260,15 +2291,18 @@ syms_of_nsmenu (void)
 {
   defsubr (&Sns_reset_menu);
   defsubr (&Smenu_or_popup_active_p);
+#ifdef NS_IMPL_COCOA
+  defsubr (&Sns_mac_key_description);
+#endif
 
   DEFSYM (Qdebug_on_next_call, "debug-on-next-call");
 
   /* Aquamacs */
   DEFVAR_LISP ("ns-use-mac-modifier-symbols", Vns_use_mac_modifier_symbols,
-	       doc: /* Non-nil means show Mac modifier symbols in menu shortcuts.
+	       doc: /* Non-nil means show Mac modifier symbols for key bindings.
 Modifiers produced by the Command, Option and Control keys are shown
 as ⌘, ⌥ and ⌃, and Shift as ⇧, following the settings of
-`ns-command-modifier' and related variables.  This affects only how
-menus display key bindings; `key-description' is unchanged.  */);
+`ns-command-modifier' and related variables.  This affects how menus
+and help display key bindings; `key-description' is unchanged.  */);
   Vns_use_mac_modifier_symbols = Qt;
 }

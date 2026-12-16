@@ -1,5 +1,5 @@
 /* GNU Emacs routines to deal with syntax tables; also word and list parsing.
-   Copyright (C) 1985, 1987, 1993-1995, 1997-1999, 2001-2024 Free
+   Copyright (C) 1985, 1987, 1993-1995, 1997-1999, 2001-2026 Free
    Software Foundation, Inc.
 
 This file is part of GNU Emacs.
@@ -178,14 +178,14 @@ static ptrdiff_t find_start_begv;
 static modiff_count find_start_modiff;
 
 
-static Lisp_Object skip_chars (bool, Lisp_Object, Lisp_Object, bool);
+static Lisp_Object skip_chars (bool, Lisp_Object, Lisp_Object);
 static Lisp_Object skip_syntaxes (bool, Lisp_Object, Lisp_Object);
 static Lisp_Object scan_lists (EMACS_INT, EMACS_INT, EMACS_INT, bool);
 static void scan_sexps_forward (struct lisp_parse_state *,
                                 ptrdiff_t, ptrdiff_t, ptrdiff_t, EMACS_INT,
                                 bool, int);
 static void internalize_parse_state (Lisp_Object, struct lisp_parse_state *);
-static bool in_classes (int, Lisp_Object);
+static bool in_classes (int c, int num_classes, const unsigned char *classes);
 static void parse_sexp_propertize (ptrdiff_t charpos);
 
 /* This setter is used only in this file, so it can be private.  */
@@ -235,6 +235,9 @@ SYNTAX_MATCH (int c)
   return CONSP (ent) ? XCDR (ent) : Qnil;
 }
 
+/* A "dummy" value we never dereference, distinct from NULL.  */
+#define uninitialized_interval ((INTERVAL) (intptr_t) 1)
+
 /* This should be called with FROM at the start of forward
    search, or after the last position of the backward search.  It
    makes sure that the first char is picked up with correct table, so
@@ -250,14 +253,16 @@ SETUP_SYNTAX_TABLE (ptrdiff_t from, ptrdiff_t count)
   gl_state.b_property = BEGV;
   gl_state.e_property = ZV + 1;
   gl_state.object = Qnil;
-  gl_state.offset = 0;
   if (parse_sexp_lookup_properties)
     {
+      gl_state.start = gl_state.b_property;
+      gl_state.stop = gl_state.e_property;
+      gl_state.backward_i = gl_state.forward_i = uninitialized_interval;
       if (count > 0)
-	update_syntax_table_forward (from, true, Qnil);
+	update_syntax_table_forward (from, Qnil);
       else if (from > BEGV)
 	{
-	  update_syntax_table (from - 1, count, true, Qnil);
+	  update_syntax_table (from - 1, count, Qnil);
 	  parse_sexp_propertize (from - 1);
 	}
     }
@@ -266,46 +271,44 @@ SETUP_SYNTAX_TABLE (ptrdiff_t from, ptrdiff_t count)
 /* Same as above, but in OBJECT.  If OBJECT is nil, use current buffer.
    If it is t (which is only used in fast_c_string_match_ignore_case),
    ignore properties altogether.
-
-   This is meant for regex-emacs.c to use.  For buffers, regex-emacs.c
-   passes arguments to the UPDATE_SYNTAX_TABLE functions which are
-   relative to BEGV.  So if it is a buffer, we set the offset field to
-   BEGV.  */
+   FROMBYTE is an regexp-byteoffset.  */
 
 void
-SETUP_SYNTAX_TABLE_FOR_OBJECT (Lisp_Object object,
-			       ptrdiff_t from, ptrdiff_t count)
+RE_SETUP_SYNTAX_TABLE_FOR_OBJECT (Lisp_Object object,
+			          ptrdiff_t frombyte)
 {
   SETUP_BUFFER_SYNTAX_TABLE ();
   gl_state.object = object;
   if (BUFFERP (gl_state.object))
     {
       struct buffer *buf = XBUFFER (gl_state.object);
-      gl_state.b_property = 1;
-      gl_state.e_property = BUF_ZV (buf) - BUF_BEGV (buf) + 1;
-      gl_state.offset = BUF_BEGV (buf) - 1;
+      gl_state.b_property = BEG;
+      gl_state.e_property = BUF_ZV (buf);
     }
   else if (NILP (gl_state.object))
     {
-      gl_state.b_property = 1;
-      gl_state.e_property = ZV - BEGV + 1;
-      gl_state.offset = BEGV - 1;
+      gl_state.b_property = BEG;
+      gl_state.e_property = ZV; /* FIXME: Why not +1 like in SETUP_SYNTAX_TABLE? */
     }
   else if (EQ (gl_state.object, Qt))
     {
       gl_state.b_property = 0;
       gl_state.e_property = PTRDIFF_MAX;
-      gl_state.offset = 0;
     }
   else
     {
       gl_state.b_property = 0;
       gl_state.e_property = 1 + SCHARS (gl_state.object);
-      gl_state.offset = 0;
     }
   if (parse_sexp_lookup_properties)
-    update_syntax_table (from + gl_state.offset - (count <= 0),
-			 count, 1, gl_state.object);
+    {
+      gl_state.start = gl_state.b_property;
+      gl_state.stop = gl_state.e_property;
+      /* Don't cover any char, to make sure we'll call `update_syntax_table`
+       * the very next time we need the syntax of a character.  */
+      gl_state.e_property = gl_state.b_property;
+      gl_state.backward_i = gl_state.forward_i = uninitialized_interval;
+    }
 }
 
 /* Update gl_state to an appropriate interval which contains CHARPOS.  The
@@ -322,7 +325,7 @@ SETUP_SYNTAX_TABLE_FOR_OBJECT (Lisp_Object object,
    start/end of OBJECT.  */
 
 void
-update_syntax_table (ptrdiff_t charpos, EMACS_INT count, bool init,
+update_syntax_table (ptrdiff_t charpos, EMACS_INT count,
 		     Lisp_Object object)
 {
   Lisp_Object tmp_table;
@@ -330,22 +333,26 @@ update_syntax_table (ptrdiff_t charpos, EMACS_INT count, bool init,
   bool invalidate = true;
   INTERVAL i;
 
-  if (init)
+  if (gl_state.backward_i == uninitialized_interval)
     {
+      eassert (gl_state.forward_i == uninitialized_interval);
       gl_state.old_prop = Qnil;
-      gl_state.start = gl_state.b_property;
-      gl_state.stop = gl_state.e_property;
       i = interval_of (charpos, object);
       gl_state.backward_i = gl_state.forward_i = i;
       invalidate = false;
       if (!i)
-	return;
-      i = gl_state.forward_i;
-      gl_state.b_property = i->position - gl_state.offset;
-      gl_state.e_property = INTERVAL_LAST_POS (i) - gl_state.offset;
+	{
+	  gl_state.b_property = gl_state.start;
+	  gl_state.e_property = gl_state.stop;
+	  return;
+	}
+      gl_state.b_property = i->position;
+      gl_state.e_property = INTERVAL_LAST_POS (i);
     }
   else
     {
+      eassert (gl_state.backward_i != uninitialized_interval);
+      eassert (gl_state.forward_i  != uninitialized_interval);
       i = count > 0 ? gl_state.forward_i : gl_state.backward_i;
 
       /* We are guaranteed to be called with CHARPOS either in i,
@@ -362,7 +369,7 @@ update_syntax_table (ptrdiff_t charpos, EMACS_INT count, bool init,
 	    {
 	      invalidate = false;
 	      gl_state.forward_i = i;
-	      gl_state.e_property = INTERVAL_LAST_POS (i) - gl_state.offset;
+	      gl_state.e_property = INTERVAL_LAST_POS (i);
 	    }
         }
       else if (charpos >= INTERVAL_LAST_POS (i)) /* Move right.  */
@@ -375,7 +382,7 @@ update_syntax_table (ptrdiff_t charpos, EMACS_INT count, bool init,
 	    {
 	      invalidate = false;
 	      gl_state.backward_i = i;
-	      gl_state.b_property = i->position - gl_state.offset;
+	      gl_state.b_property = i->position;
 	    }
         }
     }
@@ -391,12 +398,12 @@ update_syntax_table (ptrdiff_t charpos, EMACS_INT count, bool init,
       if (count > 0)
 	{
 	  gl_state.backward_i = i;
-	  gl_state.b_property = i->position - gl_state.offset;
+	  gl_state.b_property = i->position;
 	}
       else
 	{
 	  gl_state.forward_i = i;
-	  gl_state.e_property = INTERVAL_LAST_POS (i) - gl_state.offset;
+	  gl_state.e_property = INTERVAL_LAST_POS (i);
 	}
     }
 
@@ -426,13 +433,13 @@ update_syntax_table (ptrdiff_t charpos, EMACS_INT count, bool init,
 	{
 	  if (count > 0)
 	    {
-	      gl_state.e_property = i->position - gl_state.offset;
+	      gl_state.e_property = i->position;
 	      gl_state.forward_i = i;
 	    }
 	  else
 	    {
 	      gl_state.b_property
-		= i->position + LENGTH (i) - gl_state.offset;
+		= i->position + LENGTH (i);
 	      gl_state.backward_i = i;
 	    }
 	  return;
@@ -442,7 +449,7 @@ update_syntax_table (ptrdiff_t charpos, EMACS_INT count, bool init,
 	  if (count > 0)
 	    {
 	      gl_state.e_property
-		= i->position + LENGTH (i) - gl_state.offset
+		= i->position + LENGTH (i)
 		/* e_property at EOB is not set to ZV but to ZV+1, so that
 		   we can do INC(from);UPDATE_SYNTAX_TABLE_FORWARD without
 		   having to check eob between the two.  */
@@ -451,7 +458,7 @@ update_syntax_table (ptrdiff_t charpos, EMACS_INT count, bool init,
 	    }
 	  else
 	    {
-	      gl_state.b_property = i->position - gl_state.offset;
+	      gl_state.b_property = i->position;
 	      gl_state.backward_i = i;
 	    }
 	  return;
@@ -477,7 +484,7 @@ parse_sexp_propertize (ptrdiff_t charpos)
       && syntax_propertize__done < zv)
     {
       modiff_count modiffs = CHARS_MODIFF;
-      safe_call1 (Qinternal__syntax_propertize,
+      safe_calln (Qinternal__syntax_propertize,
 		  make_fixnum (min (zv, 1 + charpos)));
       if (modiffs != CHARS_MODIFF)
 	error ("internal--syntax-propertize modified the buffer!");
@@ -498,13 +505,12 @@ parse_sexp_propertize (ptrdiff_t charpos)
 	 e_property_truncated, so the e_property_truncated flag may
 	 occasionally be left raised spuriously.  This should be rare.  */
       gl_state.e_property_truncated = false;
-      update_syntax_table_forward (charpos, false, Qnil);
+      update_syntax_table_forward (charpos, Qnil);
     }
 }
 
 void
-update_syntax_table_forward (ptrdiff_t charpos, bool init,
-			     Lisp_Object object)
+update_syntax_table_forward (ptrdiff_t charpos, Lisp_Object object)
 {
   if (gl_state.e_property_truncated)
     {
@@ -514,7 +520,7 @@ update_syntax_table_forward (ptrdiff_t charpos, bool init,
     }
   else
     {
-      update_syntax_table (charpos, 1, init, object);
+      update_syntax_table (charpos, 1, object);
       if (NILP (object) && gl_state.e_property > syntax_propertize__done)
 	parse_sexp_propertize (charpos);
     }
@@ -594,7 +600,7 @@ find_defun_start (ptrdiff_t pos, ptrdiff_t pos_byte)
   if (!NILP (Vcomment_use_syntax_ppss))
     {
       modiff_count modiffs = CHARS_MODIFF;
-      Lisp_Object ppss = call1 (Qsyntax_ppss, make_fixnum (pos));
+      Lisp_Object ppss = calln (Qsyntax_ppss, make_fixnum (pos));
       if (modiffs != CHARS_MODIFF)
 	error ("syntax-ppss modified the buffer!");
       TEMP_SET_PT_BOTH (opoint, opoint_byte);
@@ -1439,7 +1445,7 @@ DEFUN ("internal-describe-syntax-value", Finternal_describe_syntax_value,
     {
       AUTO_STRING (prefixdoc,
 		   ",\n\t  is a prefix character for `backward-prefix-chars'");
-      insert1 (call1 (Qsubstitute_command_keys, prefixdoc));
+      insert1 (calln (Qsubstitute_command_keys, prefixdoc));
     }
 
   return syntax;
@@ -1483,7 +1489,7 @@ scan_words (ptrdiff_t from, EMACS_INT count)
       func = CHAR_TABLE_REF (Vfind_word_boundary_function_table, ch0);
       if (! NILP (Ffboundp (func)))
 	{
-	  pos = call2 (func, make_fixnum (from - 1), make_fixnum (end));
+	  pos = calln (func, make_fixnum (from - 1), make_fixnum (end));
 	  if (FIXNUMP (pos) && from < XFIXNUM (pos) && XFIXNUM (pos) <= ZV)
 	    {
 	      from = XFIXNUM (pos);
@@ -1532,7 +1538,7 @@ scan_words (ptrdiff_t from, EMACS_INT count)
       func = CHAR_TABLE_REF (Vfind_word_boundary_function_table, ch1);
       if (! NILP (Ffboundp (func)))
  	{
-	  pos = call2 (func, make_fixnum (from), make_fixnum (beg));
+	  pos = calln (func, make_fixnum (from), make_fixnum (beg));
 	  if (FIXNUMP (pos) && BEGV <= XFIXNUM (pos) && XFIXNUM (pos) < from)
 	    {
 	      from = XFIXNUM (pos);
@@ -1616,7 +1622,7 @@ Char classes, e.g. `[:alpha:]', are supported.
 Returns the distance traveled, either zero or positive.  */)
   (Lisp_Object string, Lisp_Object lim)
 {
-  return skip_chars (1, string, lim, 1);
+  return skip_chars (1, string, lim);
 }
 
 DEFUN ("skip-chars-backward", Fskip_chars_backward, Sskip_chars_backward, 1, 2, 0,
@@ -1625,7 +1631,7 @@ See `skip-chars-forward' for details.
 Returns the distance traveled, either zero or negative.  */)
   (Lisp_Object string, Lisp_Object lim)
 {
-  return skip_chars (0, string, lim, 1);
+  return skip_chars (0, string, lim);
 }
 
 DEFUN ("skip-syntax-forward", Fskip_syntax_forward, Sskip_syntax_forward, 1, 2, 0,
@@ -1652,8 +1658,7 @@ of this is the distance traveled.  */)
 }
 
 static Lisp_Object
-skip_chars (bool forwardp, Lisp_Object string, Lisp_Object lim,
-	    bool handle_iso_classes)
+skip_chars (bool forwardp, Lisp_Object string, Lisp_Object lim)
 {
   int c;
   char fastmap[0400];
@@ -1670,11 +1675,9 @@ skip_chars (bool forwardp, Lisp_Object string, Lisp_Object lim,
   ptrdiff_t size_byte;
   const unsigned char *str;
   int len;
-  Lisp_Object iso_classes;
   USE_SAFE_ALLOCA;
 
   CHECK_STRING (string);
-  iso_classes = Qnil;
 
   if (NILP (lim))
     XSETINT (lim, forwardp ? ZV : BEGV);
@@ -1709,6 +1712,8 @@ skip_chars (bool forwardp, Lisp_Object string, Lisp_Object lim,
      If STRING contains non-ASCII characters, setup char_ranges for
      them and use fastmap only for their leading codes.  */
 
+  int nclasses = 0;
+  unsigned char classes[RECC_NUM_CLASSES];
   if (! string_multibyte)
     {
       bool string_has_eight_bit = 0;
@@ -1716,18 +1721,16 @@ skip_chars (bool forwardp, Lisp_Object string, Lisp_Object lim,
       /* At first setup fastmap.  */
       while (i_byte < size_byte)
 	{
-	  if (handle_iso_classes)
+	  const unsigned char *ch = str + i_byte;
+	  re_wctype_t cc = re_wctype_parse (&ch, size_byte - i_byte);
+	  if (cc == 0)
+	    error ("Invalid ISO C character class");
+	  if (cc != -1)
 	    {
-	      const unsigned char *ch = str + i_byte;
-	      re_wctype_t cc = re_wctype_parse (&ch, size_byte - i_byte);
-	      if (cc == 0)
-		error ("Invalid ISO C character class");
-	      if (cc != -1)
-		{
-		  iso_classes = Fcons (make_fixnum (cc), iso_classes);
-		  i_byte = ch - str;
-		  continue;
-		}
+	      if (!(nclasses && memchr (classes, cc, nclasses)))
+		classes[nclasses++] = cc;
+	      i_byte = ch - str;
+	      continue;
 	    }
 
 	  c = str[i_byte++];
@@ -1812,18 +1815,16 @@ skip_chars (bool forwardp, Lisp_Object string, Lisp_Object lim,
 	{
 	  int leading_code = str[i_byte];
 
-	  if (handle_iso_classes)
+	  const unsigned char *ch = str + i_byte;
+	  re_wctype_t cc = re_wctype_parse (&ch, size_byte - i_byte);
+	  if (cc == 0)
+	    error ("Invalid ISO C character class");
+	  if (cc != -1)
 	    {
-	      const unsigned char *ch = str + i_byte;
-	      re_wctype_t cc = re_wctype_parse (&ch, size_byte - i_byte);
-	      if (cc == 0)
-		error ("Invalid ISO C character class");
-	      if (cc != -1)
-		{
-		  iso_classes = Fcons (make_fixnum (cc), iso_classes);
-		  i_byte = ch - str;
-		  continue;
-		}
+	      if (!(nclasses && memchr (classes, cc, nclasses)))
+		classes[nclasses++] = cc;
+	      i_byte = ch - str;
+	      continue;
 	    }
 
 	  if (leading_code== '\\')
@@ -1969,7 +1970,7 @@ skip_chars (bool forwardp, Lisp_Object string, Lisp_Object lim,
 		  stop = endp;
 		}
 	      c = string_char_and_length (p, &nbytes);
-	      if (! NILP (iso_classes) && in_classes (c, iso_classes))
+	      if (nclasses && in_classes (c, nclasses, classes))
 		{
 		  if (negate)
 		    break;
@@ -2010,7 +2011,7 @@ skip_chars (bool forwardp, Lisp_Object string, Lisp_Object lim,
 		  stop = endp;
 		}
 
-	      if (!NILP (iso_classes) && in_classes (*p, iso_classes))
+	      if (nclasses && in_classes (*p, nclasses, classes))
 		{
 		  if (negate)
 		    break;
@@ -2044,7 +2045,7 @@ skip_chars (bool forwardp, Lisp_Object string, Lisp_Object lim,
 
 	      c = STRING_CHAR (p);
 
-	      if (! NILP (iso_classes) && in_classes (c, iso_classes))
+	      if (nclasses && in_classes (c, nclasses, classes))
 		{
 		  if (negate)
 		    break;
@@ -2078,7 +2079,7 @@ skip_chars (bool forwardp, Lisp_Object string, Lisp_Object lim,
 		  stop = endp;
 		}
 
-	      if (! NILP (iso_classes) && in_classes (p[-1], iso_classes))
+	      if (nclasses && in_classes (p[-1], nclasses, classes))
 		{
 		  if (negate)
 		    break;
@@ -2201,8 +2202,7 @@ skip_syntaxes (bool forwardp, Lisp_Object string, Lisp_Object lim)
 	    while (!parse_sexp_lookup_properties
 		   || pos < gl_state.e_property);
 
-	    update_syntax_table_forward (pos + gl_state.offset,
-					 false, gl_state.object);
+	    update_syntax_table_forward (pos, gl_state.object);
 	  }
       }
     else
@@ -2263,26 +2263,16 @@ skip_syntaxes (bool forwardp, Lisp_Object string, Lisp_Object lim)
   }
 }
 
-/* Return true if character C belongs to one of the ISO classes
-   in the list ISO_CLASSES.  Each class is represented by an
-   integer which is its type according to re_wctype.  */
+/* Return true if character C belongs to one of the ISO classes in the
+   array.  */
 
 static bool
-in_classes (int c, Lisp_Object iso_classes)
+in_classes (int c, int nclasses, const unsigned char *classes)
 {
-  bool fits_class = 0;
-
-  while (CONSP (iso_classes))
-    {
-      Lisp_Object elt;
-      elt = XCAR (iso_classes);
-      iso_classes = XCDR (iso_classes);
-
-      if (re_iswctype (c, XFIXNAT (elt)))
-	fits_class = 1;
-    }
-
-  return fits_class;
+  for (int i = 0; i < nclasses; i++)
+    if (re_iswctype (c, classes[i]))
+      return true;
+  return false;
 }
 
 /* Jump over a comment, assuming we are at the beginning of one.
@@ -2348,13 +2338,16 @@ forw_comment (ptrdiff_t from, ptrdiff_t from_byte, ptrdiff_t stop,
 	  return 0;
 	}
       c = FETCH_CHAR_AS_MULTIBYTE (from_byte);
+      prev_syntax = syntax;
       syntax = SYNTAX_WITH_FLAGS (c);
       code = syntax & 0xff;
       if (code == Sendcomment
 	  && SYNTAX_FLAGS_COMMENT_STYLE (syntax, 0) == style
 	  && (SYNTAX_FLAGS_COMMENT_NESTED (syntax) ?
 	      (nesting > 0 && --nesting == 0) : nesting < 0)
-          && !(comment_end_can_be_escaped && char_quoted (from, from_byte)))
+          && !(comment_end_can_be_escaped
+	       && ((prev_syntax & 0xff) == Sescape
+		   || (prev_syntax & 0xff) == Scharquote)))
 	/* We have encountered a comment end of the same style
 	   as the comment sequence which began this comment
 	   section.  */
@@ -2378,7 +2371,11 @@ forw_comment (ptrdiff_t from, ptrdiff_t from_byte, ptrdiff_t stop,
           inc_both (&from, &from_byte);
           UPDATE_SYNTAX_TABLE_FORWARD (from);
           if (from == stop) continue; /* Failure */
-        }
+	  c = FETCH_CHAR_AS_MULTIBYTE (from_byte);
+	  prev_syntax = syntax;
+	  syntax = Smax;
+	  code = syntax;
+	}
       inc_both (&from, &from_byte);
       UPDATE_SYNTAX_TABLE_FORWARD (from);
 
@@ -2451,6 +2448,9 @@ between them, return t; otherwise return nil.  */)
   EMACS_INT dummy;
   int dummy2;
   unsigned short int quit_count = 0;
+
+  if (!NILP (Vforward_comment_function))
+    return calln (Vforward_comment_function, count);
 
   CHECK_FIXNUM (count);
   count1 = XFIXNUM (count);
@@ -3359,7 +3359,14 @@ do { prev_from = from;				\
 	     are invalid now.  Luckily, the `done' doesn't use them
 	     and the INC_FROM sets them to a sane value without
 	     looking at them. */
-	  if (!found) goto done;
+	  if (!found)
+	    {
+	      if ((prev_from_syntax & 0xff) == Sescape
+		  || (prev_from_syntax & 0xff) == Scharquote)
+		goto endquoted;
+	      else
+		goto done;
+	    }
 	  INC_FROM;
 	  state->incomment = 0;
 	  state->comstyle = 0;	/* reset the comment style */
@@ -3750,9 +3757,9 @@ syms_of_syntax (void)
 
   DEFSYM (Qscan_error, "scan-error");
   Fput (Qscan_error, Qerror_conditions,
-	pure_list (Qscan_error, Qerror));
+	list (Qscan_error, Qerror));
   Fput (Qscan_error, Qerror_message,
-	build_pure_c_string ("Scan error"));
+	build_string ("Scan error"));
 
   DEFVAR_BOOL ("parse-sexp-ignore-comments", parse_sexp_ignore_comments,
 	       doc: /* Non-nil means `forward-sexp', etc., should treat comments as whitespace.  */);
@@ -3806,6 +3813,11 @@ In both cases, LIMIT bounds the search. */);
   comment_end_can_be_escaped = false;
   DEFSYM (Qcomment_end_can_be_escaped, "comment-end-can-be-escaped");
   Fmake_variable_buffer_local (Qcomment_end_can_be_escaped);
+
+  DEFVAR_LISP ("forward-comment-function", Vforward_comment_function,
+	       doc: /* If non-nil, `forward-comment' delegates to this function.
+Should take the same arguments and behave similarly to `forward-comment'.  */);
+  Vforward_comment_function = Qnil;
 
   defsubr (&Ssyntax_table_p);
   defsubr (&Ssyntax_table);

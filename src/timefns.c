@@ -1,6 +1,6 @@
 /* Timestamp functions for Emacs
 
-Copyright (C) 1985-1987, 1989, 1993-2024 Free Software Foundation, Inc.
+Copyright (C) 1985-1987, 1989, 1993-2026 Free Software Foundation, Inc.
 
 This file is part of GNU Emacs.
 
@@ -60,13 +60,6 @@ enum { TM_YEAR_BASE = 1900 };
 # define HAVE_TM_GMTOFF false
 #endif
 
-#ifndef TIME_T_MIN
-# define TIME_T_MIN TYPE_MINIMUM (time_t)
-#endif
-#ifndef TIME_T_MAX
-# define TIME_T_MAX TYPE_MAXIMUM (time_t)
-#endif
-
 /* Compile with -DFASTER_TIMEFNS=0 to disable common optimizations and
    allow easier testing of some slow-path code.  */
 #ifndef FASTER_TIMEFNS
@@ -80,20 +73,24 @@ enum { TM_YEAR_BASE = 1900 };
 enum { CURRENT_TIME_LIST = true };
 #endif
 
-#if FIXNUM_OVERFLOW_P (1000000000)
-static Lisp_Object timespec_hz;
-#else
+#if FASTER_TIMEFNS && !FIXNUM_OVERFLOW_P (1000000000)
 # define timespec_hz make_fixnum (TIMESPEC_HZ)
+#else
+static Lisp_Object timespec_hz;
 #endif
 
 #define TRILLION 1000000000000
-#if FIXNUM_OVERFLOW_P (TRILLION)
-static Lisp_Object trillion;
-# define ztrillion (*xbignum_val (trillion))
-#else
+#if FASTER_TIMEFNS && !FIXNUM_OVERFLOW_P (TRILLION)
 # define trillion make_fixnum (TRILLION)
-# if ULONG_MAX < TRILLION || !FASTER_TIMEFNS
-mpz_t ztrillion;
+#else
+static Lisp_Object trillion;
+#endif
+#if ! (FASTER_TIMEFNS && TRILLION <= ULONG_MAX)
+# if FIXNUM_OVERFLOW_P (TRILLION)
+#  define ztrillion (*xbignum_val (trillion))
+# else
+static mpz_t ztrillion;
+#  define NEED_ZTRILLION_INIT
 # endif
 #endif
 
@@ -108,7 +105,7 @@ trillion_factor (Lisp_Object hz)
       if (!FIXNUM_OVERFLOW_P (TRILLION))
 	return false;
     }
-  verify (TRILLION <= INTMAX_MAX);
+  static_assert (TRILLION <= INTMAX_MAX);
   intmax_t ihz;
   return integer_to_intmax (hz, &ihz) && TRILLION % ihz == 0;
 }
@@ -127,14 +124,38 @@ make_timeval (struct timespec t)
     {
       if (tv.tv_usec < 999999)
 	tv.tv_usec++;
-      else if (tv.tv_sec < TIME_T_MAX)
+      else
 	{
-	  tv.tv_sec++;
-	  tv.tv_usec = 0;
+	  time_t s1;
+	  if (!ckd_add (&s1, tv.tv_sec, 1))
+	    {
+	      tv.tv_sec = s1;
+	      tv.tv_usec = 0;
+	    }
 	}
     }
 
   return tv;
+}
+
+/* Return the current time with an epoch specific to this Emacs instance
+   (e.g., system boot).  The clock should be unaffected by changes to
+   the system time, and should be cheap to access.  Its resolution
+   should be appropriate for human time scales, e.g., better than 10 ms.
+   Make do with realtime if such a clock is not available.  */
+struct timespec
+monotonic_coarse_timespec (void)
+{
+  struct timespec ts;
+#ifdef CLOCK_MONOTONIC_COARSE
+  if (clock_gettime (CLOCK_MONOTONIC_COARSE, &ts) == 0)
+    return ts;
+#elif defined CLOCK_MONOTONIC
+  if (clock_gettime (CLOCK_MONOTONIC, &ts) == 0)
+    return ts;
+#endif
+  ts = current_timespec ();
+  return ts;
 }
 
 /* Yield A's UTC offset, or an unspecified value if unknown.  */
@@ -188,6 +209,7 @@ emacs_localtime_rz (timezone_t tz, time_t const *t, struct tm *tm)
      display-time) are in real danger of missing timezone and DST
      changes.  Calling tzset before each localtime call fixes that.  */
   tzset ();
+  w32_fix_tzset ();
 #endif
   tm = localtime_rz (tz, t, tm);
   if (!tm && errno == ENOMEM)
@@ -225,7 +247,7 @@ tzlookup (Lisp_Object zone, bool settz)
 
   if (NILP (zone))
     return local_tz;
-  else if (BASE_EQ (zone, make_fixnum (0)) || BASE2_EQ (zone, Qt))
+  else if (BASE_EQ (zone, make_fixnum (0)) || EQ (zone, Qt))
     {
       zone_string = "UTC0";
       new_tz = utc_tz;
@@ -234,7 +256,7 @@ tzlookup (Lisp_Object zone, bool settz)
     {
       bool plain_integer = FIXNUMP (zone);
 
-      if (BASE2_EQ (zone, Qwall))
+      if (EQ (zone, Qwall))
 	zone_string = 0;
       else if (STRINGP (zone))
 	zone_string = SSDATA (ENCODE_SYSTEM (zone));
@@ -305,6 +327,9 @@ tzlookup (Lisp_Object zone, bool settz)
       block_input ();
       emacs_setenv_TZ (zone_string);
       tzset ();
+#ifdef WINDOWSNT
+      w32_fix_tzset ();
+#endif
       timezone_t old_tz = local_tz;
       local_tz = new_tz;
       tzfree (old_tz);
@@ -317,36 +342,7 @@ tzlookup (Lisp_Object zone, bool settz)
 void
 init_timefns (void)
 {
-#ifdef HAVE_UNEXEC
-  /* A valid but unlikely setting for the TZ environment variable.
-     It is OK (though a bit slower) if the user chooses this value.  */
-  static char dump_tz_string[] = "TZ=UtC0";
-
-  /* When just dumping out, set the time zone to a known unlikely value
-     and skip the rest of this function.  */
-  if (will_dump_with_unexec_p ())
-    {
-      xputenv (dump_tz_string);
-      tzset ();
-      return;
-    }
-#endif
-
   char *tz = getenv ("TZ");
-
-#ifdef HAVE_UNEXEC
-  /* If the execution TZ happens to be the same as the dump TZ,
-     change it to some other value and then change it back,
-     to force the underlying implementation to reload the TZ info.
-     This is needed on implementations that load TZ info from files,
-     since the TZ file contents may differ between dump and execution.  */
-  if (tz && strcmp (tz, &dump_tz_string[tzeqlen]) == 0)
-    {
-      ++*tz;
-      tzset ();
-      --*tz;
-    }
-#endif
 
   /* Set the time zone rule now, so that the call to putenv is done
      before multiple threads are active.  */
@@ -361,13 +357,19 @@ time_overflow (void)
 }
 
 static AVOID
+time_spec_invalid (void)
+{
+  error ("Invalid time specification");
+}
+
+static AVOID
 time_error (int err)
 {
   switch (err)
     {
     case ENOMEM: memory_full (SIZE_MAX);
     case EOVERFLOW: time_overflow ();
-    default: error ("Invalid time specification");
+    default: time_spec_invalid ();
     }
 }
 
@@ -399,207 +401,6 @@ enum { flt_radix_power_size = DBL_MANT_DIG - DBL_MIN_EXP + 1 };
 /* A integer vector of size flt_radix_power_size.  The Pth entry
    equals FLT_RADIX**P.  */
 static Lisp_Object flt_radix_power;
-
-/* Convert the finite number T into an Emacs time *RESULT, truncating
-   toward minus infinity.  Signal an error if unsuccessful.  */
-static void
-decode_float_time (double t, struct lisp_time *result)
-{
-  Lisp_Object ticks, hz;
-  if (t == 0)
-    {
-      ticks = make_fixnum (0);
-      hz = make_fixnum (1);
-    }
-  else
-    {
-      int scale = double_integer_scale (t);
-      /* FIXME: `double_integer_scale` often returns values that are
-         "pessimistic" (i.e. larger than necessary), so 3.5 gets converted
-         to (7881299347898368 . 2251799813685248) rather than (7 . 2).
-         On 64bit systems, this should not matter very much, tho.  */
-      eassume (scale < flt_radix_power_size);
-
-      if (scale < 0)
-	{
-	 /* T is finite but so large that HZ would be less than 1 if
-	    T's precision were represented exactly.  SCALE must be
-	    nonnegative, as the (TICKS . HZ) representation requires
-	    HZ to be at least 1.  So use SCALE = 0, which converts T to
-	    (T . 1), which is the exact numeric value with too-large HZ,
-	    which is typically better than signaling overflow.  */
-	  scale = 0;
-	}
-
-      /* Compute TICKS, HZ such that TICKS / HZ exactly equals T, where HZ is
-	 T's frequency or 1, whichever is greater.  Here, “frequency” means
-	 1/precision.  Cache HZ values in flt_radix_power.  */
-      double scaled = scalbn (t, scale);
-      eassert (trunc (scaled) == scaled);
-      ticks = double_to_integer (scaled);
-      hz = AREF (flt_radix_power, scale);
-      if (NILP (hz))
-	{
-	  mpz_ui_pow_ui (mpz[0], FLT_RADIX, scale);
-	  hz = make_integer_mpz ();
-	  ASET (flt_radix_power, scale, hz);
-	}
-    }
-  result->ticks = ticks;
-  result->hz = hz;
-}
-
-/* Make a 4-element timestamp (HI LO US PS) from TICKS and HZ.
-   Drop any excess precision.  */
-static Lisp_Object
-ticks_hz_list4 (Lisp_Object ticks, Lisp_Object hz)
-{
-  /* mpz[0] = floor ((ticks * trillion) / hz).  */
-  mpz_t const *zticks = bignum_integer (&mpz[0], ticks);
-#if FASTER_TIMEFNS && TRILLION <= ULONG_MAX
-  mpz_mul_ui (mpz[0], *zticks, TRILLION);
-#else
-  mpz_mul (mpz[0], *zticks, ztrillion);
-#endif
-  mpz_fdiv_q (mpz[0], mpz[0], *bignum_integer (&mpz[1], hz));
-
-  /* mpz[0] = floor (mpz[0] / trillion), with US = the high six digits of the
-     12-digit remainder, and PS = the low six digits.  */
-#if FASTER_TIMEFNS && TRILLION <= ULONG_MAX
-  unsigned long int fullps = mpz_fdiv_q_ui (mpz[0], mpz[0], TRILLION);
-  int us = fullps / 1000000;
-  int ps = fullps % 1000000;
-#else
-  mpz_fdiv_qr (mpz[0], mpz[1], mpz[0], ztrillion);
-  int ps = mpz_fdiv_q_ui (mpz[1], mpz[1], 1000000);
-  int us = mpz_get_ui (mpz[1]);
-#endif
-
-  /* mpz[0] = floor (mpz[0] / 1 << LO_TIME_BITS), with lo = remainder.  */
-  unsigned long ulo = mpz_get_ui (mpz[0]);
-  if (mpz_sgn (mpz[0]) < 0)
-    ulo = -ulo;
-  int lo = ulo & ((1 << LO_TIME_BITS) - 1);
-  mpz_fdiv_q_2exp (mpz[0], mpz[0], LO_TIME_BITS);
-
-  return list4 (make_integer_mpz (), make_fixnum (lo),
-		make_fixnum (us), make_fixnum (ps));
-}
-
-/* Set ROP to T.  */
-static void
-mpz_set_time (mpz_t rop, time_t t)
-{
-  if (EXPR_SIGNED (t))
-    mpz_set_intmax (rop, t);
-  else
-    mpz_set_uintmax (rop, t);
-}
-
-/* Store into mpz[0] a clock tick count for T, assuming a
-   TIMESPEC_HZ-frequency clock.  Use mpz[1] as a temp.  */
-static void
-timespec_mpz (struct timespec t)
-{
-  /* mpz[0] = sec * TIMESPEC_HZ + nsec.  */
-  mpz_set_ui (mpz[0], t.tv_nsec);
-  mpz_set_time (mpz[1], t.tv_sec);
-  mpz_addmul_ui (mpz[0], mpz[1], TIMESPEC_HZ);
-}
-
-/* Convert T to a Lisp integer counting TIMESPEC_HZ ticks.  */
-static Lisp_Object
-timespec_ticks (struct timespec t)
-{
-  /* For speed, use intmax_t arithmetic if it will do.  */
-  intmax_t accum;
-  if (FASTER_TIMEFNS
-      && !INT_MULTIPLY_WRAPV (t.tv_sec, TIMESPEC_HZ, &accum)
-      && !INT_ADD_WRAPV (t.tv_nsec, accum, &accum))
-    return make_int (accum);
-
-  /* Fall back on bignum arithmetic.  */
-  timespec_mpz (t);
-  return make_integer_mpz ();
-}
-
-/* Convert T to a Lisp integer counting HZ ticks, taking the floor.
-   Assume T is valid, but check HZ.  */
-static Lisp_Object
-lisp_time_hz_ticks (struct lisp_time t, Lisp_Object hz)
-{
-  /* The idea is to return the floor of ((T.ticks * HZ) / T.hz).  */
-
-  /* For speed, just return T.ticks if T.hz == HZ.  */
-  if (FASTER_TIMEFNS && BASE_EQ (t.hz, hz))
-    return t.ticks;
-
-  /* Check HZ for validity.  */
-  if (FIXNUMP (hz))
-    {
-      if (XFIXNUM (hz) <= 0)
-	invalid_hz (hz);
-
-      /* For speed, use intmax_t arithmetic if it will do.  */
-      intmax_t ticks;
-      if (FASTER_TIMEFNS && FIXNUMP (t.ticks) && FIXNUMP (t.hz)
-	  && !INT_MULTIPLY_WRAPV (XFIXNUM (t.ticks), XFIXNUM (hz), &ticks))
-	return make_int (ticks / XFIXNUM (t.hz)
-			 - (ticks % XFIXNUM (t.hz) < 0));
-    }
-  else if (! (BIGNUMP (hz) && 0 < mpz_sgn (*xbignum_val (hz))))
-    invalid_hz (hz);
-
-  /* Fall back on bignum arithmetic.  */
-  mpz_mul (mpz[0],
-	   *bignum_integer (&mpz[0], t.ticks),
-	   *bignum_integer (&mpz[1], hz));
-  mpz_fdiv_q (mpz[0], mpz[0], *bignum_integer (&mpz[1], t.hz));
-  return make_integer_mpz ();
-}
-
-/* Convert T to a Lisp integer counting seconds, taking the floor.  */
-static Lisp_Object
-lisp_time_seconds (struct lisp_time t)
-{
-  /* The idea is to return the floor of T.ticks / T.hz.  */
-
-  if (!FASTER_TIMEFNS)
-    return lisp_time_hz_ticks (t, make_fixnum (1));
-
-  /* For speed, use EMACS_INT arithmetic if it will do.  */
-  if (FIXNUMP (t.ticks) && FIXNUMP (t.hz))
-    return make_fixnum (XFIXNUM (t.ticks) / XFIXNUM (t.hz)
-			- (XFIXNUM (t.ticks) % XFIXNUM (t.hz) < 0));
-
-  /* For speed, inline what lisp_time_hz_ticks would do.  */
-  mpz_fdiv_q (mpz[0],
-	      *bignum_integer (&mpz[0], t.ticks),
-	      *bignum_integer (&mpz[1], t.hz));
-  return make_integer_mpz ();
-}
-
-/* Convert T to a Lisp timestamp.  */
-Lisp_Object
-make_lisp_time (struct timespec t)
-{
-  if (current_time_list)
-    {
-      time_t s = t.tv_sec;
-      int ns = t.tv_nsec;
-      return list4 (hi_time (s), lo_time (s),
-		    make_fixnum (ns / 1000), make_fixnum (ns % 1000 * 1000));
-    }
-  else
-    return timespec_to_lisp (t);
-}
-
-/* Return (TICKS . HZ) for time T.  */
-Lisp_Object
-timespec_to_lisp (struct timespec t)
-{
-  return Fcons (timespec_ticks (t), timespec_hz);
-}
 
 /* Return NUMERATOR / DENOMINATOR, rounded to the nearest double.
    Arguments must be Lisp integers, and DENOMINATOR must be positive.  */
@@ -686,164 +487,513 @@ frac_to_double (Lisp_Object numerator, Lisp_Object denominator)
   return scalbn (mpz_get_d (*q), -scale);
 }
 
-/* From a valid timestamp (TICKS . HZ), generate the corresponding
-   time values.
-
-   If RESULT is not null, store into *RESULT the converted time.
-   Otherwise, store into *DRESULT the number of seconds since the
-   start of the POSIX Epoch.
-
-   Return zero, which indicates success.  */
-static int
-decode_ticks_hz (Lisp_Object ticks, Lisp_Object hz,
-		 struct lisp_time *result, double *dresult)
+/* Convert Z to time_t, returning true if it fits.  */
+static bool
+mpz_time (mpz_t const z, time_t *t)
 {
-  if (result)
+  if (TYPE_SIGNED (time_t))
     {
-      result->ticks = ticks;
-      result->hz = hz;
+      intmax_t i;
+      return mpz_to_intmax (z, &i) && !ckd_add (t, i, 0);
     }
   else
-    *dresult = frac_to_double (ticks, hz);
-  return 0;
+    {
+      uintmax_t i;
+      return mpz_to_uintmax (z, &i) && !ckd_add (t, i, 0);
+    }
 }
 
-/* Lisp timestamp classification.  */
-enum timeform
-  {
-   TIMEFORM_INVALID = 0,
-   TIMEFORM_HI_LO, /* seconds in the form (HI << LO_TIME_BITS) + LO.  */
-   TIMEFORM_HI_LO_US, /* seconds plus microseconds (HI LO US) */
-   TIMEFORM_NIL, /* current time in nanoseconds */
-   TIMEFORM_HI_LO_US_PS, /* seconds plus micro and picoseconds (HI LO US PS) */
-   TIMEFORM_FLOAT, /* time as a float */
-   TIMEFORM_TICKS_HZ /* fractional time: HI is ticks, LO is ticks per second */
-  };
-
-/* From the non-float form FORM and the time components HIGH, LOW, USEC
-   and PSEC, generate the corresponding time value.  If LOW is
-   floating point, the other components should be zero and FORM should
-   not be TIMEFORM_TICKS_HZ.
-
-   If RESULT is not null, store into *RESULT the converted time.
-   Otherwise, store into *DRESULT the number of seconds since the
-   start of the POSIX Epoch.  Unsuccessful calls may or may not store
-   results.
-
-   Return zero if successful, an error number otherwise.  */
-static int
-decode_time_components (enum timeform form,
-			Lisp_Object high, Lisp_Object low,
-			Lisp_Object usec, Lisp_Object psec,
-			struct lisp_time *result, double *dresult)
+/* Return a valid timespec (S, N) if S is in time_t range,
+   an invalid timespec otherwise.  */
+static struct timespec
+s_ns_to_timespec (intmax_t s, long int ns)
 {
-  switch (form)
+  time_t sec;
+  long int nsec = ckd_add (&sec, s, 0) ? -1 : ns;
+  return make_timespec (sec, nsec);
+}
+
+/* Components of a Lisp timestamp (TICKS . HZ).  Using this C struct can
+   avoid the consing overhead of creating (TICKS . HZ).  */
+struct ticks_hz
+{
+  /* Clock count as a Lisp integer.  */
+  Lisp_Object ticks;
+
+  /* Clock frequency (ticks per second) as a positive Lisp integer.  */
+  Lisp_Object hz;
+};
+
+/* Convert (TICKS . HZ) to struct timespec, returning an invalid
+   timespec if the result would not fit.  */
+static struct timespec
+ticks_hz_to_timespec (Lisp_Object ticks, Lisp_Object hz)
+{
+  int ns;
+  mpz_t *q = &mpz[0];
+  mpz_t const *qt = q;
+
+  /* Floor-divide (TICKS * TIMESPEC_HZ) by HZ,
+     yielding quotient Q (tv_sec) and remainder NS (tv_nsec).
+     Return an invalid timespec if Q does not fit in time_t.
+     For speed, prefer fixnum arithmetic if it works.  */
+  if (FASTER_TIMEFNS && BASE_EQ (hz, timespec_hz))
     {
-    case TIMEFORM_INVALID:
-      return EINVAL;
-
-    case TIMEFORM_TICKS_HZ:
-      if (INTEGERP (high)
-	  && !NILP (Fnatnump (low)) && !BASE_EQ (low, make_fixnum (0)))
-	return decode_ticks_hz (high, low, result, dresult);
-      return EINVAL;
-
-    case TIMEFORM_FLOAT:
-      eassume (false);
-
-    case TIMEFORM_NIL:
-      return decode_ticks_hz (timespec_ticks (current_timespec ()),
-			      timespec_hz, result, dresult);
-
-    default:
-      break;
+      if (FIXNUMP (ticks))
+	{
+	  EMACS_INT s = XFIXNUM (ticks) / TIMESPEC_HZ;
+	  ns = XFIXNUM (ticks) % TIMESPEC_HZ;
+	  if (ns < 0)
+	    s--, ns += TIMESPEC_HZ;
+	  return s_ns_to_timespec (s, ns);
+	}
+      ns = mpz_fdiv_q_ui (*q, *xbignum_val (ticks), TIMESPEC_HZ);
+    }
+  else if (FASTER_TIMEFNS && BASE_EQ (hz, make_fixnum (1)))
+    {
+      ns = 0;
+      if (FIXNUMP (ticks))
+	return s_ns_to_timespec (XFIXNUM (ticks), ns);
+      qt = xbignum_val (ticks);
+    }
+  else
+    {
+      mpz_mul_ui (*q, *bignum_integer (q, ticks), TIMESPEC_HZ);
+      mpz_fdiv_q (*q, *q, *bignum_integer (&mpz[1], hz));
+      ns = mpz_fdiv_q_ui (*q, *q, TIMESPEC_HZ);
     }
 
-  if (! (INTEGERP (high) && INTEGERP (low)
-	 && FIXNUMP (usec) && FIXNUMP (psec)))
-    return EINVAL;
+  /* Check that Q fits in time_t, not merely in RESULT.tv_sec.  With some MinGW
+     versions, tv_sec is a 64-bit type, whereas time_t is a 32-bit type.  */
+  time_t sec;
+  return mpz_time (*qt, &sec) ? make_timespec (sec, ns) : invalid_timespec ();
+}
+
+/* C timestamp forms.  This enum is passed to conversion functions to
+   specify the desired C timestamp form.  */
+enum cform
+  {
+    CFORM_TICKS_HZ, /* struct ticks_hz */
+    CFORM_TIMESPEC, /* struct timespec */
+    CFORM_SECS_ONLY, /* struct timespec but tv_nsec irrelevant
+			if timespec valid */
+    CFORM_DOUBLE /* double */
+  };
+
+/* A C timestamp in one of the forms specified by enum cform.  */
+union c_time
+{
+  struct ticks_hz th;
+  struct timespec ts;
+  double d;
+};
+
+/* From a valid timestamp (TICKS . HZ), generate the corresponding
+   time value in CFORM form.  */
+static union c_time
+decode_ticks_hz (Lisp_Object ticks, Lisp_Object hz, enum cform cform)
+{
+  switch (cform)
+    {
+    case CFORM_DOUBLE:
+      return (union c_time) { .d = frac_to_double (ticks, hz) };
+
+    case CFORM_TICKS_HZ:
+      return (union c_time) { .th = { .ticks = ticks, .hz = hz } };
+
+    default:
+      return (union c_time) { .ts = ticks_hz_to_timespec (ticks, hz) };
+    }
+}
+
+/* Convert the finite number T into a C time of form CFORM, truncating
+   toward minus infinity.  Signal an error if unsuccessful.  */
+static union c_time
+decode_float_time (double t, enum cform cform)
+{
+  if (FASTER_TIMEFNS && cform == CFORM_DOUBLE)
+    return (union c_time) { .d = t };
+
+  Lisp_Object ticks, hz;
+  if (t == 0)
+    {
+      ticks = make_fixnum (0);
+      hz = make_fixnum (1);
+    }
+  else
+    {
+      int scale = double_integer_scale (t);
+      /* Because SCALE treats trailing zeros in T as significant,
+	 on typical platforms with IEEE floating point
+	 (time-convert 3.5 t) yields (7881299347898368 . 2251799813685248),
+	 a precision of 2**-51 s, not (7 . 2), a precision of 0.5 s.
+	 Although numerically correct, this generates largish integers.
+         On 64bit systems, this should not matter very much, tho.  */
+      eassume (scale < flt_radix_power_size);
+
+      if (scale < 0)
+	{
+	 /* T is finite but so large that HZ would be less than 1 if
+	    T's precision were represented exactly.  SCALE must be
+	    nonnegative, as the (TICKS . HZ) representation requires
+	    HZ to be at least 1.  So use SCALE = 0, which converts T to
+	    (T . 1), which is the exact numeric value with too-large HZ,
+	    which is typically better than signaling overflow.  */
+	  scale = 0;
+	}
+
+      /* Compute TICKS, HZ such that TICKS / HZ exactly equals T, where HZ is
+	 T's frequency or 1, whichever is greater.  Here, “frequency” means
+	 1/precision.  Cache HZ values in flt_radix_power.  */
+      double scaled = scalbn (t, scale);
+      eassert (trunc (scaled) == scaled);
+      ticks = double_to_integer (scaled);
+      hz = AREF (flt_radix_power, scale);
+      if (NILP (hz))
+	{
+	  mpz_ui_pow_ui (mpz[0], FLT_RADIX, scale);
+	  hz = make_integer_mpz ();
+	  ASET (flt_radix_power, scale, hz);
+	}
+    }
+  return decode_ticks_hz (ticks, hz, cform);
+}
+
+/* Make a 4-element timestamp (HI LO US PS) from TICKS and HZ.
+   Drop any excess precision.  */
+static Lisp_Object
+ticks_hz_list4 (Lisp_Object ticks, Lisp_Object hz)
+{
+  /* mpz[0] = floor ((ticks * trillion) / hz).  */
+  mpz_t const *zticks = bignum_integer (&mpz[0], ticks);
+#if FASTER_TIMEFNS && TRILLION <= ULONG_MAX
+  mpz_mul_ui (mpz[0], *zticks, TRILLION);
+#else
+  mpz_mul (mpz[0], *zticks, ztrillion);
+#endif
+  mpz_fdiv_q (mpz[0], mpz[0], *bignum_integer (&mpz[1], hz));
+
+  /* mpz[0] = floor (mpz[0] / trillion), with US = the high six digits of the
+     12-digit remainder, and PS = the low six digits.  */
+#if FASTER_TIMEFNS && TRILLION <= ULONG_MAX
+  unsigned long int fullps = mpz_fdiv_q_ui (mpz[0], mpz[0], TRILLION);
+  int us = fullps / 1000000;
+  int ps = fullps % 1000000;
+#else
+  mpz_fdiv_qr (mpz[0], mpz[1], mpz[0], ztrillion);
+  int ps = mpz_fdiv_q_ui (mpz[1], mpz[1], 1000000);
+  int us = mpz_get_ui (mpz[1]);
+#endif
+
+  /* mpz[0] = floor (mpz[0] / (1 << LO_TIME_BITS)), with LO = remainder.  */
+  unsigned long ulo = mpz_get_ui (mpz[0]);
+  if (mpz_sgn (mpz[0]) < 0)
+    ulo = -ulo;
+  int lo = ulo & ((1 << LO_TIME_BITS) - 1);
+  mpz_fdiv_q_2exp (mpz[0], mpz[0], LO_TIME_BITS);
+
+  return list4 (make_integer_mpz (), make_fixnum (lo),
+		make_fixnum (us), make_fixnum (ps));
+}
+
+/* Set ROP to T.  */
+static void
+mpz_set_time (mpz_t rop, time_t t)
+{
+  if (EXPR_SIGNED (t))
+    mpz_set_intmax (rop, t);
+  else
+    mpz_set_uintmax (rop, t);
+}
+
+/* Store into mpz[0] a clock tick count for T, assuming a
+   TIMESPEC_HZ-frequency clock.  Use mpz[1] as a temp.  */
+static void
+timespec_mpz (struct timespec t)
+{
+  /* mpz[0] = sec * TIMESPEC_HZ + nsec.  */
+  mpz_set_ui (mpz[0], t.tv_nsec);
+  mpz_set_time (mpz[1], t.tv_sec);
+  mpz_addmul_ui (mpz[0], mpz[1], TIMESPEC_HZ);
+}
+
+/* Convert T to a Lisp integer counting TIMESPEC_HZ ticks.  */
+static Lisp_Object
+timespec_ticks (struct timespec t)
+{
+  /* For speed, use intmax_t arithmetic if it will do.  */
+  intmax_t accum;
+  if (FASTER_TIMEFNS
+      && !ckd_mul (&accum, t.tv_sec, TIMESPEC_HZ)
+      && !ckd_add (&accum, accum, t.tv_nsec))
+    return make_int (accum);
+
+  /* Fall back on bignum arithmetic.  */
+  timespec_mpz (t);
+  return make_integer_mpz ();
+}
+
+/* Return greatest common divisor of positive A and B.  */
+static EMACS_INT
+emacs_gcd (EMACS_INT a, EMACS_INT b)
+{
+  for (EMACS_INT r; (r = a % b) != 0; a = b, b = r)
+    continue;
+  return b;
+}
+
+/* Convert T to a Lisp integer counting HZ ticks, taking the floor.
+   Assume T is valid, but check HZ.  */
+static Lisp_Object
+ticks_hz_hz_ticks (struct ticks_hz t, Lisp_Object hz)
+{
+  /* The idea is to return the floor of ((T.ticks * HZ) / T.hz).  */
+
+  /* For speed, just return T.ticks if T.hz == HZ.  */
+  if (FASTER_TIMEFNS && BASE_EQ (t.hz, hz))
+    return t.ticks;
+
+  /* Check HZ for validity.  */
+  if (FIXNUMP (hz))
+    {
+      if (XFIXNUM (hz) <= 0)
+	invalid_hz (hz);
+
+      /* Prefer non-bignum arithmetic to speed up common cases.  */
+      if (FASTER_TIMEFNS && FIXNUMP (t.hz))
+	{
+	  /* Reduce T.hz and HZ by their GCD, to avoid some intmax_t
+	     overflows that would occur in T.ticks * HZ.  */
+	  EMACS_INT ithz = XFIXNUM (t.hz), ihz = XFIXNUM (hz);
+	  EMACS_INT d = emacs_gcd (ithz, ihz);
+	  ithz /= d;
+	  ihz /= d;
+
+	  if (FIXNUMP (t.ticks))
+	    {
+	      intmax_t ticks;
+	      if (!ckd_mul (&ticks, XFIXNUM (t.ticks), ihz))
+		return make_int (ticks / ithz - (ticks % ithz < 0));
+	    }
+
+	  t.hz = make_fixnum (ithz);
+	  hz = make_fixnum (ihz);
+	}
+    }
+  else if (! (BIGNUMP (hz) && 0 < mpz_sgn (*xbignum_val (hz))))
+    invalid_hz (hz);
+
+  /* Fall back on bignum arithmetic.  */
+  mpz_t const *zticks = bignum_integer (&mpz[0], t.ticks);
+  if (FASTER_TIMEFNS && FIXNUMP (hz) && XFIXNUM (hz) <= ULONG_MAX)
+    mpz_mul_ui (mpz[0], *zticks, XFIXNUM (hz));
+  else
+    mpz_mul (mpz[0], *zticks, *bignum_integer (&mpz[1], hz));
+  if (FASTER_TIMEFNS && FIXNUMP (t.hz) && XFIXNUM (t.hz) <= ULONG_MAX)
+    mpz_fdiv_q_ui (mpz[0], mpz[0], XFIXNUM (t.hz));
+  else
+    mpz_fdiv_q (mpz[0], mpz[0], *bignum_integer (&mpz[1], t.hz));
+  return make_integer_mpz ();
+}
+
+/* Convert T to a Lisp integer counting seconds, taking the floor.  */
+static Lisp_Object
+ticks_hz_seconds (struct ticks_hz t)
+{
+  /* The idea is to return the floor of T.ticks / T.hz.  */
+
+  if (!FASTER_TIMEFNS)
+    return ticks_hz_hz_ticks (t, make_fixnum (1));
+
+  /* For speed, use EMACS_INT arithmetic if it will do.  */
+  if (FIXNUMP (t.ticks) && FIXNUMP (t.hz))
+    return make_fixnum (XFIXNUM (t.ticks) / XFIXNUM (t.hz)
+			- (XFIXNUM (t.ticks) % XFIXNUM (t.hz) < 0));
+
+  /* For speed, inline what ticks_hz_hz_ticks would do.  */
+  mpz_fdiv_q (mpz[0],
+	      *bignum_integer (&mpz[0], t.ticks),
+	      *bignum_integer (&mpz[1], t.hz));
+  return make_integer_mpz ();
+}
+
+/* Convert T to a Lisp timestamp.  */
+Lisp_Object
+make_lisp_time (struct timespec t)
+{
+  if (current_time_list)
+    {
+      time_t s = t.tv_sec;
+      int ns = t.tv_nsec;
+      return list4 (hi_time (s), lo_time (s),
+		    make_fixnum (ns / 1000), make_fixnum (ns % 1000 * 1000));
+    }
+  else
+    return timespec_to_lisp (t);
+}
+
+/* Return (TICKS . HZ) for time T.  */
+Lisp_Object
+timespec_to_lisp (struct timespec t)
+{
+  return Fcons (timespec_ticks (t), timespec_hz);
+}
+
+/* An (error number, C timestamp) pair.  */
+struct err_time
+{
+  int err;
+  union c_time time;
+};
+
+/* From the time components HIGH, LOW, USEC and PSEC and the timestamp
+   resolution HZ, generate the corresponding time value in CFORM form.
+   HZ should be either 1, 1000000, or 1000000000000.
+   Return a (0, valid timestamp) pair if successful, an (error number,
+   unspecified timestamp) pair otherwise.  */
+static struct err_time
+decode_time_components (Lisp_Object high, Lisp_Object low,
+			Lisp_Object usec, Lisp_Object psec,
+			Lisp_Object hz, enum cform cform)
+{
+  if (!(FIXNUMP (usec) && FIXNUMP (psec)))
+    return (struct err_time) { .err = EINVAL };
+
   EMACS_INT us = XFIXNUM (usec);
   EMACS_INT ps = XFIXNUM (psec);
 
   /* Normalize out-of-range lower-order components by carrying
      each overflow into the next higher-order component.  */
   us += ps / 1000000 - (ps % 1000000 < 0);
-  mpz_t *s = &mpz[1];
-  mpz_set_intmax (*s, us / 1000000 - (us % 1000000 < 0));
-  mpz_add (*s, *s, *bignum_integer (&mpz[0], low));
-  mpz_addmul_ui (*s, *bignum_integer (&mpz[0], high), 1 << LO_TIME_BITS);
+  EMACS_INT s_from_us_ps = us / 1000000 - (us % 1000000 < 0);
   ps = ps % 1000000 + 1000000 * (ps % 1000000 < 0);
   us = us % 1000000 + 1000000 * (us % 1000000 < 0);
 
-  Lisp_Object hz;
-  switch (form)
+  if (FASTER_TIMEFNS && FIXNUMP (high) && FIXNUMP (low))
     {
-    case TIMEFORM_HI_LO:
-      /* Floats and nil were handled above, so it was an integer.  */
-      mpz_swap (mpz[0], *s);
-      hz = make_fixnum (1);
-      break;
+      /* Use intmax_t arithmetic if the tick count fits.  */
+      intmax_t iticks;
+      bool v = false;
+      v |= ckd_mul (&iticks, XFIXNUM (high), 1 << LO_TIME_BITS);
+      v |= ckd_add (&iticks, iticks, XFIXNUM (low) + s_from_us_ps);
+      if (!v)
+	{
+	  if (cform == CFORM_TIMESPEC || cform == CFORM_SECS_ONLY)
+	    return (struct err_time) {
+	      .time = {
+		.ts = s_ns_to_timespec (iticks, us * 1000 + ps / 1000)
+	      }
+	    };
 
-    case TIMEFORM_HI_LO_US:
-      mpz_set_ui (mpz[0], us);
-      mpz_addmul_ui (mpz[0], *s, 1000000);
-      hz = make_fixnum (1000000);
-      break;
+	  if (BASE_EQ (hz, trillion))
+	    {
+	      int_fast64_t million = 1000000;
+	      v |= ckd_mul (&iticks, iticks, TRILLION);
+	      v |= ckd_add (&iticks, iticks, us * million + ps);
+	    }
+	  else if (BASE_EQ (hz, make_fixnum (1000000)))
+	    {
+	      v |= ckd_mul (&iticks, iticks, 1000000);
+	      v |= ckd_add (&iticks, iticks, us);
+	    }
 
-    case TIMEFORM_HI_LO_US_PS:
-      {
-	#if FASTER_TIMEFNS && TRILLION <= ULONG_MAX
-	  unsigned long i = us;
-	  mpz_set_ui (mpz[0], i * 1000000 + ps);
-	  mpz_addmul_ui (mpz[0], *s, TRILLION);
-	#else
-	  intmax_t i = us;
-	  mpz_set_intmax (mpz[0], i * 1000000 + ps);
-	  mpz_addmul (mpz[0], *s, ztrillion);
-	#endif
-	hz = trillion;
-      }
-      break;
-
-    default:
-      eassume (false);
+	  if (!v)
+	    return (struct err_time) {
+	      .time = decode_ticks_hz (make_int (iticks), hz, cform)
+	    };
+	}
     }
 
-  return decode_ticks_hz (make_integer_mpz (), hz, result, dresult);
+  if (! (INTEGERP (high) && INTEGERP (low)))
+    return (struct err_time) { .err = EINVAL };
+
+  mpz_t *s = &mpz[1];
+  mpz_set_intmax (*s, s_from_us_ps);
+  mpz_add (*s, *s, *bignum_integer (&mpz[0], low));
+  mpz_addmul_ui (*s, *bignum_integer (&mpz[0], high), 1 << LO_TIME_BITS);
+
+  if (BASE_EQ (hz, trillion))
+    {
+      #if FASTER_TIMEFNS && TRILLION <= ULONG_MAX
+	unsigned long i = us;
+	mpz_set_ui (mpz[0], i * 1000000 + ps);
+	mpz_addmul_ui (mpz[0], *s, TRILLION);
+      #else
+	intmax_t i = us;
+	mpz_set_intmax (mpz[0], i * 1000000 + ps);
+	mpz_addmul (mpz[0], *s, ztrillion);
+      #endif
+    }
+  else if (BASE_EQ (hz, make_fixnum (1000000)))
+    {
+      mpz_set_ui (mpz[0], us);
+      mpz_addmul_ui (mpz[0], *s, 1000000);
+    }
+  else
+    mpz_swap (mpz[0], *s);
+
+  Lisp_Object ticks = make_integer_mpz ();
+  return (struct err_time) { .time = decode_ticks_hz (ticks, hz, cform) };
+}
+
+/* Current time (seconds since epoch) in form CFORM.  */
+static union c_time
+current_time_in_cform (enum cform cform)
+{
+  struct timespec now = current_timespec ();
+  return ((FASTER_TIMEFNS
+	   && (cform == CFORM_TIMESPEC || cform == CFORM_SECS_ONLY))
+	  ? (union c_time) {.ts = now}
+	  : decode_ticks_hz (timespec_ticks (now), timespec_hz, cform));
 }
 
 /* Decode a Lisp timestamp SPECIFIED_TIME that represents a time.
 
-   If DECODE_SECS_ONLY, ignore and do not validate any sub-second
+   Return a (form, time) pair that is the form of SPECIFIED-TIME
+   and the resulting C timestamp in CFORM form.
+   If CFORM == CFORM_SECS_ONLY, ignore and do not validate any sub-second
    components of an old-format SPECIFIED_TIME.
 
-   If RESULT is not null, store into *RESULT the converted time;
-   otherwise, store into *DRESULT the number of seconds since the
-   start of the POSIX Epoch.  Unsuccessful calls may or may not store
-   results.
-
-   Return the form of SPECIFIED-TIME.  Signal an error if unsuccessful.  */
-static enum timeform
-decode_lisp_time (Lisp_Object specified_time, bool decode_secs_only,
-		  struct lisp_time *result, double *dresult)
+   Signal an error if unsuccessful.  */
+static union c_time
+decode_lisp_time (Lisp_Object specified_time, enum cform cform)
 {
-  Lisp_Object high = make_fixnum (0);
-  Lisp_Object low = specified_time;
-  Lisp_Object usec = make_fixnum (0);
-  Lisp_Object psec = make_fixnum (0);
-  enum timeform form = TIMEFORM_HI_LO;
+  /* specified_time is one of:
+
+     nil
+       current time
+     NUMBER
+       that number of seconds
+     (A . B)    ; A, B : integer, B>0
+       A/B s
+     (A B C D)  ; A, B : integer, C, D : fixnum
+       (A * 2**16 + B + C / 10**6 + D / 10**12) s
+
+     The following specified_time forms are also supported,
+     for compatibility with older Emacs versions:
+
+     (A B)
+       like (A B 0 0)
+     (A B . C)  ; C : fixnum
+       like (A B C 0)
+     (A B C)
+       like (A B C 0)
+  */
 
   if (NILP (specified_time))
-    form = TIMEFORM_NIL;
+    return current_time_in_cform (cform);
   else if (CONSP (specified_time))
     {
-      high = XCAR (specified_time);
-      low = XCDR (specified_time);
+      Lisp_Object high = XCAR (specified_time);
+      Lisp_Object low = XCDR (specified_time);
+      Lisp_Object usec = make_fixnum (0);
+      Lisp_Object psec = make_fixnum (0);
       if (CONSP (low))
 	{
+	  Lisp_Object hz = make_fixnum (1);
 	  Lisp_Object low_tail = XCDR (low);
 	  low = XCAR (low);
-	  if (! decode_secs_only)
+	  if (cform != CFORM_SECS_ONLY)
 	    {
 	      if (CONSP (low_tail))
 		{
@@ -852,50 +1002,44 @@ decode_lisp_time (Lisp_Object specified_time, bool decode_secs_only,
 		  if (CONSP (low_tail))
 		    {
 		      psec = XCAR (low_tail);
-		      form = TIMEFORM_HI_LO_US_PS;
+		      hz = trillion;
 		    }
 		  else
-		    form = TIMEFORM_HI_LO_US;
+		    hz = make_fixnum (1000000);
 		}
 	      else if (!NILP (low_tail))
 		{
 		  usec = low_tail;
-		  form = TIMEFORM_HI_LO_US;
+		  hz = make_fixnum (1000000);
 		}
 	    }
+
+	  struct err_time err_time
+	    = decode_time_components (high, low, usec, psec, hz, cform);
+	  if (err_time.err)
+	    time_error (err_time.err);
+	  return err_time.time;
 	}
       else
 	{
-	  form = TIMEFORM_TICKS_HZ;
+	  /* (TICKS . HZ) */
+	  if (!(INTEGERP (high) && (FIXNUMP (low) ? XFIXNUM (low) > 0
+				    : !NILP (Fnatnump (low)))))
+	    time_spec_invalid ();
+	  return decode_ticks_hz (high, low, cform);
 	}
-
-      /* Require LOW to be an integer, as otherwise the computation
-	 would be considerably trickier.  */
-      if (! INTEGERP (low))
-	form = TIMEFORM_INVALID;
     }
-  else if (FASTER_TIMEFNS && INTEGERP (specified_time))
-    {
-      decode_ticks_hz (specified_time, make_fixnum (1), result, dresult);
-      return form;
-    }
+  else if (INTEGERP (specified_time))
+    return decode_ticks_hz (specified_time, make_fixnum (1), cform);
   else if (FLOATP (specified_time))
     {
       double d = XFLOAT_DATA (specified_time);
       if (!isfinite (d))
 	time_error (isnan (d) ? EDOM : EOVERFLOW);
-      if (result)
-	decode_float_time (d, result);
-      else
-	*dresult = d;
-      return TIMEFORM_FLOAT;
+      return decode_float_time (d, cform);
     }
-
-  int err = decode_time_components (form, high, low, usec, psec,
-				    result, dresult);
-  if (err)
-    time_error (err);
-  return form;
+  else
+    time_spec_invalid ();
 }
 
 /* Convert a non-float Lisp timestamp SPECIFIED_TIME to double.
@@ -903,138 +1047,28 @@ decode_lisp_time (Lisp_Object specified_time, bool decode_secs_only,
 double
 float_time (Lisp_Object specified_time)
 {
-  double t;
-  decode_lisp_time (specified_time, false, 0, &t);
-  return t;
-}
-
-/* Convert Z to time_t, returning true if it fits.  */
-static bool
-mpz_time (mpz_t const z, time_t *t)
-{
-  if (TYPE_SIGNED (time_t))
-    {
-      intmax_t i;
-      if (! (mpz_to_intmax (z, &i) && TIME_T_MIN <= i && i <= TIME_T_MAX))
-	return false;
-      *t = i;
-    }
-  else
-    {
-      uintmax_t i;
-      if (! (mpz_to_uintmax (z, &i) && i <= TIME_T_MAX))
-	return false;
-      *t = i;
-    }
-  return true;
-}
-
-/* Convert T to struct timespec, returning an invalid timespec
-   if T does not fit.  */
-static struct timespec
-lisp_to_timespec (struct lisp_time t)
-{
-  struct timespec result = invalid_timespec ();
-  int ns;
-  mpz_t *q = &mpz[0];
-  mpz_t const *qt = q;
-
-  /* Floor-divide (T.ticks * TIMESPEC_HZ) by T.hz,
-     yielding quotient Q (tv_sec) and remainder NS (tv_nsec).
-     Return an invalid timespec if Q does not fit in time_t.
-     For speed, prefer fixnum arithmetic if it works.  */
-  if (FASTER_TIMEFNS && BASE_EQ (t.hz, timespec_hz))
-    {
-      if (FIXNUMP (t.ticks))
-	{
-	  EMACS_INT s = XFIXNUM (t.ticks) / TIMESPEC_HZ;
-	  ns = XFIXNUM (t.ticks) % TIMESPEC_HZ;
-	  if (ns < 0)
-	    s--, ns += TIMESPEC_HZ;
-	  if ((TYPE_SIGNED (time_t) ? TIME_T_MIN <= s : 0 <= s)
-	      && s <= TIME_T_MAX)
-	    {
-	      result.tv_sec = s;
-	      result.tv_nsec = ns;
-	    }
-	  return result;
-	}
-      else
-	ns = mpz_fdiv_q_ui (*q, *xbignum_val (t.ticks), TIMESPEC_HZ);
-    }
-  else if (FASTER_TIMEFNS && BASE_EQ (t.hz, make_fixnum (1)))
-    {
-      ns = 0;
-      if (FIXNUMP (t.ticks))
-	{
-	  EMACS_INT s = XFIXNUM (t.ticks);
-	  if ((TYPE_SIGNED (time_t) ? TIME_T_MIN <= s : 0 <= s)
-	      && s <= TIME_T_MAX)
-	    {
-	      result.tv_sec = s;
-	      result.tv_nsec = ns;
-	    }
-	  return result;
-	}
-      else
-	qt = xbignum_val (t.ticks);
-    }
-  else
-    {
-      mpz_mul_ui (*q, *bignum_integer (q, t.ticks), TIMESPEC_HZ);
-      mpz_fdiv_q (*q, *q, *bignum_integer (&mpz[1], t.hz));
-      ns = mpz_fdiv_q_ui (*q, *q, TIMESPEC_HZ);
-    }
-
-  /* Check that Q fits in time_t, not merely in T.tv_sec.  With some versions
-     of MinGW, tv_sec is a 64-bit type, whereas time_t is a 32-bit type.  */
-  time_t sec;
-  if (mpz_time (*qt, &sec))
-    {
-      result.tv_sec = sec;
-      result.tv_nsec = ns;
-    }
-  return result;
+  return decode_lisp_time (specified_time, CFORM_DOUBLE).d;
 }
 
 /* Convert (HIGH LOW USEC PSEC) to struct timespec.
-   Return true if successful.  */
-bool
+   Return a valid timestamp if successful, an invalid one otherwise.  */
+struct timespec
 list4_to_timespec (Lisp_Object high, Lisp_Object low,
-		   Lisp_Object usec, Lisp_Object psec,
-		   struct timespec *result)
+		   Lisp_Object usec, Lisp_Object psec)
 {
-  struct lisp_time t;
-  if (decode_time_components (TIMEFORM_HI_LO_US_PS, high, low, usec, psec,
-			      &t, 0))
-    return false;
-  *result = lisp_to_timespec (t);
-  return timespec_valid_p (*result);
+  struct err_time err_time
+    = decode_time_components (high, low, usec, psec, trillion, CFORM_TIMESPEC);
+  return err_time.err ? invalid_timespec () : err_time.time.ts;
 }
 
-/* Decode a Lisp list SPECIFIED_TIME that represents a time.
-   If SPECIFIED_TIME is nil, use the current time.
-   Signal an error if SPECIFIED_TIME does not represent a time.
-   If PFORM, store the time's form into *PFORM.  */
-static struct lisp_time
-lisp_time_struct (Lisp_Object specified_time, enum timeform *pform)
-{
-  struct lisp_time t;
-  enum timeform form = decode_lisp_time (specified_time, false, &t, 0);
-  if (pform)
-    *pform = form;
-  return t;
-}
-
-/* Decode a Lisp list SPECIFIED_TIME that represents a time.
+/* Decode a Lisp time value SPECIFIED_TIME that represents a time.
    Discard any low-order (sub-ns) resolution.
    If SPECIFIED_TIME is nil, use the current time.
    Signal an error if SPECIFIED_TIME does not represent a timespec.  */
 struct timespec
 lisp_time_argument (Lisp_Object specified_time)
 {
-  struct lisp_time lt = lisp_time_struct (specified_time, 0);
-  struct timespec t = lisp_to_timespec (lt);
+  struct timespec t = decode_lisp_time (specified_time, CFORM_TIMESPEC).ts;
   if (! timespec_valid_p (t))
     time_overflow ();
   return t;
@@ -1045,9 +1079,7 @@ lisp_time_argument (Lisp_Object specified_time)
 static time_t
 lisp_seconds_argument (Lisp_Object specified_time)
 {
-  struct lisp_time lt;
-  decode_lisp_time (specified_time, true, &lt, 0);
-  struct timespec t = lisp_to_timespec (lt);
+  struct timespec t = decode_lisp_time (specified_time, CFORM_SECS_ONLY).ts;
   if (! timespec_valid_p (t))
     time_overflow ();
   return t.tv_sec;
@@ -1094,9 +1126,9 @@ lispint_arith (Lisp_Object a, Lisp_Object b, bool subtract)
 static Lisp_Object
 time_arith (Lisp_Object a, Lisp_Object b, bool subtract)
 {
-  enum timeform aform, bform;
-  struct lisp_time ta = lisp_time_struct (a, &aform);
-  struct lisp_time tb = lisp_time_struct (b, &bform);
+  struct ticks_hz
+    ta = decode_lisp_time (a, CFORM_TICKS_HZ).th,
+    tb = decode_lisp_time (b, CFORM_TICKS_HZ).th;
   Lisp_Object ticks, hz;
 
   if (FASTER_TIMEFNS && BASE_EQ (ta.hz, tb.hz))
@@ -1180,8 +1212,8 @@ time_arith (Lisp_Object a, Lisp_Object b, bool subtract)
   return (BASE_EQ (hz, make_fixnum (1))
 	  ? ticks
 	  : (!current_time_list
-	     || aform == TIMEFORM_TICKS_HZ
-	     || bform == TIMEFORM_TICKS_HZ
+	     || (CONSP (a) && !CONSP (XCDR (a)))
+	     || (CONSP (b) && !CONSP (XCDR (b)))
 	     || !trillion_factor (hz))
 	  ? Fcons (ticks, hz)
 	  : ticks_hz_list4 (ticks, hz));
@@ -1237,8 +1269,8 @@ time_cmp (Lisp_Object a, Lisp_Object b)
 
   /* Compare (ATICKS . AZ) to (BTICKS . BHZ) by comparing
      ATICKS * BHZ to BTICKS * AHZ.  */
-  struct lisp_time ta = lisp_time_struct (a, 0);
-  struct lisp_time tb = lisp_time_struct (b, 0);
+  struct ticks_hz ta = decode_lisp_time (a, CFORM_TICKS_HZ).th;
+  struct ticks_hz tb = decode_lisp_time (b, CFORM_TICKS_HZ).th;
   mpz_t const *za = bignum_integer (&mpz[0], ta.ticks);
   mpz_t const *zb = bignum_integer (&mpz[1], tb.ticks);
   if (! (FASTER_TIMEFNS && BASE_EQ (ta.hz, tb.hz)))
@@ -1291,21 +1323,23 @@ or (if you need time as a string) `format-time-string'.  */)
 
 /* Write information into buffer S of size MAXSIZE, according to the
    FORMAT of length FORMAT_LEN, using time information taken from *TP.
+   FORMAT[FORMATLEN] must be NUL.
    Use the time zone specified by TZ.
    Use NS as the number of nanoseconds in the %N directive.
-   Return the number of bytes written, not including the terminating
-   '\0'.  If S is NULL, nothing will be written anywhere; so to
+   Return the number of bytes written, not including the terminating NUL.
+   On error return -1, setting errno and possibly writing some bytes.
+
+   If S is NULL, nothing will be written anywhere; so to
    determine how many bytes would be written, use NULL for S and
-   ((size_t) -1) for MAXSIZE.
+   SIZE_MAX for MAXSIZE.
 
    This function behaves like nstrftime, except it allows null
    bytes in FORMAT.  */
-static size_t
+static ptrdiff_t
 emacs_nmemftime (char *s, size_t maxsize, const char *format,
 		 size_t format_len, const struct tm *tp, timezone_t tz, int ns)
 {
-  int saved_errno = errno;
-  size_t total = 0;
+  ptrdiff_t total = 0;
 
   /* Loop through all the null-terminated strings in the format
      argument.  Normally there's just one null-terminated string, but
@@ -1314,24 +1348,24 @@ emacs_nmemftime (char *s, size_t maxsize, const char *format,
      '\0' byte so we must invoke it separately for each such string.  */
   for (;;)
     {
-      errno = 0;
-      size_t result = nstrftime (s, maxsize, format, tp, tz, ns);
-      if (result == 0 && errno != 0)
+      ptrdiff_t result = nstrftime (s, maxsize, format, tp, tz, ns);
+      if (result < 0)
 	return result;
-      if (s)
-	s += result + 1;
-
-      maxsize -= result + 1;
-      total += result;
       size_t len = strlen (format);
+      if (ckd_add (&total, total, result + (len != format_len)))
+	{
+	  errno = ERANGE;
+	  return -1;
+	}
       if (len == format_len)
 	break;
-      total++;
+      if (s)
+	s += result + 1;
+      maxsize -= result + 1;
       format += len + 1;
       format_len -= len + 1;
     }
 
-  errno = saved_errno;
   return total;
 }
 
@@ -1341,9 +1375,7 @@ format_time_string (char const *format, ptrdiff_t formatlen,
 {
   char buffer[4000];
   char *buf = buffer;
-  ptrdiff_t size = sizeof buffer;
-  size_t len;
-  int ns = t.tv_nsec;
+  ptrdiff_t len = -1;
   USE_SAFE_ALLOCA;
 
   timezone_t tz = tzlookup (zone, false);
@@ -1352,34 +1384,29 @@ format_time_string (char const *format, ptrdiff_t formatlen,
      expects a pointer to time_t value.  */
   time_t tsec = t.tv_sec;
   tmp = emacs_localtime_rz (tz, &tsec, tmp);
-  if (! tmp)
+  if (tmp)
     {
-      int localtime_errno = errno;
-      xtzfree (tz);
-      time_error (localtime_errno);
-    }
-  synchronize_system_time_locale ();
-
-  while (true)
-    {
-      errno = 0;
-      len = emacs_nmemftime (buf, size, format, formatlen, tmp, tz, ns);
-      if (len != 0 || errno == 0)
-	break;
-      eassert (errno == ERANGE);
-
-      /* Buffer was too small, so make it bigger and try again.  */
-      len = emacs_nmemftime (NULL, SIZE_MAX, format, formatlen, tmp, tz, ns);
-      if (STRING_BYTES_BOUND <= len)
+      synchronize_system_time_locale ();
+      int ns = t.tv_nsec;
+      len = emacs_nmemftime (buffer, sizeof buffer, format, formatlen,
+			     tmp, tz, ns);
+      if (len < 0 && errno == ERANGE)
 	{
-	  xtzfree (tz);
-	  string_overflow ();
+	  /* Buffer was too small, so make it bigger and try again.  */
+	  len = emacs_nmemftime (NULL, SIZE_MAX, format, formatlen,
+				 tmp, tz, ns);
+	  if (0 <= len && len < STRING_BYTES_BOUND)
+	    {
+	      buf = SAFE_ALLOCA (len + 1);
+	      len = emacs_nmemftime (buf, len + 1, format, formatlen,
+				     tmp, tz, ns);
+	    }
 	}
-      size = len + 1;
-      buf = SAFE_ALLOCA (size);
     }
 
   xtzfree (tz);
+  if (len < 0)
+    time_error (errno);
   AUTO_STRING_WITH_LEN (bufstring, buf, len);
   Lisp_Object result = code_convert_string_norecord (bufstring,
 						     Vlocale_coding_system, 0);
@@ -1514,20 +1541,34 @@ SEC is always an integer between 0 and 59.)
 usage: (decode-time &optional TIME ZONE FORM)  */)
   (Lisp_Object specified_time, Lisp_Object zone, Lisp_Object form)
 {
-  /* Compute broken-down local time LOCAL_TM from SPECIFIED_TIME and ZONE.  */
-  struct lisp_time lt = lisp_time_struct (specified_time, 0);
-  struct timespec ts = lisp_to_timespec (lt);
-  if (! timespec_valid_p (ts))
-    time_overflow ();
-  time_t time_spec = ts.tv_sec;
+  /* Convert SPECIFIED_TIME to TIME_SPEC and HZ;
+     if HZ != 1 also set TH.ticks.  */
+  time_t time_spec;
+  Lisp_Object hz;
+  struct ticks_hz th UNINIT;
+  if (EQ (form, Qt))
+    {
+      th = decode_lisp_time (specified_time, CFORM_TICKS_HZ).th;
+      struct timespec ts = ticks_hz_to_timespec (th.ticks, th.hz);
+      if (! timespec_valid_p (ts))
+	time_overflow ();
+      time_spec = ts.tv_sec;
+      hz = th.hz;
+    }
+  else
+    {
+      time_spec = lisp_seconds_argument (specified_time);
+      hz = make_fixnum (1);
+    }
+
+  /* Compute broken-down local time LOCAL_TM from TIME_SPEC and ZONE.  */
   struct tm local_tm, gmt_tm;
   timezone_t tz = tzlookup (zone, false);
   struct tm *tm = emacs_localtime_rz (tz, &time_spec, &local_tm);
-  int localtime_errno = errno;
   xtzfree (tz);
 
   if (!tm)
-    time_error (localtime_errno);
+    time_error (errno);
 
   /* Let YEAR = LOCAL_TM.tm_year + TM_YEAR_BASE.  */
   Lisp_Object year;
@@ -1547,27 +1588,25 @@ usage: (decode-time &optional TIME ZONE FORM)  */)
     }
 
   /* Compute SEC from LOCAL_TM.tm_sec and HZ.  */
-  Lisp_Object hz = lt.hz, sec;
-  if (BASE_EQ (hz, make_fixnum (1)) || !BASE2_EQ (form, Qt))
+  Lisp_Object sec;
+  if (BASE_EQ (hz, make_fixnum (1)))
     sec = make_fixnum (local_tm.tm_sec);
   else
     {
-      /* Let TICKS = HZ * LOCAL_TM.tm_sec + mod (LT.ticks, HZ)
+      /* Let TICKS = HZ * LOCAL_TM.tm_sec + mod (TH.ticks, HZ)
 	 and SEC = (TICKS . HZ).  */
       Lisp_Object ticks;
       intmax_t n;
-      if (FASTER_TIMEFNS && FIXNUMP (lt.ticks) && FIXNUMP (hz)
-	  && !INT_MULTIPLY_WRAPV (XFIXNUM (hz), local_tm.tm_sec, &n)
-	  && ! (INT_ADD_WRAPV
-		(n, (XFIXNUM (lt.ticks) % XFIXNUM (hz)
-		     + (XFIXNUM (lt.ticks) % XFIXNUM (hz) < 0
-			? XFIXNUM (hz) : 0)),
-		 &n)))
+      if (FASTER_TIMEFNS && FIXNUMP (th.ticks) && FIXNUMP (hz)
+	  && !ckd_mul (&n, XFIXNUM (hz), local_tm.tm_sec)
+	  && !ckd_add (&n, n, (XFIXNUM (th.ticks) % XFIXNUM (hz)
+			       + (XFIXNUM (th.ticks) % XFIXNUM (hz) < 0
+				  ? XFIXNUM (hz) : 0))))
 	ticks = make_int (n);
       else
 	{
 	  mpz_fdiv_r (mpz[0],
-		      *bignum_integer (&mpz[0], lt.ticks),
+		      *bignum_integer (&mpz[0], th.ticks),
 		      *bignum_integer (&mpz[1], hz));
 	  mpz_addmul_ui (mpz[0], *bignum_integer (&mpz[1], hz),
 			 local_tm.tm_sec);
@@ -1603,7 +1642,7 @@ check_tm_member (Lisp_Object obj, int offset)
       CHECK_FIXNUM (obj);
       EMACS_INT n = XFIXNUM (obj);
       int i;
-      if (INT_SUBTRACT_WRAPV (n, offset, &i))
+      if (ckd_sub (&i, n, offset))
 	time_overflow ();
       return i;
     }
@@ -1611,10 +1650,9 @@ check_tm_member (Lisp_Object obj, int offset)
     {
       CHECK_INTEGER (obj);
       mpz_sub_ui (mpz[0], *bignum_integer (&mpz[0], obj), offset);
-      intmax_t i;
-      if (! (mpz_to_intmax (mpz[0], &i) && INT_MIN <= i && i <= INT_MAX))
+      if (!mpz_fits_sint_p (mpz[0]))
 	time_overflow ();
-      return i;
+      return mpz_get_si (mpz[0]);
     }
 }
 
@@ -1694,19 +1732,18 @@ usage: (encode-time TIME &rest OBSOLESCENT-ARGUMENTS)  */)
       yeararg = args[5];
     }
 
-  /* Let SEC = floor (LT.ticks / HZ), with SUBSECTICKS the remainder.  */
-  struct lisp_time lt;
-  decode_lisp_time (secarg, false, &lt, 0);
-  Lisp_Object hz = lt.hz, sec, subsecticks;
+  /* Let SEC = floor (TH.ticks / HZ), with SUBSECTICKS the remainder.  */
+  struct ticks_hz th = decode_lisp_time (secarg, CFORM_TICKS_HZ).th;
+  Lisp_Object hz = th.hz, sec, subsecticks;
   if (FASTER_TIMEFNS && BASE_EQ (hz, make_fixnum (1)))
     {
-      sec = lt.ticks;
+      sec = th.ticks;
       subsecticks = make_fixnum (0);
     }
   else
     {
       mpz_fdiv_qr (mpz[0], mpz[1],
-		   *bignum_integer (&mpz[0], lt.ticks),
+		   *bignum_integer (&mpz[0], th.ticks),
 		   *bignum_integer (&mpz[1], hz));
       sec = make_integer_mpz ();
       mpz_swap (mpz[0], mpz[1]);
@@ -1722,11 +1759,10 @@ usage: (encode-time TIME &rest OBSOLESCENT-ARGUMENTS)  */)
   timezone_t tz = tzlookup (zone, false);
   tm.tm_wday = -1;
   time_t value = mktime_z (tz, &tm);
-  int mktime_errno = errno;
   xtzfree (tz);
 
   if (tm.tm_wday < 0)
-    time_error (mktime_errno);
+    time_error (errno);
 
   if (BASE_EQ (hz, make_fixnum (1)))
     return (current_time_list
@@ -1734,8 +1770,8 @@ usage: (encode-time TIME &rest OBSOLESCENT-ARGUMENTS)  */)
 	    : INT_TO_INTEGER (value));
   else
     {
-      struct lisp_time val1 = { INT_TO_INTEGER (value), make_fixnum (1) };
-      Lisp_Object secticks = lisp_time_hz_ticks (val1, hz);
+      struct ticks_hz val1 = { INT_TO_INTEGER (value), make_fixnum (1) };
+      Lisp_Object secticks = ticks_hz_hz_ticks (val1, hz);
       Lisp_Object ticks = lispint_arith (secticks, subsecticks, false);
       return Fcons (ticks, hz);
     }
@@ -1765,22 +1801,18 @@ but new code should not rely on it.  */)
 {
   /* FIXME: Any reason why we don't offer a `float` output format option as
      well, since we accept it as input?  */
-  struct lisp_time t;
-  enum timeform input_form = decode_lisp_time (time, false, &t, 0);
-  if (NILP (form))
-    form = current_time_list ? Qlist : Qt;
-  if (symbols_with_pos_enabled && SYMBOL_WITH_POS_P (form))
-    form = SYMBOL_WITH_POS_SYM (form);
+  struct ticks_hz t = decode_lisp_time (time, CFORM_TICKS_HZ).th;
+  form = (!NILP (form) ? maybe_remove_pos_from_symbol (form)
+	  : current_time_list ? Qlist : Qt);
   if (BASE_EQ (form, Qlist))
     return ticks_hz_list4 (t.ticks, t.hz);
   if (BASE_EQ (form, Qinteger))
-    return FASTER_TIMEFNS && INTEGERP (time) ? time : lisp_time_seconds (t);
+    return FASTER_TIMEFNS && INTEGERP (time) ? time : ticks_hz_seconds (t);
   if (BASE_EQ (form, Qt))
     form = t.hz;
-  if (FASTER_TIMEFNS
-      && input_form == TIMEFORM_TICKS_HZ && BASE_EQ (form, XCDR (time)))
+  if (FASTER_TIMEFNS && CONSP (time) && BASE_EQ (form, XCDR (time)))
     return time;
-  return Fcons (lisp_time_hz_ticks (t, form), form);
+  return Fcons (ticks_hz_hz_ticks (t, form), form);
 }
 
 DEFUN ("current-time", Fcurrent_time, Scurrent_time, 0, 0, 0,
@@ -1841,10 +1873,9 @@ without consideration for daylight saving time.  */)
      range -999 .. 9999.  */
   struct tm tm;
   struct tm *tmp = emacs_localtime_rz (tz, &value, &tm);
-  int localtime_errno = errno;
   xtzfree (tz);
   if (! tmp)
-    time_error (localtime_errno);
+    time_error (errno);
 
   static char const wday_name[][4] =
     { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
@@ -1906,15 +1937,24 @@ the data it can't find.  */)
 	  /* No local time zone name is available; use numeric zone instead.  */
 	  long int hour = offset / 3600;
 	  int min_sec = offset % 3600;
-	  int amin_sec = min_sec < 0 ? - min_sec : min_sec;
-	  int min = amin_sec / 60;
-	  int sec = amin_sec % 60;
-	  int min_prec = min_sec ? 2 : 0;
-	  int sec_prec = sec ? 2 : 0;
-	  char buf[sizeof "+0000" + INT_STRLEN_BOUND (long int)];
-	  zone_name = make_formatted_string (buf, "%c%.2ld%.*d%.*d",
-					     (offset < 0 ? '-' : '+'),
-					     hour, min_prec, min, sec_prec, sec);
+	  char buf[INT_STRLEN_BOUND (long int) + sizeof "5959"];
+	  int buflen = 0;
+	  buf[buflen++] = offset < 0 ? '-' : '+';
+	  buflen += sprintf (buf + buflen, "%.2ld", eabs (hour));
+	  if (min_sec)
+	    {
+	      int amin_sec = eabs (min_sec);
+	      int min = amin_sec / 60;
+	      int sec = amin_sec % 60;
+	      buf[buflen++] = '0' + min / 10;
+	      buf[buflen++] = '0' + min % 10;
+	      if (sec)
+		{
+		  buf[buflen++] = '0' + sec / 10;
+		  buf[buflen++] = '0' + sec % 10;
+		}
+	    }
+	  zone_name = make_string (buf, buflen);
 	}
     }
 
@@ -1943,16 +1983,24 @@ former.  */)
   return Qnil;
 }
 
+#ifndef MSDOS
+
 /* A buffer holding a string of the form "TZ=value", intended
    to be part of the environment.  If TZ is supposed to be unset,
    the buffer string is "tZ=".  */
  static char *tzvalbuf;
 
+#endif /* !MSDOS */
+
 /* Get the local time zone rule.  */
 char *
 emacs_getenv_TZ (void)
 {
+#ifndef MSDOS
   return tzvalbuf[0] == 'T' ? tzvalbuf + tzeqlen : 0;
+#else /* MSDOS */
+  return getenv ("TZ");
+#endif /* MSDOS */
 }
 
 /* Set the local time zone rule to TZSTRING, which can be null to
@@ -1966,6 +2014,7 @@ emacs_getenv_TZ (void)
 int
 emacs_setenv_TZ (const char *tzstring)
 {
+#ifndef MSDOS
   static ptrdiff_t tzvalbufsize;
   ptrdiff_t tzstringlen = tzstring ? strlen (tzstring) : 0;
   char *tzval = tzvalbuf;
@@ -2020,11 +2069,22 @@ emacs_setenv_TZ (const char *tzstring)
     xputenv (tzval);
 
   return 0;
+#else /* MSDOS */
+  /* Happily, there are no threads on MS-DOS that might be contending
+     with Emacs for access to TZ.  Call putenv to modify TZ: the code
+     above is not only unnecessary but results in modifications being
+     omitted in consequence of an internal environment counter
+     remaining unchanged despite DJGPP being all too ready to reuse
+     preexisting environment storage.  */
+  USE_SAFE_ALLOCA;
+  char *buf = SAFE_ALLOCA (tzeqlen + strlen (tzstring) + 1);
+  strcpy (buf, "TZ=");
+  strcpy (buf + tzeqlen, tzstring);
+  xputenv (buf);
+  SAFE_FREE ();
+  return 0;
+#endif /* MSDOS */
 }
-
-#if (ULONG_MAX < TRILLION || !FASTER_TIMEFNS) && !defined ztrillion
-# define NEED_ZTRILLION_INIT 1
-#endif
 
 #ifdef NEED_ZTRILLION_INIT
 static void

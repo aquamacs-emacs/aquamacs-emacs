@@ -1,6 +1,6 @@
 /* Set file access and modification times.
 
-   Copyright 2012-2024 Free Software Foundation, Inc.
+   Copyright 2012-2026 Free Software Foundation, Inc.
 
    This file is free software: you can redistribute it and/or modify
    it under the terms of the GNU Lesser General Public License as
@@ -17,21 +17,50 @@
 
 /* Written by Paul Eggert.  */
 
+/* This file uses _GL_INLINE_HEADER_BEGIN, _GL_INLINE.  */
+#if !_GL_CONFIG_H_INCLUDED
+ #error "Please include config.h first."
+#endif
+
 #include <time.h>
+
+#if HAVE_UTIMENS || HAVE_LUTIMENS
+# include <sys/stat.h>
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 int fdutimens (int, char const *, struct timespec const [2]);
+
+#if HAVE_UTIMENS
+# define utimens rpl_utimens
+#endif
 int utimens (char const *, struct timespec const [2]);
+
+#if HAVE_LUTIMENS
+# define lutimens rpl_lutimens
+#endif
 int lutimens (char const *, struct timespec const [2]);
 
+#ifdef __cplusplus
+}
+#endif
+
+
 #if GNULIB_FDUTIMENSAT
+
 # include <fcntl.h>
 # include <sys/stat.h>
 
-#ifndef _GL_INLINE_HEADER_BEGIN
- #error "Please include config.h first."
-#endif
 _GL_INLINE_HEADER_BEGIN
 #ifndef _GL_UTIMENS_INLINE
 # define _GL_UTIMENS_INLINE _GL_INLINE
+#endif
+
+#ifdef __cplusplus
+extern "C" {
 #endif
 
 int fdutimensat (int fd, int dir, char const *name, struct timespec const [2],
@@ -43,6 +72,10 @@ lutimensat (int dir, char const *file, struct timespec const times[2])
 {
   return utimensat (dir, file, times, AT_SYMLINK_NOFOLLOW);
 }
+
+#ifdef __cplusplus
+}
+#endif
 
 _GL_INLINE_HEADER_END
 

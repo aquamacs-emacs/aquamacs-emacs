@@ -1,4 +1,4 @@
-;; aquamacs mode specific faces
+;; aquamacs mode specific faces  -*- lexical-binding: nil -*-
 
 ;; this package realizes mode-specific faces in Aquamacs.
 
@@ -301,7 +301,6 @@ include-default includes autoface-default.  face-names implies include-default."
   "Resets all auto faces (mode-specific and the default face)"
   (interactive)
   (aquamacs-clear-autofaces)
-  (aquamacs-init-faces)
   (message "All auto faces reset to defaults. Add new ones or use customize to
 modify them."))
 

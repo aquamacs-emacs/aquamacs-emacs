@@ -1,6 +1,6 @@
 ;;; goto-addr.el --- click to browse URL or to send to e-mail address  -*- lexical-binding: t; -*-
 
-;; Copyright (C) 1995, 2000-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1995, 2000-2026 Free Software Foundation, Inc.
 
 ;; Author: Eric Ding <ericding@alum.mit.edu>
 ;; Maintainer: emacs-devel@gnu.org
@@ -43,9 +43,8 @@
 ;; (for example):
 ;;
 ;; (setq goto-address-highlight-keymap
-;;   (let ((m (make-sparse-keymap)))
-;;     (define-key m [S-mouse-2] 'goto-address-at-point)
-;;     m))
+;;       (define-keymap
+;;         "S-<mouse-2>" 'goto-address-at-point))
 ;;
 
 ;; Known bugs/features:
@@ -79,10 +78,12 @@ But only if `goto-address-highlight-p' is also non-nil."
   "Non-nil means URLs and e-mail addresses in buffer are highlighted."
   :type 'boolean)
 
-(defcustom goto-address-fontify-maximum-size 30000
-  "Maximum size of file in which to fontify and/or highlight URLs.
+(defcustom goto-address-fontify-maximum-size (* 128 1024)
+  "Maximum size of file in which to fontify and/or highlight URLs (in bytes).
 A value of t means there is no limit--fontify regardless of the size."
-  :type '(choice (integer :tag "Maximum size") (const :tag "No limit" t)))
+  :type '(choice (integer :tag "Maximum size")
+                 (const :tag "No limit" t))
+  :version "31.1")
 
 (defvar goto-address-mail-regexp
   ;; Actually pretty much any char could appear in the username part.  -stef
@@ -117,12 +118,11 @@ will have no effect.")
           thing-at-point-url-path-regexp)
   "A regular expression probably matching a URL.")
 
-(defvar goto-address-highlight-keymap
-  (let ((m (make-sparse-keymap)))
-    (define-key m (kbd "<mouse-2>") #'goto-address-at-point)
-    (define-key m (kbd "C-c RET") #'goto-address-at-point)
-    m)
-  "Keymap to hold goto-addr's mouse key defs under highlighted URLs.")
+(defvar-keymap goto-address-highlight-keymap
+  :doc "Keymap to hold goto-addr's mouse key defs under highlighted URLs."
+  "<mouse-2>" #'goto-address-at-point
+  "RET"       (keymap-read-only-bind #'goto-address-at-point)
+  "C-c RET"   #'goto-address-at-point)
 
 (defun goto-address-context-menu (menu click)
   "Populate MENU with `goto-address' commands at CLICK."
@@ -169,8 +169,11 @@ and `goto-address-fontify-p'."
 	      (< (- (or end (point-max)) (point))
                  goto-address-fontify-maximum-size))
       (while (re-search-forward goto-address-url-regexp end t)
-	(let* ((s (match-beginning 0))
-	       (e (match-end 0))
+	(let* ((bounds (save-excursion
+			 (goto-char (match-beginning 0))
+			 (bounds-of-thing-at-point 'url)))
+	       (s (car bounds))
+	       (e (cdr bounds))
 	       this-overlay)
 	  (when (or (not goto-address-prog-mode)
 		    ;; This tests for both comment and string
@@ -187,6 +190,9 @@ and `goto-address-fontify-p'."
 			 'help-echo "mouse-2, C-c RET: follow URL")
 	    (overlay-put this-overlay
 			 'keymap goto-address-highlight-keymap)
+	    (overlay-put this-overlay 'button this-overlay)
+	    (overlay-put this-overlay 'action #'goto-address--button-action)
+	    (overlay-put this-overlay 'category 'goto-address)
 	    (overlay-put this-overlay 'goto-address t))))
       (goto-char (or start (point-min)))
       (while (re-search-forward goto-address-mail-regexp end t)
@@ -241,9 +247,15 @@ using `browse-url-secondary-browser-function' instead."
                              (line-beginning-position)))
                  (not (looking-at goto-address-url-regexp))))
           (compose-mail address)
-        (if-let ((url (browse-url-url-at-point)))
+        (if-let* ((url (browse-url-url-at-point)))
             (browse-url-button-open-url url)
           (error "No e-mail address or URL found"))))))
+
+(defun goto-address--button-action (button)
+  "Open the URL represented by BUTTON."
+  (save-excursion
+    (goto-char (overlay-start button))
+    (goto-address-at-point)))
 
 (defun goto-address-find-address-at-point ()
   "Find e-mail address around or before point.

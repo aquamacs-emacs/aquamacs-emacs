@@ -1,4 +1,4 @@
-;; This is the Aquamacs Toolbar package.
+;; This is the Aquamacs Toolbar package.  -*- lexical-binding: nil -*-
 
 ;; Author: David Reitter, david.reitter@gmail.com
 ;; Maintainer: David Reitter
@@ -166,7 +166,7 @@ such an expression in a function."
 		     :visible '(and (boundp 'recentf-mode) recentf-mode)
 		     :help "Pop up the Recent Files menu")
 
-  (tool-bar-add-item "close" 'kill-this-buffer  'kill-current-buffer
+  (tool-bar-add-item "close" 'kill-this-buffer 'kill-buffer
 		     :label "Close"
 		     :visible '(or (not (boundp 'one-buffer-one-frame-mode))
 				   (not one-buffer-one-frame-mode)))

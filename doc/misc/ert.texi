@@ -2,6 +2,7 @@
 @c %**start of header
 @setfilename ../../info/ert.info
 @settitle Emacs Lisp Regression Testing
+@documentlanguage en
 @include docstyle.texi
 @syncodeindex fn cp
 @syncodeindex vr cp
@@ -15,7 +16,7 @@
 @end direntry
 
 @copying
-Copyright @copyright{} 2008, 2010--2024 Free Software Foundation, Inc.
+Copyright @copyright{} 2008, 2010--2026 Free Software Foundation, Inc.
 
 @quotation
 Permission is granted to copy, distribute and/or modify this document
@@ -46,15 +47,17 @@ modify this GNU manual.''
 @insertcopying
 
 ERT is a tool for automated testing in Emacs Lisp.  Its main features
-are facilities for defining tests, running them and reporting the
-results, and for debugging test failures interactively.
+are facilities for defining and running tests, reporting results, and
+debugging test failures interactively.  Tests are written in Emacs Lisp,
+just like the code under test, making it easy to write expressive and
+concise test cases.
 
-ERT is similar to tools for other environments such as JUnit, but has
-unique features that take advantage of the dynamic and interactive
-nature of Emacs.  Despite its name, it works well both for test-driven
-development (see
-@url{https://en.wikipedia.org/wiki/Test-driven_development}) and for
-traditional software development methods.
+ERT has unique features that take advantage of the dynamic and
+interactive nature of Emacs.  It has no opinion about when or how
+tests are written: you can use it to verify newly written code,
+reproduce known bugs, prevent regressions, or explore the behavior of
+complex systems.  It can be used for both unit tests and larger
+integration tests.
 
 @menu
 * Introduction::                A simple example of an ERT test.
@@ -132,11 +135,11 @@ package @file{pp.el}):
 ;; (pp-to-string '('a 'b))                ; same as above
 @end lisp
 
-The code contained in these comments can be evaluated from time to
-time to compare the output with the expected output.  ERT formalizes
-this and introduces a common convention, which simplifies Emacs
-development, since programmers no longer have to manually find and
-evaluate such comments.
+The Lisp forms contained in these comments can be evaluated from time to
+time, e.g. with @kbd{C-x C-e}, to compare the output with the expected
+output.  ERT formalizes this and introduces a common convention, which
+simplifies Emacs development, since programmers no longer have to
+manually find and evaluate such comments.
 
 An ERT test definition equivalent to the above comments is this:
 
@@ -203,11 +206,14 @@ different Emacs versions.
 @cindex interactive testing
 
 @findex ert
-You can run the tests that are currently defined in your Emacs with
-the command @kbd{M-x ert @key{RET} t @key{RET}}.  (For an
-explanation of the @code{t} argument, @pxref{Test Selectors}.) ERT will pop
-up a new buffer, the ERT results buffer, showing the results of the
-tests run.  It looks like this:
+@findex ert-run-tests-interactively
+You can run the tests that are currently defined in your Emacs with the
+command @kbd{M-x ert @key{RET} t @key{RET}} (which is an alias of
+@code{ert-run-tests-interactively}).  The @code{t} argument means to run
+all the defined tests, see @ref{Test Selectors}, which also explains how
+to run only some specific part of the tests.  ERT will pop up a new
+buffer, the ERT results buffer, showing the results of the tests run.
+It looks like this:
 
 @example
 Selector: t
@@ -316,6 +322,23 @@ for more information about backtraces.
 @findex ert-results-pop-to-should-forms-for-test-at-point
 Show the list of @code{should} forms executed in the test
 (@code{ert-results-pop-to-should-forms-for-test-at-point}).
+
+@kindex e@r{, in ert results buffer}
+@findex ert-results-pop-to-erts-file-tests-for-test-at-point
+@item e
+Display a buffer with the list of tests from erts files executed by the
+test at point
+(@code{ert-results-pop-to-erts-file-tests-for-test-at-point}).  For
+tests that call @code{ert-test-erts-file}, the list contains the tests
+defined in the referenced erts files that have been executed.  Tests
+that were skipped are omitted.  If a test fails, the list ends with the
+failing test.
+
+Each entry consists of the name of the test followed by the code that
+performs the transform being tested.  The buffer also contains buttons
+that allow jumping to the test definitions.
+
+@xref{erts files} for more information.
 
 @item m
 @kindex m@r{, in ert results buffer}
@@ -474,7 +497,7 @@ to Common Lisp's type specifier syntax:
 @item @code{:failed} and @code{:passed} select tests according to their most recent result.
 @item @code{:expected}, @code{:unexpected} select tests according to their most recent result.
 @item A string is a regular expression that selects all tests with matching names.
-@item A test (i.e., an object of @code{ert-test} data type) selects that test.
+@item A test (i.e., an object of @code{ert-test} data type, see its doc string for details) selects that test.
 @item A symbol selects the test that the symbol names.
 @item @code{(member @var{tests}...)} selects the elements of
 @var{tests}, a list of tests or symbols naming tests.
@@ -515,9 +538,14 @@ can type @code{ert-deftest} forms in a buffer and evaluate them there
 with @code{eval-defun} or @code{compile-defun}, or you can save the
 file and load it, optionally byte-compiling it first.
 
-Just like @code{find-function} is only able to find where a function
-was defined if the function was loaded from a file, ERT is only able
-to find where a test was defined if the test was loaded from a file.
+Just like @code{find-function} is able to find where a function was
+defined only if the function was loaded from a file, ERT is able to
+find where a test was defined only if the test was loaded from a file.
+
+If the test definition is generated by a macro, the macro may want to
+help ERT find the defining call to the macro by putting the property
+@code{find-function-type-alist} on the test name.
+@xref{Finding Definitions,,,elisp, GNU Emacs Lisp Reference Manual}.
 
 
 @menu
@@ -526,6 +554,9 @@ to find where a test was defined if the test was loaded from a file.
 * Tests and Their Environment:: Don't depend on customizations; no side effects.
 * Useful Techniques::           Some examples.
 * erts files::                  Files containing many buffer tests.
+* Syntax Highlighting Tests::   Tests for face assignment.
+* Helpers for Buffers::         Dealing with buffers during tests.
+* Helper Functions::            Various helper functions.
 @end menu
 
 
@@ -658,11 +689,30 @@ versions, specific architectures, etc.:
 @cindex skipping tests
 @cindex test preconditions
 @cindex preconditions of a test
+@findex skip-when
+@findex skip-unless
 Sometimes, it doesn't make sense to run a test due to missing
 preconditions.  A required Emacs feature might not be compiled in, the
 function to be tested could call an external binary which might not be
-available on the test machine, you name it.  In this case, the macro
-@code{skip-unless} could be used to skip the test:
+available on the test machine, you name it.  In this case, the macros
+@code{skip-when} or @code{skip-unless} could be used to skip the
+test.@footnote{The @code{skip-when} macro was added in Emacs 30.1.  If
+you need your tests to be compatible with older versions of Emacs, use
+@code{skip-unless} instead.}
+
+@noindent
+For example, this test is skipped on MS-Windows and macOS:
+
+@lisp
+(ert-deftest test-gnu-linux ()
+  "A test that is not relevant on MS-Windows and macOS."
+  (skip-when (memq system-type '(windows-nt ns))
+  ...))
+@end lisp
+
+@noindent
+This test is skipped if the feature @samp{dbusbind} is not present in
+the running Emacs:
 
 @lisp
 (ert-deftest test-dbus ()
@@ -883,8 +933,8 @@ that start with a space are part of the value).
 
 @example
 Name: foo
-Code: (indent-region
-        (point-min) (point-max))
+Code: (lambda ()
+        (indent-region (point-min) (point-max)))
 @end example
 
 @table @samp
@@ -914,6 +964,7 @@ where the @samp{|} character is in the ``after'' form (and issue a
 test failure if that isn't the case).  (This is used in all subsequent
 tests, unless overridden by a new @samp{Point-Char} spec.)
 
+@cindex skipping tests, in erts file
 @item Skip
 If this is present and value is a form that evaluates to a
 non-@code{nil} value, the test will be skipped.
@@ -921,6 +972,537 @@ non-@code{nil} value, the test will be skipped.
 
 If you need to use the literal line single line @samp{=-=} in a test
 section, you can quote it with a @samp{\} character.
+
+
+@node Syntax Highlighting Tests
+@section Syntax Highlighting Tests
+
+Syntax highlighting is normally provided by the Font Lock minor mode
+that assigns face properties to parts of the buffer.  The
+@code{ert-font-lock} package makes it possible to introduce unit tests
+checking face assignment.  Test assertions are included in code-level
+comments directly and can be read either from inline strings or files.
+The parser expects the input string to contain at least one assertion.
+
+The test assertion parser extracts tests from comment-only lines.  Every
+comment assertion line starts either with a caret (@samp{^}) or an arrow
+(@samp{<-}).  A single caret/arrow or carets should be followed
+immediately by the name of a face or a list of faces to be checked
+against the @code{:face} property at point.
+
+The test then checks if the first non-assertion column above the caret
+contains a face expected by the assertion:
+
+@example
+var variable = 11;
+//   ^ font-lock-variable-name-face
+//             ^ font-lock-literal-face
+//               ^ font-lock-punctuation-face
+// this is not an assertion, it's just a comment
+//   ^ font-lock-comment-face
+
+// multiple carets per line
+// ^^^^     ^    ^ font-lock-comment-face
+@end example
+
+Both symbol-only @code{:face} property values and assertion face values
+are normalized to single element lists so the assertions below are
+equivalent:
+
+@example
+// single
+// ^ font-lock-comment-face
+// single
+// ^ (font-lock-comment-face)
+@end example
+
+Assertions can be negated:
+
+@example
+var variable = 11;
+//  ^ !font-lock-comment-face
+@end example
+
+It is possible to specify face lists in assertions:
+
+@example
+// TODO
+// ^^^^ (font-lock-comment-face hl-todo)
+     var test = 1;
+// ^    ()
+// ^    nil
+//   negation works as expected
+//   ^  !nil
+@end example
+
+The arrow (@samp{<-}) means that the first non-empty column of the
+assertion line will be used for the check:
+
+@example
+var variable = 1;
+// <- font-lock-keyword-face
+  11;
+   // <- font-lock-literal-face
+@end example
+
+@findex ert-font-lock-test-string
+
+The @code{ert-font-lock-test-string} function extracts ERT assertions
+from an inline string.  The @code{javascript-mode} symbol below
+specifies the major mode used for comments and font locking:
+
+@lisp
+(ert-deftest test-font-lock-test-string--correct ()
+  (ert-font-lock-test-string
+   "
+var abc = function(d) @{
+// <- font-lock-keyword-face
+//   ^ font-lock-variable-name-face
+    //        ^ font-lock-keyword-face
+    //             ^ font-lock-variable-name-face
+@};
+"
+   'javascript-mode))
+@end lisp
+
+@findex ert-font-lock-test-file
+
+It is also possible to extract test assertions from a file:
+
+@lisp
+(ert-deftest test-font-lock-test-file--correct ()
+  (ert-font-lock-test-file
+   (ert-resource-file "correct.js")
+   'javascript-mode))
+@end lisp
+
+@findex ert-font-lock-deftest
+
+The @code{ert-font-lock-deftest} macro simplifies inline test
+definition:
+
+@lisp
+(ert-font-lock-deftest test-macro-test--inline
+  emacs-lisp-mode
+  "
+(defun fun ())
+;; ^ font-lock-keyword-face
+;;      ^ font-lock-function-name-face")
+@end lisp
+
+@findex ert-font-lock-deftest-file
+
+The @code{ert-font-lock-deftest-file} macro reads assertions from a
+file:
+
+@lisp
+(ert-font-lock-deftest-file test-macro-test--file
+  "Test reading correct assertions from a file."
+  javascript-mode
+  "correct.js")
+@end lisp
+
+The @code{ert-font-lock-deftest} and @code{ert-font-lock-deftest-file}
+macros accept the same keyword arguments as @code{ert-deftest}, i.e.,
+@code{:tag} and @code{:expected-result}.
+
+
+@node Helpers for Buffers
+@section Handling Buffers during tests
+
+ERT comes with some macros for dealing with buffers used when testing.
+
+@subsection Creating temporary buffers
+
+@findex ert-kill-all-test-buffers
+The @code{ert-with-test-buffer} macro can be used to create a temporary
+buffer during a test, which is cleaned up automatically if the test is
+successful.  But if the test fails, the buffer stays around so that you
+can more easily investigate the test failure.  When you are done, you
+can use the command @code{ert-kill-all-test-buffers} to kill all test
+buffers that have been created by this macro.
+
+@defmac ert-with-test-buffer ((&key ((:name name-form :selected select-form))) &body body)
+This macro creates a test buffer and runs @var{body} in that buffer.  If
+@var{body} finishes successfully, the test buffer is killed; if there is
+an error, the test buffer is kept around for further inspection.  The
+return value is the last form in @var{body}.
+
+The test buffer name is derived from the name of the ERT test and the
+result of @var{NAME-FORM}.  Example:
+
+@lisp
+(ert-deftest backtrace-tests--variables ()
+  (ert-with-test-buffer (:name "variables")
+    @dots{}))
+@end lisp
+
+This uses the test buffer @file{*Test buffer
+(backtrace-tests--variables): variables*}.
+
+If @var{select-form} is non-@code{nil}, select the buffer after creating it.
+This has the same effect as combining @code{ert-with-test-buffer} with
+@code{ert-with-buffer-selected}.  Example:
+
+@lisp
+(ert-deftest whitespace-tests--global ()
+  (ert-with-test-buffer (:name "global" :selected t)
+    @dots{}))
+@end lisp
+
+@findex ert-play-keys
+The @var{select-form} shall be set non-@code{nil} when @var{body} contains some
+call to @code{ert-play-keys} to generate programmatically user input
+events inserting text into the test buffer, or starting commands acting
+on the test buffer.
+@end defmac
+
+@defmac ert-with-buffer-selected (buffer &body body)
+The macro display a buffer in a temporary selected window and runs
+@var{body}. If @var{buffer} is @code{nil}, the current buffer is used.
+
+The buffer is made the current buffer, and the temporary window
+becomes the @code{selected-window}, before @var{body} is evaluated.  The
+modification hooks @code{before-change-functions} and
+@code{after-change-functions} are not inhibited during the evaluation
+of @var{body}, which makes it easier to use @code{execute-kbd-macro} to
+simulate user interaction.  The window configuration is restored
+before returning, even if @var{body} exits nonlocally.  The return
+value is the last form in @var{body}.  Example:
+
+@lisp
+(with-temp-buffer
+  (ert-with-buffer-selected nil
+    @dots{}))
+@end lisp
+
+This displays a temporary buffer like @file{ *temp*-739785*}.
+
+@c @findex ert-play-keys
+One of the use of @code{ert-with-buffer-selected} is to set the buffer
+to which user input events generated programmatically by one or more
+calls to @code{ert-play-keys} are targetted, which is needed when those
+events are supposed to insert text into this buffer, or start commands
+acting on it.
+@end defmac
+
+@subsection Protecting buffers
+
+@defmac ert-with-buffer-renamed ((buffer-name-form) &body body)
+This macro protects the buffer @var{buffer-name} from side-effects and
+runs @var{body}.  It renames the buffer @var{buffer-name} to a new
+temporary name, creates a new buffer named @var{buffer-name}, executes
+@var{body}, kills the new buffer, and renames the original buffer back
+to @var{buffer-name}.
+
+This is useful if @var{body} has undesirable side-effects on an Emacs
+buffer with a fixed name such as @file{*Messages*}.  Example:
+
+@lisp
+(ert-with-buffer-renamed ("*Messages*") @dots{})
+@end lisp
+@end defmac
+
+
+@node Helper Functions
+@section Various Helper Functions
+
+The package @file{ert-x.el} contains some macros and functions useful
+for writing tests.
+
+@defmac ert-with-message-capture (var &rest body)
+This macro executes @var{body} while collecting messages in @var{var}.
+It captures messages issued by Lisp code and concatenates them separated
+by newlines into one string.  This includes messages written by
+@code{message} as well as objects printed by @code{print}, @code{prin1}
+and @code{princ} to the echo area.  Messages issued from C code using
+the above mentioned functions will not be captured.
+
+This is useful for separating the issuance of messages by the code under
+test from the behavior of the @file{*Messages*} buffer.  Example:
+
+@lisp
+(ert-with-message-capture captured-messages @dots{})
+@end lisp
+@end defmac
+
+@subsection Test Directories and Files
+
+@defmac ert-resource-directory ()
+It returns the absolute file name of the resource (test data) directory.
+The path to the resource directory is the @file{resources} directory in
+the same directory as the test file this is called from.
+
+If that directory doesn't exist, find a directory based on the test file
+name.  If the test file is named @file{foo-tests.el}, it returns the
+absolute file name for @file{foo-resources}.  Example:
+
+@lisp
+(let ((dir (ert-resource-directory)))
+  @dots{})
+@end lisp
+
+@vindex ert-resource-directory-format
+@vindex ert-resource-directory-trim-left-regexp
+@vindex ert-resource-directory-trim-right-regexp
+In order to use a different resource directory naming scheme, the
+variable @code{ert-resource-directory-format} can be changed.  Before
+formatting, the file name will be trimmed using @code{string-trim} with
+arguments @code{ert-resource-directory-trim-left-regexp} and
+@code{ert-resource-directory-trim-right-regexp}.  Example:
+
+@lisp
+(let* ((ert-resource-directory-format "test-resources-%s/")
+       (ert-resource-directory-trim-left-regexp ".*/")
+       (dir (ert-resource-directory)))
+  @dots{})
+@end lisp
+
+uses the absolute file name for @file{test-resources-foo}.
+@end defmac
+
+@defmac ert-resource-file (file)
+It returns the absolute file name of resource (test data) file named
+@var{file}, which should be a relative file name.  A resource file is
+defined as any file placed in the resource directory as returned by
+@code{ert-resource-directory}.  Example:
+
+@lisp
+(let ((file (ert-resource-file "bar/baz")))
+  @dots{})
+@end lisp
+
+It returns the absolute file name for @file{foo-resources/bar/baz} when
+called in test file @file{foo-tests.el}.
+@end defmac
+
+@defmac ert-with-temp-file (name &rest body)
+This macro binds @var{name} to the name of a new temporary file and
+evaluates @var{body}.  It deletes the temporary file after @var{body}
+exits normally or non-locally.  @var{name} will be bound to the file
+name of the temporary file.
+
+The following keyword arguments are supported:
+
+@table @code
+@vindex ert-temp-file-prefix
+@item :prefix @var{string}
+If non-@code{nil}, pass @var{string} to @code{make-temp-file} as
+the @var{prefix} argument.  Otherwise, use the value of
+@code{ert-temp-file-prefix}.
+
+@vindex ert-temp-file-suffix
+@item :suffix @var{string}
+If non-@code{nil}, pass @var{string} to @code{make-temp-file} as the
+@var{suffix} argument.  Otherwise, use the value of
+@code{ert-temp-file-suffix}; if the value of that variable is nil,
+generate a suffix based on the name of the file that
+@code{ert-with-temp-file} is called from.
+
+@item :text @var{string}
+If non-@code{nil}, pass @var{string} to @code{make-temp-file} as the
+@var{text} argument.
+
+@item :buffer @var{symbol}
+Open the temporary file using @code{find-file-noselect} and bind
+@var{symbol} to the buffer.  Kill the buffer after @var{body} exits
+normally or non-locally.
+
+@item :coding @var{coding}
+If non-@code{nil}, bind @code{coding-system-for-write} to @var{coding} when
+executing @var{body}.  This is handy when @var{string} includes
+non-ASCII characters or the temporary file must have a specific encoding
+or end-of-line format.
+@end table
+
+Example:
+
+@lisp
+(ert-with-temp-file temp-file
+  :prefix "foo"
+  :suffix "bar"
+  :text "foobar3"
+  @dots{})
+@end lisp
+@end defmac
+
+@defmac ert-with-temp-directory (name &rest body)
+This macro binds @var{name} to the name of a new temporary directory and
+evaluates @var{body}.  It deletes the temporary directory after
+@var{body} exits normally or non-locally.
+
+@var{name} is bound to the directory name, not the directory file name.
+(In other words, it will end with the directory delimiter; on Unix-like
+systems, it will end with @t{"/"}.)
+
+The same keyword arguments are supported as in
+@code{ert-with-temp-file}, except for @code{:text}.  Example:
+
+@lisp
+(ert-with-temp-directory temp-dir
+  :prefix "foo"
+  :suffix "bar"
+  @dots{})
+@end lisp
+@end defmac
+
+@defvar ert-remote-temporary-file-directory
+This variable provides the name of a temporary directory for remote file
+tests.  Per default, a mock-up connection method is used (this might not
+be possible when running on MS Windows).  The default value is
+@t{"/mock::/tmp/"}.
+
+If a real remote connection shall be used for testing, this can be
+overwritten by the environment variable
+@env{REMOTE_TEMPORARY_FILE_DIRECTORY}.  Example:
+
+@example
+# env REMOTE_TEMPORARY_FILE_DIRECTORY=/ssh:host:/tmp make @dots{}
+@end example
+@end defvar
+
+@subsection Miscellaneous Utilities
+
+@defun ert-simulate-command (command)
+Simulate calling @var{command} the way the Emacs command loop would call
+it.  It runs hooks like @code{pre-command-hook} and
+@code{post-command-hook}, and sets variables like @code{this-command}
+and @code{last-command}.
+
+@var{command} should be a list where the @code{car} is the command
+symbol and the rest are arguments to the command.  Example:
+
+@lisp
+(ert-simulate-command '(find-file "project/foo.c"))
+@end lisp
+
+@strong{Note}: Since the command is not called by
+@code{call-interactively}, a test for @code{(called-interactively-p
+@var{kind})} in the command will fail for whatever @var{kind}.@*
+Function @code{ert-play-keys} may be used instead to start a command if
+you need the predicate @code{(called-interactively-p @var{kind})} tested
+within the command body to return @code{t} for @var{kind} @code{any},
+note however that it will still be @code{nil} too for @var{kind}
+@code{interactive} since @code{ert-play-keys} uses keyboard macros under
+the hood, and that @code{ert-play-keys} needs selecting the buffer of
+interest.
+@end defun
+
+@defmac ert-simulate-keys (keys &rest body)
+This executes @var{body} with @var{keys} as pseudo-interactive input.
+@var{keys} is either a string, a list of characters, or a character
+vector.  Examples:
+
+@lisp
+(ert-simulate-keys '(?n ?\C-m) @dots{})
+(ert-simulate-keys "\r\r\r\ry\r" @dots{})
+(ert-simulate-keys (kbd "#fake C-m C-a C-k C-m") @dots{})
+(ert-simulate-keys [?b ?2 return] @dots{})
+@end lisp
+
+@c @findex ert-play-keys
+To generate input event for inserting some text into a buffer, or
+calling some interactive command, see rather function
+@code{ert-play-keys}.
+@end defmac
+
+@defun ert-play-keys (keys)
+Generate programmatically user input events.
+
+@c @findex ert-simulate-keys
+Contrary to @code{ert-simulate-keys}, these events are not intended to be
+consumed by functions reading input, like @code{read-from-minibuffer},
+but are consumed by the command loop which typically will process them
+to start interactive commands or insert text into the selected buffer.
+
+So, before calling @code{ert-play-keys} you generally need to select the
+buffer to which input events are intended to insert text or call a
+command. Do this by passing a non-@code{nil} @code{:selected} flag to
+@code{ert-with-test-buffer} if the buffer was created this way, or use
+the @code{ert-with-buffer-selected} macro.
+
+@c @findex ert-simulate-command
+Contrary to @code{ert-simulate-command}, when @code{ert-play-keys}
+generates events starting a command you cannot get the command return
+value. On the other hand, @code{(called-interactively-p 'any)} tested in
+the command body will be @code{t}, but not @code{(called-interactively-p
+'interactive)} as @code{ert-play-keys} does not a true interactive call,
+but uses a keyboard macro under the hood. Another difference is that,
+contrary to @code{ert-simulate-command}, @code{ert-play-keys} needs to
+select the buffer on which the command acts for the input events to
+reach it.
+
+In this example a test buffer is created and selected, then
+@code{ert-play-keys} sets the mark, inserts text @samp{n'importe quoi}
+and kills it, then the test checks that the killed text is in the kill
+ring and the test buffer is empty, then a second @code{ert-play-keys}
+call yanks again the killed text, and finally the test checks the test
+buffer contains @samp{n'importe quoi}:
+
+@lisp
+(ert-deftest ert-example-kill&yank ()
+  "Test kill and yank."
+  (ert-with-test-buffer (:selected t)
+    (ert-play-keys "C-SPC n'importe SPC quoi C-w")
+    (should (string= "n'importe quoi" (car kill-ring)))
+    (should (string= "" (buffer-substring (point-min) (point-max))))
+    (ert-play-keys "C-y")
+    (should (string= "n'importe quoi"
+                     (buffer-substring (point-min) (point-max))))))
+@end lisp
+
+@noindent
+Write input events as above with a string in the input format used by
+@code{key-parse}, or directly in the internal Emacs representation like
+here which is otherwise the same test as above:
+
+@lisp
+(ert-deftest ert-example-kill&yank ()
+  "Test kill and yank."
+  (ert-with-test-buffer (:selected t)
+    (ert-play-keys (vconcat [ ?\C- ] "n'importe quoi" [ ?\C-w]))
+    (should (string= "n'importe quoi" (car kill-ring)))
+    (should (string= "" (buffer-substring (point-min) (point-max))))
+    (ert-play-keys [ ?\C-y ])
+    (should (string= "n'importe quoi"
+                     (buffer-substring (point-min) (point-max))))))
+@end lisp
+@end defun
+
+@defun ert-filter-string (s &rest regexps)
+This function returns a copy of string @var{s} with all matches of
+@var{regexps} removed.  Elements of @var{regexps} may also be
+two-element lists @code{(@var{regexp} @var{subexp})}, where @var{subexp}
+is the number of a subexpression in @var{regexp}.  In that case, only
+that subexpression will be removed rather than the entire match.
+Example:
+
+@lisp
+(with-current-buffer @dots{}
+ (ert-filter-string (buffer-string)
+  '("Started at:\\(.*\\)$" 1)
+  '("Finished at:\\(.*\\)$" 1))
+ @dots{})
+@end lisp
+@end defun
+
+@defun ert-propertized-string (&rest args)
+This function returns a string with properties as specified by
+@var{args}.
+
+@var{args} is a list of strings and plists.  The strings in @var{args}
+are concatenated to produce an output string.  In the output string,
+each string from @var{args} will have the preceding plist as its
+property list, or no properties if there is no plist before it.
+Example:
+
+@lisp
+(ert-propertized-string "foo " '(face italic) "bar" " baz" nil " quux")
+@end lisp
+
+This returns the string @t{"foo @i{bar baz} quux"} where the substring
+@t{"@i{bar baz}"} has a @code{face} property with the value @code{italic}.
+@end defun
 
 
 @node How to Debug Tests

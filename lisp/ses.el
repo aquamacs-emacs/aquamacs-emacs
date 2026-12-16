@@ -1,6 +1,6 @@
 ;;; ses.el --- Simple Emacs Spreadsheet  -*- lexical-binding:t -*-
 
-;; Copyright (C) 2002-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2002-2026 Free Software Foundation, Inc.
 
 ;; Author: Jonathan Yavner <jyavner@member.fsf.org>
 ;; Maintainer: Vincent Belaïche <vincentb1@users.sourceforge.net>
@@ -69,6 +69,8 @@
 (require 'macroexp)
 (eval-when-compile (require 'cl-lib))
 
+;; Autoloaded, but we have not loaded cl-loaddefs yet.
+(declare-function cl-member "cl-seq" (cl-item cl-list &rest cl-keys))
 
 ;;----------------------------------------------------------------------------
 ;; User-customizable variables
@@ -201,10 +203,7 @@ Used for listing local printers or renamed cells.")
 		[C-S-mouse-3] ses-insert-ses-range-click
                 "\C-h\C-p"    ses-list-local-printers
                 "\C-h\C-n"    ses-list-named-cells
-		"\M-\C-i"     lisp-complete-symbol)) ; redefined
-                                                     ; dynamically in
-                                                     ; editing
-                                                     ; functions
+                "\M-\C-i"     completion-at-point))
 	(newmap (make-sparse-keymap)))
     (set-keymap-parent newmap minibuffer-local-map)
     (while keys
@@ -300,7 +299,10 @@ Used for listing local printers or renamed cells.")
 
 (defconst ses-standard-printer-functions
   '(ses-center
-    ses-center-span ses-dashfill ses-dashfill-span
+    ses-center-span
+    ses-left
+    ses-left-span
+    ses-dashfill ses-dashfill-span
     ses-tildefill-span
     ses-prin1)
   "List of print functions to be included in initial history of printer functions.
@@ -505,7 +507,7 @@ This can alter PLIST."
         (setq ses--ses-buffer-list (delq buf ses--ses-buffer-list)))
        (t
         (with-current-buffer buf
-          (when (gethash name ses--named-cell-hashmap)
+          (when (and ses--named-cell-hashmap (gethash name ses--named-cell-hashmap))
             (setq used-elsewhere t
                   buffer-list nil))))))
     (unless used-elsewhere
@@ -556,13 +558,15 @@ the corresponding cell with name PROPERTY-NAME."
 
 (defun ses-is-cell-sym-p (sym)
   "Check whether SYM point at a cell of this spread sheet."
-  (let ((rowcol (get sym 'ses-cell)))
-    (and rowcol
-	 (if (eq rowcol :ses-named)
-	     (and ses--named-cell-hashmap (gethash sym ses--named-cell-hashmap))
-	   (and (< (car rowcol) ses--numrows)
-		(< (cdr rowcol) ses--numcols)
-		(eq (ses-cell-symbol (car rowcol) (cdr rowcol)) sym))))))
+  (and (symbolp sym)
+       (local-variable-p sym)
+       (let ((rowcol (get sym 'ses-cell)))
+         (and rowcol
+	      (if (eq rowcol :ses-named)
+	          (and ses--named-cell-hashmap (gethash sym ses--named-cell-hashmap))
+	        (and (< (car rowcol) ses--numrows)
+		     (< (cdr rowcol) ses--numcols)
+		     (eq (ses-cell-symbol (car rowcol) (cdr rowcol)) sym)))))))
 
 (defun ses--cell (sym value formula printer references)
   "Load a cell SYM from the spreadsheet file.
@@ -645,8 +649,8 @@ for safety.  This is a macro to prevent propagate-on-load viruses."
   t)
 
 (defmacro ses-header-row (row)
-  "Load the header row from the spreadsheet file and check it
-for safety.  This is a macro to prevent propagate-on-load viruses."
+  "Load the header row from the spreadsheet file and check it for safety.
+This is a macro to prevent propagate-on-load viruses."
   (or (and (wholenump row) (or (zerop ses--numrows) (< row ses--numrows)))
       (error "Bad header-row"))
   (setq ses--header-row row)
@@ -735,10 +739,8 @@ checking that it is a valid printer function."
 (defun ses-formula-record (formula)
   "If FORMULA is of the form \\='SYMBOL, add it to the list of symbolic formulas
 for this spreadsheet."
-  (when (and (eq (car-safe formula) 'quote)
-	     (symbolp (cadr formula)))
-    (add-to-list 'ses--symbolic-formulas
-		 (list (symbol-name (cadr formula))))))
+  (and (ses-is-cell-sym-p formula)
+    (cl-pushnew (symbol-name formula) ses--symbolic-formulas :test #'string=)))
 
 (defun ses-column-letter (col)
   "Return the alphabetic name of column number COL.
@@ -884,33 +886,36 @@ means Emacs will crash if FORMULA contains a circular list."
 	  (newref (ses-formula-references formula))
 	  (inhibit-quit t)
           not-a-cell-ref-list
-	  x xrow xcol)
+	  x xref xrow xcol)
       (cl-pushnew sym ses--deferred-recalc)
       ;;Delete old references from this cell.  Skip the ones that are also
       ;;in the new list.
       (dolist (ref oldref)
 	(unless (memq ref newref)
-          ;; because we do not cancel edit when the user provides a
+          ;; Because we do not cancel edit when the user provides a
           ;; false reference in it, then we need to check that ref
           ;; points to a cell that is within the spreadsheet.
-	  (setq x    (ses-sym-rowcol ref))
-          (and x
-               (< (setq xrow (car x)) ses--numrows)
-               (< (setq xcol (cdr x)) ses--numcols)
-               (ses-set-cell xrow xcol 'references
-                            (delq sym (ses-cell-references xrow xcol))))))
+	  (when
+              (and (setq x (ses-sym-rowcol ref))
+                   (< (setq xrow (car x)) ses--numrows)
+                   (< (setq xcol (cdr x)) ses--numcols))
+            ;; Cell reference has to be re-written to data area as its
+            ;; reference list is changed.
+            (cl-pushnew x  ses--deferred-write  :test #'equal)
+            (ses-set-cell xrow xcol 'references
+                          (delq sym (ses-cell-references xrow xcol))))))
       ;;Add new ones.  Skip ones left over from old list
       (dolist (ref newref)
-	(setq x    (ses-sym-rowcol ref))
         ;;Do not trust the user, the reference may be outside the spreadsheet
         (if (and
-             x
+             (setq x    (ses-sym-rowcol ref))
              (<  (setq xrow (car x)) ses--numrows)
              (<  (setq xcol (cdr x)) ses--numcols))
-          (progn
-            (setq x (ses-cell-references xrow xcol))
-            (or (memq sym x)
-                (ses-set-cell xrow xcol 'references (cons sym x))))
+            (unless (memq sym (setq xref (ses-cell-references xrow xcol)))
+              ;; Cell reference has to be re-written to data area as
+              ;; its reference list is changed.
+              (cl-pushnew x  ses--deferred-write  :test #'equal)
+              (ses-set-cell xrow xcol 'references (cons sym xref)))
           (cl-pushnew ref not-a-cell-ref-list)))
       (ses-formula-record formula)
       (ses-set-cell row col 'formula formula)
@@ -1438,9 +1443,10 @@ undoable. Return nil when there was no change, and non-nil otherwise."
       (ses-widen)
       (goto-char ses--params-marker)
       (forward-line   (plist-get ses-paramlines-plist 'ses--numlocprn ))
-      (insert (format (plist-get ses-paramfmt-plist 'ses--numlocprn)
-                      ses--numlocprn)
-	      ?\n)
+      (let (print-level print-length)
+	(insert (format (plist-get ses-paramfmt-plist 'ses--numlocprn)
+			ses--numlocprn)
+		?\n))
       t) )))
 
 (defun ses-set-parameter (def value &optional elem)
@@ -1462,7 +1468,7 @@ If ELEM is specified, it is the array subscript within DEF to be set to VALUE."
 	(setq oldval (symbol-value def))
 	(set def value))
       ;; Special undo since it's outside the narrowed buffer.
-      (let (buffer-undo-list)
+      (let (buffer-undo-list print-level print-length)
 	(delete-region (point) (line-end-position))
 	(insert (format fmt (symbol-value def))))
       (push `(apply ses-set-parameter ,def ,oldval ,elem) buffer-undo-list))))
@@ -1473,6 +1479,7 @@ If ELEM is specified, it is the array subscript within DEF to be set to VALUE."
 Newlines in the data are escaped."
   (let* ((inhibit-read-only t)
 	 (print-escape-newlines t)
+	 print-level print-length
 	 rowcol row col cell sym formula printer text)
     (setq ses-start-time (float-time))
     (with-temp-message " "
@@ -2527,7 +2534,7 @@ Return nil if cell formula was unsafe and user declined confirmation."
 	    (row     (car rowcol))
 	    (col     (cdr rowcol))
 	    (formula (ses-cell-formula row col))
-	    initial)
+	    initial print-level print-length)
        (if (eq (car-safe formula) 'ses-safe-formula)
 	   (setq formula (cadr formula)))
        (if (eq (car-safe formula) 'quote)
@@ -2762,6 +2769,18 @@ See `ses-read-cell-printer' for input forms."
 ;;----------------------------------------------------------------------------
 ;; Spreadsheet size adjustments
 ;;----------------------------------------------------------------------------
+(defun ses--blank-line-needs-printing-p ()
+  "Returns `t' when blank new line print-out needs to be initialized
+by calling the printers on it, `nil' otherwise."
+  (let (ret
+        printer
+        (printers (append ses--col-printers (list ses--default-printer))))
+    (while printers
+      (if (and (setq printer (pop printers))
+               (null (string= "" (ses-call-printer printer))))
+          (setq ret t
+                printers nil)))
+    ret))
 
 (defun ses-insert-row (count)
   "Insert a new row before the current one.
@@ -2794,15 +2813,13 @@ With prefix, insert COUNT rows before current one."
     (ses-goto-data row 0)
     (insert (make-string (* (1+ ses--numcols) count) ?\n))
     (ses-relocate-all row 0 count 0)
-    ;;If any cell printers insert constant text, insert that text
-    ;;into the line.
-    (let ((cols   (mapconcat #'ses-call-printer ses--col-printers nil))
-	  (global (ses-call-printer ses--default-printer)))
-      (if (or (> (length cols) 0) (> (length global) 0))
-	  (dotimes (x count)
-	    (dotimes (col ses--numcols)
-	      ;;These cells are always nil, only constant formatting printed
-	      (1value (ses-print-cell (+ x row) col))))))
+    ;;If any cell printers insert constant text, insert that text into
+    ;;the line.
+    (if (ses--blank-line-needs-printing-p)
+	(dotimes (x count)
+	  (dotimes (col ses--numcols)
+	    ;;These cells are always nil, only constant formatting printed
+	    (1value (ses-print-cell (+ x row) col)))))
     (when (> ses--header-row row)
       ;;Inserting before header
       (ses-set-parameter 'ses--header-row (+ ses--header-row count))
@@ -3438,7 +3455,7 @@ while in the SES buffer."
           ((minibufferp) ses--completion-table)
           ((derived-mode-p 'help-mode) nil)
           (t (user-error "Not in a SES buffer")))))
-  (when named-cell-hashmap
+  (if named-cell-hashmap
     (let ((ses--list-orig-buffer (or ses--list-orig-buffer (current-buffer))))
       (help-setup-xref
        (list (lambda (named-cell-hashmap buffer)
@@ -3460,7 +3477,8 @@ while in the SES buffer."
                        (princ "\n"))
                      named-cell-hashmap))
           (with-current-buffer standard-output
-            (buffer-string)))))))
+            (buffer-string)))))
+    (message "No named cell found")))
 
 
 ;;----------------------------------------------------------------------------
@@ -3667,9 +3685,8 @@ highlighted range in the spreadsheet."
   "Rename current cell."
   (interactive "*SEnter new name: ")
   (or
-   (and  (local-variable-p new-name)
-	 (ses-is-cell-sym-p new-name)
-	 (error "Already a cell name"))
+   (and (ses-is-cell-sym-p new-name)
+	(error "Already a cell name"))
    (and (boundp new-name)
 	(null (yes-or-no-p
 	       (format-message
@@ -3998,7 +4015,7 @@ Use `math-format-value' as a printer for Calc objects."
     (unless reorient-x
       (setq result (mapcar #'nreverse result)))
     (when transpose
-      (let ((ret (mapcar (lambda (x) (list x)) (pop result))) iter)
+      (let ((ret (mapcar #'list (pop result))) iter)
 	(while result
 	  (setq iter ret)
 	  (dolist (elt (pop result))
@@ -4066,6 +4083,25 @@ either (ses-range BEG END) or (list ...).  The TEST is evaluated."
   (put x 'side-effect-free t))
 
 
+(defun ses--align (value align-fn span fill printer)
+  "Helper fonction for \\{ses-center} and \\{ses-left}. Please refer to these functions help.
+ALIGN-FN shall be a function to concatenate the padding, it shall have
+parameters (VALUE WIDTH FILL) with:
+VALUE a string already formatted by PRINTER to which padding is to be
+concatenated.
+WIDTH the additional width to be padded if >0, <= 0 if no padding is to
+be added.
+FILL the fill character to be padded."
+  (setq printer (or printer  (ses-col-printer ses--col) ses--default-printer))
+  (let ((width   (ses-col-width ses--col)))
+    (or span (setq span 0))
+    (setq value (ses-call-printer printer value))
+    (dotimes (x span)
+      (setq width (+ width 1 (ses-col-width (+ ses--col span (- x))))))
+    ;; Set column width.
+    (setq width (- width (string-width value)))
+    (funcall align-fn value width fill)))
+
 ;;----------------------------------------------------------------------------
 ;; Standard print functions
 ;;----------------------------------------------------------------------------
@@ -4073,36 +4109,56 @@ either (ses-range BEG END) or (list ...).  The TEST is evaluated."
 (defun ses-center (value &optional span fill printer)
   "Print VALUE, centered within column.
 FILL is the fill character for centering (default = space).
-SPAN indicates how many additional rightward columns to include
-in width (default = 0).
+SPAN indicates how many additional rightward columns to include in
+width (default = 0).
 PRINTER is the printer to use for printing the value, default is the
-column printer if any, or the spreadsheet the spreadsheet default
-printer otherwise."
-  (setq printer (or printer  (ses-col-printer ses--col) ses--default-printer))
-  (let ((width   (ses-col-width ses--col))
-	half)
-    (or fill (setq fill ?\s))
-    (or span (setq span 0))
-    (setq value (ses-call-printer printer value))
-    (dotimes (x span)
-      (setq width (+ width 1 (ses-col-width (+ ses--col span (- x))))))
-    ;; Set column width.
-    (setq width (- width (string-width value)))
-    (if (<= width 0)
-	value ; Too large for field, anyway.
-      (setq half (make-string (/ width 2) fill))
-      (concat half value half
-	      (if (> (% width 2) 0) (char-to-string fill))))))
+column printer if any, or the spreadsheet default printer otherwise."
+  (ses--align value
+              (lambda (value width fill)
+                (if (<= width 0)
+	            value ; Too large for field, anyway.
+                  (let ((half (make-string (/ width 2) fill)))
+                    (concat half value half
+	                    (if (oddp width) (char-to-string fill))))))
+              span (or fill ?\s) printer))
+
+(defun ses--span (align-fn value fill printer)
+  "Helper function for \\{ses-center-span} and \\{ses-left-span}. Please refer to these functions help.
+ALIGN-FN shall be a function such as \\{ses-center} or \\{ses-left}."
+  (let ((end (1+ ses--col)))
+    (while (and (< end ses--numcols)
+		(memq (ses-cell-value ses--row end) '(nil *skip*)))
+      (setq end (1+ end)))
+    (funcall align-fn value (- end ses--col 1) fill printer)))
+
 
 (defun ses-center-span (value &optional fill printer)
   "Print VALUE, centered within the span that starts in the current column
 and continues until the next nonblank column.
 FILL specifies the fill character (default = space)."
-  (let ((end (1+ ses--col)))
-    (while (and (< end ses--numcols)
-		(memq (ses-cell-value ses--row end) '(nil *skip*)))
-      (setq end (1+ end)))
-    (ses-center value (- end ses--col 1) fill printer)))
+  (ses--span #'ses-center value fill printer))
+
+(defun ses-left (value &optional span fill printer)
+  "Print VALUE, left aligned within column.
+FILL is the fill character for aligning (default = '-').
+SPAN indicates how many additional rightward columns to include
+in width (default = 0).
+PRINTER is the printer to use for printing the value, default is the
+column printer if any, or the spreadsheet the spreadsheet default
+printer otherwise."
+  (ses--align value
+              (lambda (value width fill)
+                (if (<= width 0)
+	            value ; Too large for field, anyway.
+                  (concat value (make-string width fill))))
+              span (or fill ?-) printer))
+
+(defun ses-left-span (value &optional fill printer)
+  "Print VALUE, aligned left within the span that starts in the current column
+and continues until the next nonblank column.
+FILL specifies the fill character (default = '-')."
+  (ses--span #'ses-left value fill printer))
+
 
 (defun ses-dashfill (value &optional span printer)
   "Print VALUE centered using dashes.

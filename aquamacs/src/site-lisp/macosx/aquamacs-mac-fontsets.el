@@ -1,4 +1,4 @@
-;; Aquamacs-mac-fontsets
+;; Aquamacs-mac-fontsets  -*- lexical-binding: nil -*-
 
 ;; specify some default fontsets that should work on the Mac
 ;; some fonts might not be found - a warning is issued

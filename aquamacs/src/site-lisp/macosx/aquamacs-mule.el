@@ -1,4 +1,4 @@
-;; aquamcs-mule -- Language specific settings for Aquamacs Emacs.
+;; aquamcs-mule -- Language specific settings for Aquamacs Emacs.  -*- lexical-binding: nil -*-
 
 ;; Author: Mahn-Soo Choi (mahn-soo.choi@unibas.ch),
 ;;         David Reitter

@@ -1,4 +1,4 @@
-;; we try not to require `cl' (at runtime) so as to not
+;; we try not to require `cl' (at runtime) so as to not  -*- lexical-binding: nil -*-
 ;; import stuff into the general Emacs namespace
 
 ;; define functions with "aq-" prefix

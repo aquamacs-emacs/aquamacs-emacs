@@ -1,6 +1,6 @@
 ;;; vtable-tests.el --- Tests for vtable.el  -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2022-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2022-2026 Free Software Foundation, Inc.
 
 ;; This file is part of GNU Emacs.
 
@@ -27,16 +27,107 @@
 (require 'ert)
 (require 'ert-x)
 
-(ert-deftest test-vstable-compute-columns ()
+(defun vtable-tests--make-no-header-2-object-table ()
+  (make-vtable :columns '("a" "b" "c")
+               :objects '(("foo" 1 2)
+                          ("bar" 3 :zot))
+               :insert nil))
+
+(ert-deftest test-vtable-compute-columns ()
   (should
    (equal (mapcar
            (lambda (column)
              (vtable-column-align column))
            (vtable--compute-columns
-            (make-vtable :columns '("a" "b" "c")
-                         :objects '(("foo" 1 2)
-                                    ("bar" 3 :zot))
-                         :insert nil)))
+            (vtable-tests--make-no-header-2-object-table)))
           '(left right left))))
+
+(ert-deftest test-vtable-insert-object ()
+  (should
+   (equal (let ((buffer (get-buffer-create " *vtable-test*")))
+            (pop-to-buffer buffer)
+            (erase-buffer)
+            (let* ((object1 '("Foo" 3))
+                   (object2 '("Gazonk" 8))
+                   (table (make-vtable
+                           :columns '("Name" (:name "Rank" :width 5))
+                           :objects (list object1 object2))))
+              (mapc (lambda (args)
+                      (pcase-let ((`(,object ,location ,before) args))
+                        (vtable-insert-object table object location before)))
+                    `( ; Some correct inputs.
+                      ;; object    location        before
+                      (("Fizz" 4)  ,object1        nil)
+                      (("Bop"  7)  ,object2        t)
+                      (("Zat"  5)  2               nil)
+                      (("Dib"  6)  3               t)
+                      (("Wup"  9)  nil             nil)
+                      (("Quam" 2)  nil             t)
+                      ;; And some faulty inputs.
+                      (("Yat"  1)  -1              nil) ; non-existing index, `before' is ignored.
+                      (("Vop"  10) 100             t)   ; non-existing index, `before' is ignored.
+                      (("Jib"  11) ("Bleh"  0)     nil) ; non-existing object.
+                      (("Nix"  0)  ("Ugh"   0)     t)   ; non-existing object.
+                      ))
+              (mapcar #'cadr (vtable-objects table))))
+          (number-sequence 0 11))))
+
+(ert-deftest test-vtable-unique-buffer ()
+  (let ((table (vtable-tests--make-no-header-2-object-table)))
+    (with-temp-buffer
+      (vtable-insert table)
+      (with-temp-buffer
+        (should-error (vtable-insert table)))
+      (with-temp-buffer
+        (vtable-set-buffer table (current-buffer))
+        (vtable-insert table)))))
+
+(ert-deftest test-vtable-read-only-buffer ()
+  (let ((table (vtable-tests--make-no-header-2-object-table)))
+    (with-temp-buffer
+      (setq buffer-read-only t)
+      (vtable-insert table))))
+
+(ert-deftest test-vtable-non-current-buffer-insert-object ()
+  (let ((table (vtable-tests--make-no-header-2-object-table))
+        (obj '("baz" 4 5)))
+    (with-temp-buffer
+      (vtable-insert table)
+      (should (= (count-lines (point-min) (point-max)) 2))
+      (with-temp-buffer
+        (vtable-insert-object table obj))
+      (should (= (count-lines (point-min) (point-max)) 3)))))
+
+(ert-deftest test-vtable-non-current-buffer-remove-object ()
+  (let ((table (vtable-tests--make-no-header-2-object-table))
+        (obj '("baz" 4 5)))
+    (with-temp-buffer
+      (vtable-insert table)
+      (vtable-insert-object table obj)
+      (should (= (count-lines (point-min) (point-max)) 3))
+      (with-temp-buffer
+        (vtable-remove-object table obj))
+      (should (= (count-lines (point-min) (point-max)) 2)))))
+
+(ert-deftest test-vtable-non-current-buffer-update-object ()
+  (let ((table (vtable-tests--make-no-header-2-object-table))
+        (obj '("baz" 4 5))
+        (obj-2 '("qux" 6 7)))
+    (with-temp-buffer
+      (vtable-insert table)
+      (vtable-insert-object table obj)
+      (should (= (count-lines (point-min) (point-max)) 3))
+      (let ((line-2 (progn
+                      (goto-char (point-min))
+                      (forward-line 2)
+                      (buffer-substring (point) (point-max)))))
+        (with-temp-buffer
+          (vtable-update-object table obj-2 obj))
+        (let ((line-2-new (progn
+                            (goto-char (point-min))
+                            (forward-line 2)
+                            (buffer-substring (point) (point-max)))))
+          (should (= (count-lines (point-min) (point-max)) 3))
+          (should (not (string= line-2 line-2-new))))))))
 
 ;;; vtable-tests.el ends here

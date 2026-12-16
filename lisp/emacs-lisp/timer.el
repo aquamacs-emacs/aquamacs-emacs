@@ -1,6 +1,6 @@
 ;;; timer.el --- run a function with args at some time in future -*- lexical-binding: t -*-
 
-;; Copyright (C) 1996, 2001-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1996, 2001-2026 Free Software Foundation, Inc.
 
 ;; Maintainer: emacs-devel@gnu.org
 ;; Package: emacs
@@ -90,7 +90,8 @@
 
 (defun timer-set-time (timer time &optional delta)
   "Set the trigger time of TIMER to TIME.
-TIME must be a Lisp time value.
+TIME must be a Lisp time value: an integer, a floating-point number,
+or a value in the internal time format returned by, e.g., `current-time'.
 If optional third argument DELTA is a positive number, make the timer
 fire repeatedly that many seconds apart."
   (setf (timer--time timer) time)
@@ -100,8 +101,8 @@ fire repeatedly that many seconds apart."
 (defun timer-set-idle-time (timer secs &optional repeat)
   ;; FIXME: Merge with timer-set-time.
   "Set the trigger idle time of TIMER to SECS.
-SECS may be an integer, floating point number, or the internal
-time format returned by, e.g., `current-idle-time'.
+SECS may be an integer, floating point number, or a value in
+the internal time format returned by, e.g., `current-idle-time'.
 If optional third argument REPEAT is non-nil, make the timer
 fire each time Emacs is idle for that many seconds."
   (setf (timer--time timer) secs)
@@ -226,8 +227,6 @@ the time of the current timer.  That's because the activated
 timer will fire right away."
   (timer--activate timer (not dont-wait) reuse-cell 'idle))
 
-(defalias 'disable-timeout #'cancel-timer)
-
 (defun cancel-timer (timer)
   "Remove TIMER from the list of active timers."
   (timer--check timer)
@@ -348,7 +347,6 @@ This function is called, by name, directly by the C code."
                    (memq timer timer-list))
           (setf (timer--triggered timer) nil))))))
 
-;; This function is incompatible with the one in levents.el.
 (defun timeout-event-p (event)
   "Non-nil if EVENT is a timeout event."
   (and (listp event) (eq (car event) 'timer-event)))
@@ -359,7 +357,7 @@ This function is called, by name, directly by the C code."
 (defun run-at-time (time repeat function &rest args)
   "Perform an action at time TIME.
 Repeat the action every REPEAT seconds, if REPEAT is non-nil.
-REPEAT may be an integer or floating point number.
+REPEAT may be a non-negative integer or floating point number.
 TIME should be one of:
 
 - a string giving today's time like \"11:23pm\"
@@ -389,10 +387,10 @@ This function returns a timer object which you can use in
 `cancel-timer'."
   (interactive "sRun at time: \nNRepeat interval: \naFunction: ")
 
-  (when (and repeat
-             (numberp repeat)
-             (< repeat 0))
-    (error "Invalid repetition interval"))
+  (unless (or (null repeat)
+              (and (numberp repeat)
+                   (>= repeat 0)))
+    (error "Invalid repetition interval: %s" repeat))
 
   (let ((timer (timer-create)))
     ;; Special case: nil means "now" and is useful when repeating.
@@ -410,7 +408,7 @@ This function returns a timer object which you can use in
 
     ;; Handle relative times like "2 hours 35 minutes".
     (when (stringp time)
-      (when-let ((secs (timer-duration time)))
+      (when-let* ((secs (timer-duration time)))
 	(setq time (timer-relative-time nil secs))))
 
     ;; Handle "11:23pm" and the like.  Interpret it as meaning today
@@ -436,6 +434,7 @@ This function returns a timer object which you can use in
   "Perform an action after a delay of SECS seconds.
 Repeat the action every REPEAT seconds, if REPEAT is non-nil.
 SECS and REPEAT may be integers or floating point numbers.
+REPEAT, if non-nil, must be a non-negative number.
 The action is to call FUNCTION with arguments ARGS.
 
 This function returns a timer object which you can use in `cancel-timer'."
@@ -448,6 +447,7 @@ If REPEAT is non-nil, repeat the timer every REPEAT seconds.
 
 This function returns a timer object which you can use in `cancel-timer'.
 This function is for compatibility; see also `run-with-timer'."
+  (declare (obsolete run-with-timer "30.1"))
   (run-with-timer secs repeat function object))
 
 (defun run-with-idle-timer (secs repeat function &rest args)
@@ -580,6 +580,9 @@ If the user does not answer after SECONDS seconds, return DEFAULT-VALUE."
   (dolist (timer timer-idle-list)
     (if (timerp timer) ;; FIXME: Why test?
         (setf (timer--triggered timer) nil))))
+
+(define-obsolete-function-alias 'disable-timeout #'cancel-timer "30.1")
+
 
 (provide 'timer)
 

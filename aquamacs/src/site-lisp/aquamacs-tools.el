@@ -1,4 +1,4 @@
-;; Aquamacs tools
+;; Aquamacs tools  -*- lexical-binding: nil -*-
 ;; some helper functions for Aquamacs
 
 ;; Author: David Reitter, david.reitter@gmail.com

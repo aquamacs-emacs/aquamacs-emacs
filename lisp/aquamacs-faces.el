@@ -1,4 +1,4 @@
-;;; aquamacs-faces.el --- Lisp faces for Aquamacs
+;;; aquamacs-faces.el --- Lisp faces for Aquamacs  -*- lexical-binding: nil -*-
 
 ;; GNU Emacs is free software; you can redistribute it and/or modify
 ;; it under the terms of the GNU General Public License as published by

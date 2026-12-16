@@ -1,6 +1,6 @@
 ;;; use-package-tests.el --- Tests for use-package.el  -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2014-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2014-2026 Free Software Foundation, Inc.
 
 ;; This file is part of GNU Emacs.
 
@@ -1153,7 +1153,12 @@
   (match-expansion
    (use-package foo :custom-face (foo ((t (:background "#e4edfc")))))
    `(progn
-      (apply #'face-spec-set (backquote (foo ((t (:background "#e4edfc"))))))
+      (progn
+        (apply #'face-spec-set
+               (append (backquote (foo ((t (:background "#e4edfc")))))
+                       '(face-defface-spec))
+               )
+        (put 'foo 'face-modified t))
       (require 'foo nil nil))))
 
 (ert-deftest use-package-test/:custom-face-2 ()
@@ -1163,18 +1168,41 @@
      (example-1-face ((t (:foreground "LightPink"))))
      (example-2-face ((t (:foreground "LightGreen")))))
    `(progn
-      (apply #'face-spec-set
-             (backquote (example-1-face ((t (:foreground "LightPink"))))))
-      (apply #'face-spec-set
-             (backquote (example-2-face ((t (:foreground "LightGreen"))))))
+      (progn
+        (apply #'face-spec-set
+               (append (backquote (example-1-face ((t (:foreground "LightPink")))))
+                       '(face-defface-spec)))
+        (put 'example-1-face 'face-modified t))
+      (progn
+        (apply #'face-spec-set
+               (append (backquote (example-2-face ((t (:foreground "LightGreen")))))
+                       '(face-defface-spec)))
+        (put 'example-2-face 'face-modified t))
       (require 'example nil nil))))
 
 (ert-deftest use-package-test/:custom-face-3 ()
   (match-expansion
    (use-package foo :custom-face (foo ((t (:background "#e4edfc"))) face-defspec-spec))
    `(progn
-      (apply #'face-spec-set (backquote (foo ((t (:background "#e4edfc"))) face-defspec-spec)))
+      (progn
+        (apply #'face-spec-set
+               (append (backquote (foo ((t (:background "#e4edfc"))) face-defspec-spec))
+                       '(face-defface-spec)))
+        (put 'foo 'face-modified t))
       (require 'foo nil nil))))
+
+(ert-deftest use-package-test/:custom-face-4 ()
+  (defface use-package-test/base-face '((t (:background "green"))) "")
+  (defface use-package-test/face '((t (:inherit use-package-test/base-face))) "")
+  (use-package emacs
+    :custom-face
+    (use-package-test/face ((t (:foreground "blue")))))
+  (should (equal (face-foreground 'use-package-test/face nil t)
+                 "blue"))
+  (should (equal (face-background 'use-package-test/face nil t)
+                 nil))
+  (should (equal (get 'use-package-test/face 'face-modified)
+                 t)))
 
 (ert-deftest use-package-test/:init-1 ()
   (match-expansion
@@ -1950,6 +1978,77 @@
     (should (eq (cdar binding) 'test-map))
     (should (eq (nth 1 binding) 'ignore))
     (should (eq (nth 2 binding) nil))))
+
+(ert-deftest use-package-test/:vc-1 ()
+  (match-expansion
+   (use-package foo :vc (:url "bar"))
+   '(progn (use-package-vc-install '(foo (:url "bar") :last-release) nil)
+           (require 'foo nil nil))))
+
+(ert-deftest use-package-test/:vc-2 ()
+  (match-expansion
+   (use-package foo
+     :vc (baz . (:url "baz" :vc-backend "Git"
+                 :main-file qux.el :rev "rev-string")))
+   '(progn (use-package-vc-install '(baz
+                                     (:url "baz" :vc-backend Git :main-file "qux.el")
+                                     "rev-string")
+                                   nil)
+           (require 'foo nil nil))))
+
+(ert-deftest use-package-test/:vc-3 ()
+  (match-expansion
+   (use-package foo :vc (bar . "baz"))
+   '(progn (use-package-vc-install '(bar "baz") nil)
+           (require 'foo nil nil))))
+
+(ert-deftest use-package-test/:vc-4 ()
+  (match-expansion
+   (use-package foo :vc (bar . (:url "baz" :rev :newest)))
+   '(progn (use-package-vc-install '(bar (:url "baz") nil) nil)
+           (require 'foo nil nil))))
+
+(ert-deftest use-package-test/:vc-5 ()
+  (let ((load-path? '(pred (apply-partially
+                            #'string=
+                            (expand-file-name "bar" user-emacs-directory)))))
+    (match-expansion
+     (use-package foo :vc other-name :load-path "bar")
+     `(progn (eval-and-compile
+               (add-to-list 'load-path ,load-path?))
+             (use-package-vc-install '(other-name) ,load-path?)
+             (require 'foo nil nil)))))
+
+(ert-deftest use-package-test-handler/:vc-6 ()
+  (let ((byte-compile-current-file "use-package-core.el")
+        tried-to-install)
+    (cl-letf (((symbol-function #'use-package-vc-install)
+               (lambda (arg &optional local-path)
+                 (setq tried-to-install arg))))
+      (should (equal
+               (use-package-handler/:vc 'foo nil 'some-pkg '(:init (foo)) nil)
+               '(foo)))
+      (should (eq tried-to-install 'some-pkg)))))
+
+(ert-deftest use-package-test-normalize/:vc ()
+  (should (equal '(foo (:url "url"))
+                 (use-package-normalize/:vc 'foo :vc '("url"))))
+  (should (equal '(foo (:url "bar") "baz")
+                 (use-package-normalize/:vc 'foo :vc '((:url "bar" :rev "baz")))))
+  (should (equal '(foo)
+                 (use-package-normalize/:vc 'foo :vc '(t))))
+  (should (equal '(foo)
+                 (use-package-normalize/:vc 'foo :vc nil)))
+  (should (equal '(bar)
+                 (use-package-normalize/:vc 'foo :vc '(bar))))
+  (should (equal
+           '(foo (:ignored-files ("a" "b" "c")) :last-release)
+           (use-package-normalize/:vc 'foo :vc '((:ignored-files "a" "b" "c")))))
+  (should (equal
+           (use-package-normalize/:vc 'foo :vc '((:ignored-files "a")))
+           (use-package-normalize/:vc 'foo :vc '((:ignored-files ("a"))))))
+  (should (equal (use-package-normalize/:vc 'foo :vc '((:ignored-files "a" "b" "c")))
+                 (use-package-normalize/:vc 'foo :vc '((:ignored-files ("a" "b" "c")))))))
 
 ;; Local Variables:
 ;; no-byte-compile: t

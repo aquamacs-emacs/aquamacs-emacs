@@ -1,6 +1,6 @@
 ;;; epa-file.el --- the EasyPG Assistant, transparent file encryption -*- lexical-binding: t -*-
 
-;; Copyright (C) 2006-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2006-2026 Free Software Foundation, Inc.
 
 ;; Author: Daiki Ueno <ueno@unixuser.org>
 ;; Keywords: PGP, GnuPG
@@ -117,8 +117,12 @@ encryption is used."
   (let ((error epa-file-error))
     (save-window-excursion
       (kill-buffer))
-    (if (nth 3 error)
-        (user-error "Wrong passphrase: %s" (nth 3 error))
+    ;; FIXME: How do we know that slot 3 can hold only a message related
+    ;; to a wrong passphrase?
+    (if (error-slot-value error 3)
+        (user-error "Wrong passphrase: %s" (error-slot-value error 3))
+      ;; FIXME: Why does it make sense to add the data fields of ERROR,
+      ;; shifted by one position?
       (signal 'file-missing
 	      (cons "Opening input file" (cdr error))))))
 
@@ -135,6 +139,10 @@ encryption is used."
           "decryption failed: \\(Bad session key\\|Bad passphrase\\)"
           error-string)
          (match-string 1 error-string))))
+
+(defun epa-file--error-add-context (error context)
+  "Append CONTEXT to ERROR data by side effect."
+  (setf (cdr error) (append (cdr error) (list context))))
 
 (defvar last-coding-system-used)
 (defun epa-file-insert-file-contents (file &optional visit beg end replace)
@@ -171,23 +179,24 @@ encryption is used."
 	     ;; signal that as a non-file error
 	     ;; so that find-file-noselect-1 won't handle it.
 	     ;; Borrowed from jka-compr.el.
-	     (if (and (memq 'file-error (get (car error) 'error-conditions))
-		      (equal (cadr error) "Searching for program"))
+	     (if (and (error-has-type-p error 'file-error)
+		      (equal (error-slot-value error 1)
+                             "Searching for program"))
 		 (error "Decryption program `%s' not found"
-			(nth 3 error)))
+			(error-slot-value error 3)))
 	     (let ((exists (file-exists-p local-file)))
 	       (when exists
-                 (if-let ((wrong-password (epa--wrong-password-p context)))
+                 (if-let* ((wrong-password (epa--wrong-password-p context)))
                      ;; Don't display the *error* buffer if we just
                      ;; have a wrong password; let the later error
                      ;; handler notify the user.
-                     (setq error (append error (list wrong-password)))
+                     (epa-file--error-add-context error wrong-password)
 		   (epa-display-error context))
                  ;; When the .gpg file isn't an encrypted file (e.g.,
                  ;; it's a keyring.gpg file instead), then gpg will
                  ;; say "Unexpected exit" as the error message.  In
                  ;; that case, just display the bytes.
-                 (if (equal (caddr error) "Unexpected; Exit")
+                 (if (equal (error-slot-value error 2) "Unexpected; Exit")
                      (setq string (with-temp-buffer
                                     (insert-file-contents-literally local-file)
                                     (buffer-string)))
@@ -197,8 +206,10 @@ encryption is used."
 		   ;; `find-file-noselect-1'.
 		   (setq-local epa-file-error error)
 		   (add-hook 'find-file-not-found-functions
-			     'epa-file--find-file-not-found-function
+			     #'epa-file--find-file-not-found-function
 			     nil t)))
+	       ;; FIXME: Why does it make sense to add the data fields
+	       ;; of ERROR, shifted by one position?
 	       (signal (if exists 'file-error 'file-missing)
 		       (cons "Opening input file" (cdr error))))))
           (set-buffer buf) ;In case timer/filter changed/killed it (bug#16029)!
@@ -221,7 +232,22 @@ encryption is used."
 		      (epa-file-decode-and-insert
                        string file visit beg end replace))))
 	    (if visit
-		(set-visited-file-modtime))))
+		(set-visited-file-modtime)))
+          ;; The decoded file could still need another massage from a
+          ;; file name handler, for example a file like
+          ;; "folder.sym.tar.gz.gpg".  (Bug#80641)
+          (when (find-file-name-handler
+                 (file-name-sans-extension file)
+                 'insert-file-contents)
+            (let ((tmpfile
+                   (make-temp-file
+                    nil nil
+                    (file-name-extension (file-name-base file) 'period))))
+              (let (file-name-handler-alist) (write-region nil nil tmpfile))
+              (erase-buffer)
+              (insert-file-contents tmpfile)
+              (setq length (- (point-max) (point-min)))
+              (delete-file tmpfile))))
       (if (and local-copy
 	       (file-exists-p local-copy))
 	  (delete-file local-copy)))
@@ -250,8 +276,8 @@ encryption is used."
         (while (and (< p1 new-start)
                     (< p2 (point-max))
                     (eql (char-after p1) (char-after p2)))
-          (cl-incf p1)
-          (cl-incf p2))
+          (incf p1)
+          (incf p2))
         (delete-region new-start p2)
         (delete-region p1 new-start)))
     ;; Restore point, if possible.
@@ -267,7 +293,14 @@ encryption is used."
   (setq file (expand-file-name file))
   (let* ((coding-system (or coding-system-for-write
 			    (if (fboundp 'select-safe-coding-system)
-			        (let ((buffer-file-name file))
+                                ;; This is needed because
+                                ;; `auto-coding-alist' has
+                                ;; `no-conversion' for *.gpg files,
+                                ;; which would otherwise force
+                                ;; `select-safe-coding-system' return
+                                ;; `no-conversion'.
+			        (let ((buffer-file-name
+                                       (file-name-sans-extension file)))
 				  (select-safe-coding-system
 				   (point-min) (point-max)))
 			      buffer-file-coding-system)))

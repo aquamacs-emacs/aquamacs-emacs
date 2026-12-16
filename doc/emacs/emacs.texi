@@ -1,7 +1,8 @@
-\input texinfo  @c -*- coding: utf-8 -*-
+\input texinfo
 
 @setfilename ../../info/emacs.info
 @settitle GNU Emacs Manual
+@documentlanguage en
 @include docstyle.texi
 @include emacsver.texi
 
@@ -20,7 +21,7 @@ This is the @cite{GNU Emacs Manual},
 @end ifclear
 updated for Emacs version @value{EMACSVER}.
 
-Copyright @copyright{} 1985--2024 Free Software Foundation, Inc.
+Copyright @copyright{} 1985--2026 Free Software Foundation, Inc.
 
 @quotation
 Permission is granted to copy, distribute and/or modify this document
@@ -89,8 +90,8 @@ developing GNU and promoting software freedom.''
 
 @sp 2
 Published by the Free Software Foundation @*
-51 Franklin Street, Fifth Floor @*
-Boston, MA 02110-1301 USA @*
+31 Milk Street, # 960789 @*
+Boston, MA 02196 @*
 ISBN 978-0-9831592-8-5
 
 @sp 2
@@ -149,6 +150,7 @@ Important General Concepts
                           editing action.
 * Mouse Input::         Using the mouse and keypads.
 * Commands::            Named functions run by key sequences to do editing.
+* Other Input::         Input besides the mouse, keyboard and keypads.
 * Entering Emacs::      Starting Emacs from the shell.
 * Exiting::             Stopping or killing Emacs.
 
@@ -219,9 +221,10 @@ Appendices
 * GNU Free Documentation License:: The license for this documentation.
 * Emacs Invocation::    Hairy startup options.
 * X Resources::         X resources for customizing Emacs.
-* Antinews::            Information about Emacs version 28.
+* Antinews::            Information about Emacs version 30.
 * Mac OS / GNUstep::     Using Emacs under macOS and GNUstep.
 * Haiku::               Using Emacs on Haiku.
+* Android::             Using Emacs on Android.
 * Microsoft Windows::   Using Emacs on Microsoft Windows and MS-DOS.
 * Manifesto::           What's GNU?  Gnu's Not Unix!
 
@@ -255,6 +258,10 @@ The Organization of the Screen
 * Echo Area::           Short messages appear at the bottom of the screen.
 * Mode Line::           Interpreting the mode line.
 * Menu Bar::            How to use the menu bar.
+
+Touchscreen Input and Virtual Keyboards
+* Touchscreens::        Interacting with Emacs from touchscreens.
+* On-Screen Keyboards:: Text input with virtual keyboards.
 
 Basic Editing Commands
 
@@ -385,6 +392,7 @@ Controlling the Display
 Font Lock
 * Traditional Font Lock::  Font Lock based on regexps and syntax tables.
 * Parser-based Font Lock:: Font Lock based on external parser.
+* Semantic Font Lock::     Font Lock based on semantic analysis.
 
 Searching and Replacement
 
@@ -456,7 +464,7 @@ File Handling
 * Copying and Naming::  Copying, naming and renaming files.
 * Misc File Ops::       Other things you can do on files.
 * Compressed Files::    Accessing compressed files.
-* File Archives::       Operating on tar, zip, jar etc. archive files.
+* File Archives::       Operating on tar, zip, jar etc.@: archive files.
 * Remote Files::        Accessing files on other machines.
 * Quoted File Names::   Quoting special characters in file names.
 * File Name Cache::     Completion against a list of files you often use.
@@ -479,6 +487,11 @@ Backup Files
 * Backup Names::        How backup files are named.
 * Backup Deletion::     Emacs deletes excess numbered backups.
 * Backup Copying::      Backups can be made by copying or renaming.
+
+Updating Time Stamps Automatically
+
+* Time Stamp Customization::   How to customize with time-stamp-pattern.
+* Time Stamps for One File::   Ensure automatic time-stamp of a specific file.
 
 @ifnottex
 Auto Reverting Non-File Buffers
@@ -523,6 +536,7 @@ Multiple Windows
 * Temporary Displays::  Displaying non-editable buffers.
 * Window Convenience::  Convenience functions for window handling.
 * Tab Line::            Window tab line.
+* Window Tool Bar::     A tool bar that is attached to windows.
 
 Displaying a Buffer in a Window
 
@@ -581,7 +595,7 @@ International Character Set Support
 
 Major and Minor Modes
 
-* Major Modes::         Text mode vs. Lisp mode vs. C mode...
+* Major Modes::         Text mode vs.@: Lisp mode vs.@: C mode...
 * Minor Modes::         Each minor mode is a feature you can turn on
                           independently of any others.
 * Choosing Modes::      How modes are chosen when visiting files.
@@ -797,7 +811,7 @@ Maintaining Large Programs
 * Change Log::          Maintaining a change history for your program.
 * Xref::                Find definitions and references of any function,
                           method, struct, macro, @dots{} in your program.
-* EDE::                 An integrated development environment for Emacs.
+* EDE::                 Alternative tools for managing programming projects.
 @ifnottex
 * Emerge::              A convenient way of merging two versions of a program.
 @end ifnottex
@@ -845,10 +859,11 @@ VC Directory Mode
 
 Version Control Branches
 
-* Switching Branches::    How to get to another existing branch.
-* Pulling / Pushing::     Receiving/sending changes from/to elsewhere.
-* Merging::               Transferring changes between branches.
-* Creating Branches::     How to start a new branch.
+* Switching Branches::       How to get to another existing branch.
+* Pulling / Pushing::        Receiving/sending changes from/to elsewhere.
+* Merging::                  Transferring changes between branches.
+* Creating Branches::        How to start a new branch.
+* Copying Between Branches:: Copying the changes made by revisions.
 
 @ifnottex
 Miscellaneous Commands and Features of VC
@@ -856,8 +871,14 @@ Miscellaneous Commands and Features of VC
 * Change Logs and VC::    Generating a change log file from log entries.
 * VC Delete/Rename::      Deleting and renaming version-controlled files.
 * Revision Tags::         Symbolic names for revisions.
+* Merge Bases::           The most recent revision existing on both branches.
+* Unintegrated Changes::  Diffs including all unintegrated changes on a branch.
+* Other Working Trees::   Multiple sets of workfiles.
 * Version Headers::       Inserting version control headers into working files.
-* Editing VC Commands:: Editing the VC shell commands that Emacs will run.
+* Editing VC Commands::   Editing the VC shell commands that Emacs will run.
+* Preparing Patches::     Preparing and composing patches from within VC.
+* VC Auto-Reverting::     Updating buffer contents after VCS operations.
+* Rewinding Branches::    Commands to delete revisions from ends of branches.
 
 Customizing VC
 
@@ -872,6 +893,7 @@ Projects
 * Project Buffer Commands:: Commands for handling project buffers.
 * Switching Projects::      Switching between projects.
 * Managing Projects::       Managing the project list file.
+* VC-Aware Project Backend:: Default project backend.
 
 Change Logs
 
@@ -902,7 +924,7 @@ Tags Tables
 Merging Files with Emerge
 
 * Overview of Emerge::  How to start Emerge.  Basic concepts.
-* Submodes of Emerge::  Fast mode vs. Edit mode.
+* Submodes of Emerge::  Fast mode vs.@: Edit mode.
                           Skip Prefers mode and Auto Advance mode.
 * State of Difference:: You do the merge by specifying state A or B
                           for each difference.
@@ -999,7 +1021,14 @@ The Diary
 * Adding to Diary::        Commands to create diary entries.
 * Special Diary Entries::  Anniversaries, blocks of dates, cyclic entries, etc.
 * Appointments::           Reminders when it's time to do something.
-* Importing Diary::        Converting diary events to/from other formats.
+* Diary Conversion::       Converting diary events to/from other formats.
+
+Diary Conversion
+
+* Diary iCalendar Import::      Importing iCalendar data to the Diary.
+* Diary iCalendar Display::     Displaying iCalendar data without importing.
+* Diary iCalendar Export::      Exporting Diary entries to iCalendar.
+* Diary Outlook Import::        Importing Outlook appointments to the Diary.
 
 @ifnottex
 More advanced features of the Calendar and Diary
@@ -1114,7 +1143,7 @@ Hyperlinking and Navigation Features
 * Embedded WebKit Widgets:: Embedding browser widgets in Emacs buffers.
 * Browse-URL::          Following URLs.
 * Goto Address mode::   Activating URLs.
-* FFAP::                Finding files etc. at point.
+* FFAP::                Finding files etc.@: at point.
 
 Emacs Lisp Packages
 
@@ -1161,6 +1190,10 @@ Local Variables in Files
 
 * Specifying File Variables:: Specifying file local variables.
 * Safe File Variables::       Making sure file local variables are safe.
+
+Local Variables in Directories
+
+* EditorConfig support::  Per-Directory Variables via EditorConfig
 
 Customizing Key Bindings
 
@@ -1260,6 +1293,18 @@ Emacs and Haiku
 * Haiku Basics::        Basic Emacs usage and installation under Haiku.
 * Haiku Fonts::         The various options for displaying fonts on Haiku.
 
+Emacs and Android
+
+* What is Android?::            Preamble.
+* Android Startup::             Starting up Emacs on Android.
+* Android File System::         The Android file system.
+* Android Document Providers::  Accessing files from other programs.
+* Android Environment::         Running Emacs under Android.
+* Android Windowing::           The Android window system.
+* Android Fonts::               Font selection under Android.
+* Android Troubleshooting::     Dealing with problems.
+* Android Software::            Getting extra software.
+
 Emacs and Microsoft Windows/MS-DOS
 
 * Windows Startup::     How to start Emacs on Windows.
@@ -1328,7 +1373,7 @@ when and how to report Emacs bugs (@pxref{Bugs}).
 
   To find the documentation of a particular command, look in the index.
 Keys (character commands) and command names have separate indexes.
-There is also a glossary, with a cross reference for each term.
+There is also a glossary, with a cross-reference for each term.
 
   This manual is available as a printed book and also as an Info file.
 The Info file is for reading from Emacs itself, or with the Info program.
@@ -1409,8 +1454,8 @@ If you need to contact the Free Software Foundation, see
 
 @display
 Free Software Foundation
-51 Franklin Street, Fifth Floor
-Boston, MA 02110-1301
+31 Milk Street, # 960789
+Boston, MA 02196
 USA
 @end display
 
@@ -1418,111 +1463,125 @@ USA
 @node Acknowledgments
 @unnumberedsec Acknowledgments
 
+@c Nowadays we add names to this list only while simultaneously adding
+@c them to ack.texi.  There remain lots of names here that aren't in
+@c ack.texi for historical reasons.
 @c It's hard to update this fairly.
 @c I wonder if it would be better to drop it in favor of AUTHORS?
-Contributors to GNU Emacs include Jari Aalto, Eric Abrahamsen, Per Abrahamsen, Tomas
-Abrahamsson, Jay K. Adams, Alon Albert, Michael Albinus, Nagy
-Andras, Benjamin Andresen, Ralf Angeli, Dmitry Antipov, Joe Arceneaux, Emil Åström,
-Miles Bader, David Bakhash, Juanma Barranquero, Eli Barzilay, Thomas
-Baumann, Steven L. Baur, Jay Belanger, Alexander L. Belikoff,
-Thomas Bellman, Scott Bender, Boaz Ben-Zvi, Sergey Berezin, Stephen Berman, Jonas Bernoulli, Karl
-Berry, Anna M. Bigatti, Ray Blaak, Martin Blais, Jim Blandy, Johan
-Bockgård, Jan Böcker, Joel Boehland, Lennart Borgman, Per Bothner,
-Terrence Brannon, Frank Bresz, Peter Breton, Emmanuel Briot, Kevin
-Broadey, Vincent Broman, Michael Brouwer, David M. Brown, Ken Brown, Stefan Bruda,
-Damien Cassou, Daniel Colascione,
-Georges Brun-Cottan, Joe Buehler, Scott Byer, Włodek Bzyl, Tino Calancha,
-Bill Carpenter, Per Cederqvist, Hans Chalupsky, Chris Chase, Bob
-Chassell, Andrew Choi, Chong Yidong, Sacha Chua, Stewart Clamen, James
-Clark, Mike Clarkson, Glynn Clements, Andrea Corallo, Andrew Cohen, Daniel Colascione,
-Christoph Conrad, Ludovic Courtès, Andrew Csillag,
-Toby Cubitt, Baoqiu Cui, Doug Cutting, Mathias Dahl, Yue Daian, Julien Danjou, Satyaki
-Das, Vivek Dasmohapatra, Dan Davison, Michael DeCorte, Gary Delp, Nachum
-Dershowitz, Dave Detlefs, Matthieu Devin, Christophe de Dinechin, Eri
-Ding, Jan Djärv, Lawrence R. Dodd, Carsten Dominik, Scott Draves,
-Benjamin Drieu, Viktor Dukhovni, Jacques Duthen, Dmitry Dzhus, John
-Eaton, Rolf Ebert, Carl Edman, David Edmondson, Paul Eggert, Stephen
-Eglen, Christian Egli, Torbjörn Einarsson, Tsugutomo Enami, David
-Engster, Hans Henrik Eriksen, Michael Ernst, Ata Etemadi, Frederick
-Farnbach, Oscar Figueiredo, Fred Fish, Steve Fisk, Thomas Fitzsimmons, Karl Fogel, Gary
-Foster, Eric S. Fraga, Romain Francoise, Noah Friedman, Andreas
-Fuchs, Shigeru Fukaya, Xue Fuqiao, Hallvard Furuseth, Keith Gabryelski, Peter S.
-Galbraith, Kevin Gallagher, Fabián E. Gallina, Kevin Gallo, Juan León Lahoz García,
+Contributors to GNU Emacs include Jari Aalto, Eric Abrahamsen, Per
+Abrahamsen, Tomas Abrahamsson, Jay K. Adams, Alon Albert, Michael
+Albinus, Nagy Andras, Benjamin Andresen, Ralf Angeli, Dmitry Antipov,
+Aur@'elien Aptel, Joe Arceneaux, Emil @AA{}str@"om, Miles Bader, David
+Bakhash, Juanma Barranquero, Eli Barzilay, Thomas Baumann, Steven
+L. Baur, Jay Belanger, Alexander L. Belikoff, Thomas Bellman, Scott
+Bender, Boaz Ben-Zvi, Sergey Berezin, Stephen Berman, Jonas Bernoulli,
+Karl Berry, Anna M. Bigatti, Ray Blaak, David Blacka, Martin Blais, Jim
+Blandy, Johan Bockg@aa{}rd, Jan B@"ocker, Joel Boehland, Lennart
+Borgman, Per Bothner, Terrence Brannon, Frank Bresz, Peter Breton,
+Emmanuel Briot, Kevin Broadey, Vincent Broman, Michael Brouwer, David
+M. Brown, Ken Brown, Stefan Bruda, Georges Brun-Cottan, Joe Buehler,
+Scott Byer, W@l{}odek Bzyl, Tino Calancha, Bill Carpenter, Damien
+Cassou, Per Cederqvist, Hans Chalupsky, Chris Chase, Bob Chassell,
+Jihyun Cho, Andrew Choi, Chong Yidong, Sacha Chua, Stewart Clamen, James
+Clark, Mike Clarkson, Glynn Clements, Andrea Corallo, Andrew Cohen,
+Daniel Colascione, Christoph Conrad, Ludovic Court@`es, Andrew Csillag,
+Toby Cubitt, Baoqiu Cui, Doug Cutting, Mathias Dahl, Yue Daian, Julien
+Danjou, Satyaki Das, Vivek Dasmohapatra, Dan Davison, Michael DeCorte,
+Gary Delp, Nachum Dershowitz, Dave Detlefs, Matthieu Devin, Christophe
+de Dinechin, Eric Ding, Jan Dj@"arv, Lawrence R. Dodd, Carsten Dominik,
+Scott Draves, Benjamin Drieu, Viktor Dukhovni, Jacques Duthen, Dmitry
+Dzhus, John Eaton, Rolf Ebert, Carl Edman, David Edmondson, Paul Eggert,
+Stephen Eglen, Christian Egli, Torbj@"orn Einarsson, Helmut Eller,
+Tsugutomo Enami, David Engster, Hans Henrik Eriksen, Michael Ernst, Ata
+Etemadi, Frederick Farnbach, Oscar Figueiredo, Jared Finder, Fred Fish,
+Steve Fisk, Thomas Fitzsimmons, Karl Fogel, Gary Foster, Eric S. Fraga,
+Romain Francoise, Noah Friedman, Andreas Fuchs, Shigeru Fukaya, Xue
+Fuqiao, Hallvard Furuseth, Keith Gabryelski, Peter S. Galbraith, Kevin
+Gallagher, Fabi@'an E. Gallina, Kevin Gallo, Juan Le@'en Lahoz Garc@'ia,
 Howard Gayle, Daniel German, Stephen Gildea, Julien Gilles, David
-Gillespie, Bob Glickstein, Nicolas Goaziou, Deepak Goel, David De La Harpe Golden, Boris
-Goldowsky, David Goodger, Chris Gray, Kevin Greiner, Michelangelo Grigni, Odd
-Gripenstam, Kai Großjohann, Michael Gschwind, Bastien Guerry, Henry
-Guillaume, Dmitry Gutov, Doug Gwyn, Bruno Haible, Ken'ichi Handa, Lars Hansen, Chris
-Hanson, Jesper Harder, Alexandru Harsanyi, K. Shane Hartman, John
-Heidemann, Jon K. Hellan, Magnus Henoch, Markus Heritsch, Dirk
-Herrmann, Karl Heuer, Manabu Higashida, Konrad Hinsen, Torsten Hilbrich, Anders Holst,
-Jeffrey C. Honig, Jürgen Hötzel, Tassilo Horn, Kurt Hornik, Khaled Hosny, Tom Houlder, Joakim
-Hove, Denis Howe, Lars Ingebrigtsen, Andrew Innes, Seiichiro Inoue,
-Philip Jackson, Martyn Jago, Pavel Janik, Paul Jarc, Ulf Jasper,
-Thorsten Jolitz, Michael K. Johnson, Kyle Jones, Terry Jones, Simon
-Josefsson, Alexandre Julliard, Arne Jørgensen, Tomoji Kagatani,
-Brewster Kahle, Tokuya Kameshima, Lute Kamstra, Stefan Kangas, Ivan Kanis, David
-Kastrup, David Kaufman, Henry Kautz, Taichi Kawabata, Taro Kawagishi,
-Howard Kaye, Michael Kifer, Richard King, Peter Kleiweg, Karel
-Klíč, Shuhei Kobayashi, Pavel Kobyakov, Larry K. Kolodney, David
-M. Koppelman, Koseki Yoshinori, Robert Krawitz, Sebastian Kremer,
-Ryszard Kubiak, Tak Kunihiro, Igor Kuzmin, David Kågedal, Daniel LaLiberte, Karl
-Landstrom, Mario Lang, Aaron Larson, James R. Larus, Gemini Lasswell, Vinicius Jose
-Latorre, Werner Lemberg, Frederic Lepied, Peter Liljenberg, Christian
+Gillespie, Bob Glickstein, Nicolas Goaziou, Deepak Goel, David De La
+Harpe Golden, Boris Goldowsky, David Goodger, Jacob Gore, Chris Gray,
+Kevin Greiner, Michelangelo Grigni, Odd Gripenstam, Kai Gro@ss{}johann,
+Michael Gschwind, Bastien Guerry, Henry Guillaume, Dmitry Gutov, Doug
+Gwyn, Bruno Haible, Ken'ichi Handa, Lars Hansen, Chris Hanson, Jesper
+Harder, Alexandru Harsanyi, K. Shane Hartman, John Heidemann, Jon
+K. Hellan, Magnus Henoch, Markus Heritsch, Dirk Herrmann, Karl Heuer,
+Manabu Higashida, Joe Hildebrand, Konrad Hinsen, Torsten Hilbrich,
+Juergen Hoetzel, Anders Holst, Jeffrey C. Honig, J@"urgen H@"otzel,
+Tassilo Horn, Kurt Hornik, Khaled Hosny, Tom Houlder, Joakim Hove, Denis
+Howe, Lars Ingebrigtsen, Andrew Innes, Seiichiro Inoue, Philip Jackson,
+Martyn Jago, Pavel Janik, Paul Jarc, Ulf Jasper, Thorsten Jolitz,
+Michael K. Johnson, Kyle Jones, Terry Jones, Simon Josefsson, Alexandre
+Julliard, Rahul Martim Juliato, Arne J@o{}rgensen, Jambunathan K, Tomoji
+Kagatani, Brewster Kahle, Tokuya Kameshima, Lute Kamstra, Stefan Kangas,
+Ivan Kanis, David Kastrup, David Kaufman, Henry Kautz, Taichi Kawabata,
+Taro Kawagishi, Howard Kaye, Michael Kifer, Richard King, Wilhelm
+Kirschbaum, Peter Kleiweg, Karel Kl@'i@v{c}, Shuhei Kobayashi, Pavel
+Kobyakov, Larry K. Kolodney, David Howard Kaye, Michael Kifer, Richard
+King, Peter Kleiweg, M. Koppelman, Koseki Yoshinori, Robert Krawitz,
+Sebastian Kremer, Ryszard Kubiak, Tak Kunihiro, Igor Kuzmin, David
+K@aa{}gedal, Daniel LaLiberte, Karl Landstrom, Mario Lang, Aaron Larson,
+James R. Larus, Gemini Lasswell, Vinicius Jose Latorre, Richard
+Lawrence, Werner Lemberg, Frederic Lepied, Peter Liljenberg, Christian
 Limpach, Lars Lindberg, Chris Lindblad, Anders Lindgren, Thomas Link,
-Juri Linkov, Francis Litterio, Sergey Litvinov, Leo Liu, Emilio C. Lopes,
-Martin Lorentzson, Dave Love, Eric Ludlam, Károly Lőrentey, Sascha
-Lüdecke, Greg McGary, Roland McGrath, Michael McNamara, Alan Mackenzie,
-Christopher J. Madsen, Neil M. Mager, Arni Magnusson, Artur Malabarba, Ken Manheimer, Bill Mann,
-Brian Marick, Simon Marshall, Bengt Martensson, Charlie Martin,
-Yukihiro Matsumoto, Tomohiro Matsuyama, David Maus, Thomas May, Will Mengarini, David
-Megginson, Jimmy Aguilar Mena, Stefan Merten, Ben A. Mesander, Wayne Mesard, Brad
-Miller, Lawrence Mitchell, Richard Mlynarik, Gerd Möllmann, Dani Moncayo, Stefan
-Monnier, Keith Moore, Jan Moringen, Morioka Tomohiko, Glenn Morris,
-Don Morrison, Diane Murray, Riccardo Murri, Sen Nagata, Erik Naggum,
-Gergely Nagy, Nobuyoshi Nakada, Thomas Neumann, Mike Newton, Thien-Thi Nguyen,
-Jurgen Nickelsen, Dan Nicolaescu, Hrvoje Nikšić, Jeff Norden,
-Andrew Norman, Theresa O'Connor, Kentaro Ohkouchi, Christian Ohler,
-Kenichi Okada, Alexandre Oliva, Bob Olson, Michael Olson, Takaaki Ota,
-Mark Oteiza, Pieter E. J. Pareit, Ross Patterson, David Pearson, Juan Pechiar,
-Jeff Peck, Damon Anton Permezel, Tom Perrine, William M. Perry, Per
-Persson, Jens Petersen, Nicolas Petton, Daniel Pfeiffer, Justus Piater, Richard L.
-Pieri, Fred Pierresteguy, François Pinard, Daniel Pittman, Christian
-Plaunt, Alexander Pohoyda, David Ponce, Noam Postavsky, Francesco A. Potortì,
-Michael D. Prange, Mukesh Prasad, Steve Purcell, Ken Raeburn, Marko Rahamaa, Ashwin
-Ram, Eric S. Raymond, Paul Reilly, Edward M. Reingold, David
-Reitter, Alex Rezinsky, Rob Riepel, Lara Rios, Adrian Robert, Nick
-Roberts, Roland B. Roberts, John Robinson, Denis B. Roegel, Danny
-Roozendaal, Sebastian Rose, William Rosenblatt, Markus Rost, Guillermo
-J. Rozas, Martin Rudalics, Ivar Rummelhoff, Jason Rumney, Wolfgang
-Rupprecht, Benjamin Rutt, Kevin Ryde, Phil Sainty, James B. Salem, Masahiko Sato,
-Timo Savola, Jorgen Schäfer, Holger Schauer, William Schelter, Ralph
-Schleicher, Gregor Schmid, Michael Schmidt, Ronald S. Schnell,
-Philippe Schnoebelen, Jan Schormann, Alex Schroeder, Stefan Schoef,
-Rainer Schöpf, Raymond Scholz, Eric Schulte, Andreas Schwab, Randal
-Schwartz, Oliver Seidel, Manuel Serrano, Paul Sexton, Hovav Shacham,
-Stanislav Shalunov, Marc Shapiro, Richard Sharman, Olin Shivers, Tibor
-Šimko, Espen Skoglund, Rick Sladkey, Lynn Slater, Chris Smith,
-David Smith, JD Smith, Paul D. Smith, Wilson Snyder, William Sommerfeld, Simon
-South, Andre Spiegel, Michael Staats, Thomas Steffen, Ulf Stegemann,
-Reiner Steib, Sam Steingold, Ake Stenhoff, Philipp Stephani, Peter Stephenson, Ken
-Stevens, Andy Stewart, Jonathan Stigelman, Martin Stjernholm, Kim F.
-Storm, Steve Strassmann, Christopher Suckling, Olaf Sylvester, Naoto
-Takahashi, Steven Tamm, Jan Tatarik, João Távora, Luc Teirlinck,
-Jean-Philippe Theberge, Jens T.@: Berger Thielemann, Spencer Thomas,
-Jim Thompson, Toru Tomabechi, David O'Toole, Markus Triska, Tom Tromey, Eli
+Juri Linkov, Francis Litterio, Sergey Litvinov, Leo Liu, Emilio
+C. Lopes, Martin Lorentzson, Dave Love, Eric Ludlam, K@'aroly
+L@H{o}rentey, Sascha L@"udecke, Greg McGary, Roland McGrath, Michael
+McNamara, Alan Mackenzie, Christopher J. Madsen, Neil M. Mager, Arni
+Magnusson, Artur Malabarba, Ken Manheimer, Bill Mann, Brian Marick,
+St@'ephane Marks, Simon Marshall, Bengt Martensson, Charlie Martin,
+Yukihiro Matsumoto, Tomohiro Matsuyama, David Maus, Thomas May, Will
+Mengarini, David Megginson, Jimmy Aguilar Mena, Stefan Merten, Ben
+A. Mesander, Wayne Mesard, Brad Miller, Lawrence Mitchell, Richard
+Mlynarik, Gerd M@"ollmann, Bret Mogilefsky, Dani Moncayo, Stefan
+Monnier, David Moore, Keith Moore, Jan Moringen, Morioka Tomohiko, Glenn
+Morris, Don Morrison, John Muhl, Diane Murray, Riccardo Murri, Sen
+Nagata, Erik Naggum, Gergely Nagy, Nobuyoshi Nakada, Thomas Neumann,
+Mike Newton, Thien-Thi Nguyen, Jurgen Nickelsen, Dan Nicolaescu, Hrvoje
+Nik@v{s}i@'c, Jeff Norden, Andrew Norman, Theresa O'Connor, Kentaro
+Ohkouchi, Christian Ohler, Kenichi Okada, Alexandre Oliva, Bob Olson,
+Michael Olson, Takaaki Ota, Mark Oteiza, Pieter E. J. Pareit, Ross
+Patterson, David Pearson, Juan Pechiar, Jeff Peck, Damon Anton Permezel,
+Tom Perrine, William M. Perry, Per Persson, Jens Petersen, Nicolas
+Petton, Daniel Pfeiffer, Justus Piater, Richard L. Pieri, Fred
+Pierresteguy, Fran@,{c}ois Pinard, Daniel Pittman, Christian Plaunt,
+Alexander Pohoyda, David Ponce, Noam Postavsky, Francesco A. Potort@`i,
+Michael D. Prange, Mukesh Prasad, Steve Purcell, Vincenzo Pupillo, Jim
+Radford, Ken Raeburn, Marko Rahamaa, Ashwin Ram, Eric S. Raymond, Paul
+Reilly, Edward M. Reingold, David Reitter, Alex Rezinsky, Rob Riepel,
+Lara Rios, Adrian Robert, Nick Roberts, Roland B. Roberts, John
+Robinson, Denis B. Roegel, Danny Roozendaal, Sebastian Rose, William
+Rosenblatt, Markus Rost, Guillermo J. Rozas, Martin Rudalics, Ivar
+Rummelhoff, Jason Rumney, Wolfgang Rupprecht, Benjamin Rutt, Kevin Ryde,
+Phil Sainty, James B. Salem, Masahiko Sato, Timo Savola, Jorgen
+Sch@"afer, Holger Schauer, William Schelter, Ralph Schleicher, Gregor
+Schmid, Michael Schmidt, Ronald S. Schnell, Philippe Schnoebelen, Jan
+Schormann, Alex Schroeder, Stefan Schoef, Rainer Sch@"opf, Raymond
+Scholz, Eric Schulte, Andreas Schwab, Randal Schwartz, Oliver Seidel,
+Daniel Semyonov, Manuel Serrano, Paul Sexton, Hovav Shacham, Stanislav
+Shalunov, Marc Shapiro, Richard Sharman, Olin Shivers, Tibor @v{S}imko,
+Espen Skoglund, Rick Sladkey, Lynn Slater, Chris Smith, David Smith, JD
+Smith, Paul D. Smith, Wilson Snyder, William Sommerfeld, Simon South,
+Andre Spiegel, Michael Staats, Richard M. Stallman, Thomas Steffen, Ulf
+Stegemann, Reiner Steib, Sam Steingold, Ake Stenhoff, Philipp Stephani,
+Peter Stephenson, Ken Stevens, Andy Stewart, Jonathan Stigelman, Martin
+Stjernholm, Kim F.  Storm, Steve Strassmann, Christopher Suckling, Olaf
+Sylvester, Naoto Takahashi, Steven Tamm, Jan Tatarik, Jo@~ao T@'avora,
+Luc Teirlinck, Jean-Philippe Theberge, Jens T.@: Berger Thielemann,
+Reuben Thomas, Spencer Thomas, Jim Thompson, Theodor Thornhill, Toru
+Tomabechi, Andy Oram, David O'Toole, Markus Triska, Tom Tromey, Eli
 Tziperman, Daiki Ueno, Masanobu Umeda, Rajesh Vaidheeswarran, Neil
-W. Van Dyke, Didier Verna, Joakim Verona, Ulrik Vieth, Geoffrey
-Voelker, Johan Vromans, Inge Wallin, John Paul Wallington, Colin
-Walters, Barry Warsaw, Christoph Wedler, Ilja Weis, Zhang Weize,
-Morten Welinder, Joseph Brian Wells, Rodney Whitby, John Wiegley,
-Sascha Wilde, Ed Wilkinson, Mike Williams, Roland Winkler, Bill
+W. Van Dyke, Didier Verna, Joakim Verona, Ulrik Vieth, Christian Vogler,
+Geoffrey Voelker, Johan Vromans, Inge Wallin, John Paul Wallington,
+Colin Walters, Barry Warsaw, Christoph Wedler, Ilja Weis, Zhang Weize,
+Morten Welinder, Joseph Brian Wells, Rodney Whitby, Sean Whitton, John
+Wiegley, Sascha Wilde, Ed Wilkinson, Mike Williams, Roland Winkler, Bill
 Wohler, Steven A. Wood, Dale R. Worley, Francis J. Wright, Felix
-S. T. Wu, Tom Wurgler, Yamamoto Mitsuharu, Katsumi Yamaoka,
-Masatake Yamato, Jonathan Yavner, Ryan Yeske, Ilya Zakharevich, Milan
-Zamazal, Victor Zandy, Eli Zaretskii, Jamie Zawinski, Andrew Zhilin,
-Shenghuo Zhu, Piotr Zieliński, Ian T. Zimmermann, Reto Zimmermann,
-Neal Ziring, Teodor Zlatanov, and Detlev Zundel.
+S. T. Wu, Tom Wurgler, Yamamoto Mitsuharu, Po Lu, Katsumi Yamaoka,
+Masatake Yamato, Eshel Yaron, Jonathan Yavner, Ryan Yeske, Ilya
+Zakharevich, Milan Zamazal, Victor Zandy, Eli Zaretskii, Jamie Zawinski,
+Andrew Zhilin, Shenghuo Zhu, Piotr Zieli@'nski, Ian T. Zimmermann, Reto
+Zimmermann, Neal Ziring, Teodor Zlatanov, and Detlev Zundel.
 @end iftex
 
 @node Intro
@@ -1630,6 +1689,7 @@ Lisp programming.
 @include anti.texi
 @include macos.texi
 @include haiku.texi
+@include android.texi
 @c Includes msdos-xtra.
 @include msdos.texi
 @include gnu.texi

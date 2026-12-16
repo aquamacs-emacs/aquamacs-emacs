@@ -1,6 +1,6 @@
 ;; cc-fonts.el --- font lock support for CC Mode -*- lexical-binding: t -*-
 
-;; Copyright (C) 2002-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2002-2026 Free Software Foundation, Inc.
 
 ;; Authors:    2003- Alan Mackenzie
 ;;             2002- Martin Stjernholm
@@ -86,6 +86,7 @@
 (cc-bytecomp-defvar parse-sexp-lookup-properties) ; Emacs only.
 
 (declare-function cl-set-difference "cl-seq" (cl-list1 cl-list2 &rest cl-keys))
+(declare-function cl-delete-duplicates "cl-seq" (seq &rest cl-keys))
 
 ;; Need to declare these local symbols during compilation since
 ;; they're referenced from lambdas in `byte-compile' calls that are
@@ -121,8 +122,6 @@
 	      (eq font-lock-reference-face 'font-lock-reference-face))
 	 'font-lock-reference-face)
 	(t 'font-lock-constant-face)))
-
-(cc-bytecomp-defvar font-lock-constant-face)
 
 (defconst c-label-face-name
   (cond ((c-face-name-p 'font-lock-label-face)
@@ -259,14 +258,14 @@
 
   (defmacro c-fontify-types-and-refs (varlist &rest body)
     (declare (indent 1) (debug let*))
-    ;; Like `let', but additionally activates `c-record-type-identifiers'
+    ;; Like `let*', but additionally activates `c-record-type-identifiers'
     ;; and `c-record-ref-identifiers', and fontifies the recorded ranges
     ;; accordingly on exit.
     ;;
     ;; This function does hidden buffer changes.
-    `(let ((c-record-type-identifiers t)
-	   c-record-ref-identifiers
-	   ,@varlist)
+    `(let* ((c-record-type-identifiers t)
+	    c-record-ref-identifiers
+	    ,@varlist)
        (prog1 (progn ,@body)
 	 (c-fontify-recorded-types-and-refs))))
 
@@ -387,7 +386,7 @@
 	      (parse-sexp-lookup-properties
 	       (cc-eval-when-compile
 		 (boundp 'parse-sexp-lookup-properties))))
-	  ,(c-make-font-lock-search-form regexp highlights))
+	  ,(c-make-font-lock-search-form regexp highlights t))
 	nil)))
 
   (defun c-make-font-lock-BO-decl-search-function (regexp &rest highlights)
@@ -523,6 +522,32 @@
       (c-put-font-lock-face (car elem) (cdr elem)
 			    c-reference-face-name))))
 
+(defun c-font-lock-cpp-messages (limit)
+  ;; Font lock #error and #warning messages between point and LIMIT.
+  ;; Always return nil to prevent a further call to this function.
+  ;; The position of point at the end of this function is random.
+  (while
+      (and (< (point) limit)
+	   (re-search-forward c-cpp-messages-re limit t))
+    (let ((beg (match-beginning c-cpp-message-match-no))
+	  (end (match-end c-cpp-message-match-no)))
+      ;; Don't use c-put-font-lock-string-face here, since in XEmacs that
+      ;; would fail to fontify the first and last characters - We don't have
+      ;; any string delimiters in this construction.
+      (c-put-font-lock-face beg end 'font-lock-string-face)
+      ;; We replace '(1) (punctuation) syntax-table text properties on ' by
+      ;; '(3) (symbol), so that these characters won't later get the warning
+      ;; face.
+      (goto-char beg)
+      (while (and
+	      (< (point) end)
+	      (c-search-forward-char-property-with-value-on-char
+	       'syntax-table '(1) ?\' end))
+	(c-put-char-property ;; -trim-caches
+			    (1- (point)) 'syntax-table '(3)))
+      (goto-char end)))
+  nil)
+
 (c-lang-defconst c-cpp-matchers
   "Font lock matchers for preprocessor directives and purely lexical
 stuff.  Used on level 1 and higher."
@@ -531,59 +556,40 @@ stuff.  Used on level 1 and higher."
   ;; sets `font-lock-type-face' in languages where
   ;; `c-recognize-<>-arglists' is set.
 
-  t `(,@(when (c-lang-const c-opt-cpp-prefix)
+  t `(;; Fontify "invalid" comment delimiters
+      ,@(when (and (c-lang-const c-block-comment-starter)
+		   (c-lang-const c-line-comment-starter))
+	  `(c-maybe-font-lock-wrong-style-comments))
+      ,@(when (c-lang-const c-opt-cpp-prefix)
 	  (let* ((noncontinued-line-end "\\(\\=\\|\\(\\=\\|[^\\]\\)[\n\r]\\)")
 		 (ncle-depth (regexp-opt-depth noncontinued-line-end))
 		 (sws-depth (c-lang-const c-syntactic-ws-depth))
 		 (nsws-depth (c-lang-const c-nonempty-syntactic-ws-depth)))
 
-	    `(;; Fontify "invalid" comment delimiters
-	      ,@(when (and (c-lang-const c-block-comment-starter)
-			   (c-lang-const c-line-comment-starter))
-		  `(c-maybe-font-lock-wrong-style-comments))
-
-	      ;; The stuff after #error and #warning is a message, so
+	    `(;; The stuff after #error and #warning is a message, so
 	      ;; fontify it as a string.
 	      ,@(when (c-lang-const c-cpp-message-directives)
-		  (let* ((re (c-make-keywords-re 'appendable ; nil
-			       (c-lang-const c-cpp-message-directives)))
-			 (re-depth (regexp-opt-depth re)))
-		    `((,(concat noncontinued-line-end
-				(c-lang-const c-opt-cpp-prefix)
-				re
-				"\\s +\\(.*\\)$")
-		       ,(+ ncle-depth re-depth 1) font-lock-string-face t))))
+		  '(c-font-lock-cpp-messages))
 
 	      ;; Fontify filenames in #include <...> as strings.
 	      ,@(when (c-lang-const c-cpp-include-directives)
-		  (let* ((re (c-make-keywords-re nil
-			       (c-lang-const c-cpp-include-directives)))
-			 (re-depth (regexp-opt-depth re)))
-		    ;; We used to use a font-lock "anchored matcher" here for
-		    ;; the paren syntax.  This failed when the ">" was at EOL,
-		    ;; since `font-lock-fontify-anchored-keywords' terminated
-		    ;; its loop at EOL without executing our lambda form at
-		    ;; all.
-		    `((,(c-make-font-lock-search-function
-			 (concat noncontinued-line-end
-				 (c-lang-const c-opt-cpp-prefix)
-				 re
-				 (c-lang-const c-syntactic-ws)
-				 "\\(<\\([^>\n\r]*\\)>?\\)")
-			 `(,(+ ncle-depth re-depth sws-depth
-			       (if (featurep 'xemacs) 2 1)
-			       )
-			   font-lock-string-face t)
-			 `((let ((beg (match-beginning
-				       ,(+ ncle-depth re-depth sws-depth 1)))
-				 (end (1- (match-end ,(+ ncle-depth re-depth
-							 sws-depth 1)))))
-			     (if (eq (char-after end) ?>)
-				 (progn
-				   (c-mark-<-as-paren beg)
-				   (c-mark->-as-paren end))
-			       (c-unmark-<->-as-paren beg)))
-			   nil))))))
+		  ;; We used to use a font-lock "anchored matcher" here for
+		  ;; the paren syntax.  This failed when the ">" was at EOL,
+		  ;; since `font-lock-fontify-anchored-keywords' terminated
+		  ;; its loop at EOL without executing our lambda form at all.
+		  ;; (2024-10): The paren syntax is now handled in
+		  ;; before/after-change functions.
+		  `((,(concat noncontinued-line-end
+			      "\\("	; To make the next ^ special.
+			      (c-lang-const c-cpp-include-key)
+			      "\\)"
+			      (c-lang-const c-syntactic-ws)
+			      "\\(<\\([^>\n\r]*\\)>?\\)")
+		     ,(+ ncle-depth 1
+			 (regexp-opt-depth (c-lang-const c-cpp-include-key))
+			 sws-depth
+			 (if (featurep 'xemacs) 2 1))
+		     font-lock-string-face t)))
 
 	      ;; #define.
 	      ,@(when (c-lang-const c-opt-cpp-macro-define)
@@ -677,7 +683,7 @@ stuff.  Used on level 1 and higher."
 	      (eval . (list ,(c-make-syntactic-matcher
 			      (concat noncontinued-line-end
 				      (c-lang-const c-opt-cpp-prefix)
-				      "if\\(n\\)def\\>"))
+				      "if\\(n\\)def\\_>"))
 			    ,(+ ncle-depth 1)
 			    c-negation-char-face-name
 			    'append))
@@ -723,7 +729,7 @@ stuff.  Used on level 1 and higher."
 		    (< (point) end))
 	(if (and (equal (c-get-char-property (point) 'syntax-table) '(1))
 		 (not (c-get-char-property (point) 'c-digit-separator)))
-	    (c-put-font-lock-face (point) (1+ (point)) font-lock-warning-face))
+	    (c-put-font-lock-face (point) (1+ (point)) 'font-lock-warning-face))
 	(forward-char))
       (parse-partial-sexp end limit nil nil state 'syntax-table)))
     nil)
@@ -754,7 +760,7 @@ stuff.  Used on level 1 and higher."
 	;; Font lock the block comment ender with warning face.
 	(when (not (nth 4 s))
 	  (c-put-font-lock-face (- (point) (length c-block-comment-ender))
-				(point) font-lock-warning-face)))
+				(point) 'font-lock-warning-face)))
        (t ; In a line comment, or a "valid" block comment
 	(setq s (parse-partial-sexp (point) limit nil nil s 'syntax-table))))
 
@@ -771,14 +777,14 @@ stuff.  Used on level 1 and higher."
 	  (setq s (parse-partial-sexp (point) limit nil nil s 'syntax-table)))
 	 ((nth 4 s)			; In an invalid comment
 	 ;; Fontify the invalid comment opener.
-	  (c-put-font-lock-face (nth 8 s) (point) font-lock-warning-face)
+	  (c-put-font-lock-face (nth 8 s) (point) 'font-lock-warning-face)
 	  ;; Move to end of comment or LIMIT.
 	  (setq s (parse-partial-sexp (point) limit nil nil s 'syntax-table))
 	  ;; Fontify an invalid block comment ender, if that's what we have.
 	  (when (and (not c-block-comment-flag)
 		     (not (nth 4 s)))	; We're outside the comment
 	    (c-put-font-lock-face (- (point) (length c-block-comment-ender))
-				  (point) font-lock-warning-face)))))))
+				  (point) 'font-lock-warning-face)))))))
   nil)
 
 (c-lang-defconst c-basic-matchers-before
@@ -811,18 +817,18 @@ casts and declarations are fontified.  Used on level 2 and higher."
 	    (if (c-major-mode-is 'pike-mode)
 		;; No symbol is a keyword after "->" in Pike.
 		`((eval . (list ,(concat "\\(\\=.?\\|[^>]\\|[^-]>\\)"
-					 "\\<\\(" re "\\)\\>")
+					 "\\_<\\(" re "\\)\\_>")
 				2 c-constant-face-name)))
-	      `((eval . (list ,(concat "\\<\\(" re "\\)\\>")
+	      `((eval . (list ,(concat "\\_<\\(" re "\\)\\_>")
 			      1 c-constant-face-name))))))
 
       ;; Fontify all keywords except the primitive types.
       ,(if (c-major-mode-is 'pike-mode)
 	   ;; No symbol is a keyword after "->" in Pike.
 	   `(,(concat "\\(\\=.?\\|[^>]\\|[^-]>\\)"
-		      "\\<" (c-lang-const c-regular-keywords-regexp))
+		      "\\_<" (c-lang-const c-regular-keywords-regexp))
 	     2 font-lock-keyword-face)
-	 `(,(concat "\\<" (c-lang-const c-regular-keywords-regexp))
+	 `(,(concat "\\_<" (c-lang-const c-regular-keywords-regexp))
 	   1 font-lock-keyword-face))
 
       ;; Fontify leading identifiers in fully qualified names like
@@ -873,7 +879,7 @@ casts and declarations are fontified.  Used on level 2 and higher."
 		 ;; places).
 		 `(lambda (limit)
 		    (while (re-search-forward
-			    ,(concat "\\(\\<" ; 1
+			    ,(concat "\\(\\_<"
 				     "\\(" (c-lang-const c-symbol-key) "\\)" ; 2
 				     (c-lang-const c-simple-ws) "*"
 				     (c-lang-const c-opt-identifier-concat-key)
@@ -896,22 +902,14 @@ casts and declarations are fontified.  Used on level 2 and higher."
       ,@(when (c-major-mode-is 'c++-mode)
 	  '(c-font-lock-c++-modules))
 
-      ;; The next regexp is highlighted with narrowing.  This is so that the
-      ;; final "context" bit of the regexp, "\\(?:[^=]\\|$\\)", which cannot
-      ;; match anything non-empty at LIMIT, will match "$" instead.
       ,@(when (c-lang-const c-equals-nontype-decl-kwds)
-	  `((,(byte-compile
-	       `(lambda (limit)
-		  (save-restriction
-		    (narrow-to-region (point-min) limit)
-		    ,(c-make-font-lock-search-form
-		      (concat (c-lang-const c-equals-nontype-decl-key) ;no \\(
-			      (c-lang-const c-simple-ws) "+\\("
-			      (c-lang-const c-symbol-key) "\\)"
-			      (c-lang-const c-simple-ws) "*"
-			      "=\\(?:[^=]\\|$\\)")
-		      `((,(+ 1 (c-lang-const c-simple-ws-depth))
-			 font-lock-type-face t)))))))))
+	  `((,(concat (c-lang-const c-equals-nontype-decl-key)
+		      (c-lang-const c-simple-ws) "+\\("
+		      (c-lang-const c-symbol-key) "\\)")
+	     (,(+ 1 (regexp-opt-depth
+		     (c-lang-const c-equals-nontype-decl-key))
+		  (c-lang-const c-simple-ws-depth))
+	      font-lock-type-face t))))
 
       ;; Fontify the special declarations in Objective-C.
       ,@(when (c-major-mode-is 'objc-mode)
@@ -930,11 +928,9 @@ casts and declarations are fontified.  Used on level 2 and higher."
 
 	    ;; The @interface/@implementation/@protocol directives.
 	    ,(c-make-font-lock-search-function
-	      (concat "\\<"
-		      (regexp-opt
-		       '("@interface" "@implementation" "@protocol")
-		       t)
-		      "\\>")
+	      (regexp-opt
+	       '("@interface" "@implementation" "@protocol")
+	       'symbols)
 	      '((c-fontify-types-and-refs
 		    (;; The font-lock package in Emacs is known to clobber
 		     ;; `parse-sexp-lookup-properties' (when it exists).
@@ -1112,7 +1108,7 @@ casts and declarations are fontified.  Used on level 2 and higher."
   ;; 'c-decl-type-start (according to TYPES).  Stop at LIMIT.
   ;;
   ;; If TYPES is t, fontify all identifiers as types; if it is a number, a
-  ;; buffer position, additionally set the `c-deftype' text property on the
+  ;; buffer position, additionally set the `c-typedef' text property on the
   ;; keyword at that position; if it is nil fontify as either variables or
   ;; functions, otherwise TYPES is a face to use.  If NOT-TOP is non-nil, we
   ;; are not at the top-level ("top-level" includes being directly inside a
@@ -1184,7 +1180,7 @@ casts and declarations are fontified.  Used on level 2 and higher."
 	       (c-put-font-lock-face
 		(point)
 		(progn (c-forward-over-token) (point))
-		font-lock-function-name-face)))))
+		'font-lock-function-name-face)))))
        (and template-class
 	    (eq init-char ?=)		; C++ "<class X = Y>"?
 	    (progn
@@ -1219,6 +1215,7 @@ casts and declarations are fontified.  Used on level 2 and higher."
   ;;           inside a function declaration arglist).
   ;; '<>       In an angle bracket arglist.
   ;; 'arglist  Some other type of arglist.
+  ;; 'generic  In a C11 _Generic construct.
   ;; 'top      Some other context and point is at the top-level (either
   ;;           outside any braces or directly inside a class or namespace,
   ;;           etc.)
@@ -1231,22 +1228,29 @@ casts and declarations are fontified.  Used on level 2 and higher."
   ;; characters it allows within the list.
   (let ((type (and (> match-pos (point-min))
 		   (c-get-char-property (1- match-pos) 'c-type)))
-	id-pos)
+	id-pos tok-end-pos)
     (cond
      ;; Are we just after something like "(foo((bar))" ?
      ((and (eq (char-before match-pos) ?\))
 	   (c-go-list-backward match-pos)
 	   (progn
 	     (c-backward-syntactic-ws)
-	     (and (setq id-pos (c-on-identifier))
-		  (goto-char id-pos)
-		  (progn
-		    (c-backward-syntactic-ws)
-		    (eq (char-before) ?\()))))
-      (c-get-fontification-context (point) not-front-decl toplev))
+	     (setq tok-end-pos (point))
+	     (cond
+	      ((and (setq id-pos (c-on-identifier))
+		    (goto-char id-pos)
+		    (progn
+		      (c-backward-syntactic-ws)
+		      (eq (char-before) ?\()))
+	       (c-get-fontification-context (point) not-front-decl toplev))
+	      ((progn
+		 (goto-char tok-end-pos)
+		 (and (zerop (c-backward-token-2))
+		      (looking-at c-type-internal-paren-key)))
+	       (cons 'not-decl nil))))))
      ((not (memq (char-before match-pos) '(?\( ?, ?\[ ?< ?{)))
       (cons (and toplev 'top) nil))
-     ;; A control flow expression or a decltype
+     ;; A control flow expression or a decltype, etc.
      ((and (eq (char-before match-pos) ?\()
 	   (save-excursion
 	     (goto-char match-pos)
@@ -1258,7 +1262,8 @@ casts and declarations are fontified.  Used on level 2 and higher."
 	       (cons nil nil))
 	      ((or (looking-at c-block-stmt-2-key)
 		   (looking-at c-block-stmt-1-2-key)
-		   (looking-at c-typeof-key))
+		   (looking-at c-typeof-key)
+		   (looking-at c-type-internal-paren-key))
 	       (cons nil t))
 	      (t nil)))))
      ;; Near BOB.
@@ -1282,11 +1287,11 @@ casts and declarations are fontified.  Used on level 2 and higher."
       (c-put-char-property (1- match-pos) 'c-type
 			   'c-decl-arg-start)
       (cons 'decl nil))
-     ;; We're inside a brace list.
+     ;; We're inside a brace list/enum list.
      ((and (eq (char-before match-pos) ?{)
-	   (c-inside-bracelist-p (1- match-pos)
-				 (cdr (c-parse-state))
-				 nil))
+	   (or (c-at-enum-brace (1- match-pos))
+	       (c-at-bracelist-p (1- match-pos)
+				 (cdr (c-parse-state)))))
       (c-put-char-property (1- match-pos) 'c-type
 			   'c-not-decl)
       (cons 'not-decl nil))
@@ -1345,6 +1350,15 @@ casts and declarations are fontified.  Used on level 2 and higher."
 	     (c-back-over-member-initializers)))
       (c-put-char-property (1- match-pos) 'c-type 'c-not-decl)
       (cons 'not-decl nil))
+     ;; In a C11 _Generic construct.
+     ((and c-generic-key
+	   (eq (char-before match-pos) ?,)
+	   (save-excursion
+	     (and (c-go-up-list-backward match-pos
+					 (max (- (point) 2000) (point-min)))
+		  (zerop (c-backward-token-2))
+		  (looking-at c-generic-key))))
+      (cons 'generic nil))
      ;; At start of a declaration inside a declaration paren.
      ((save-excursion
 	(goto-char match-pos)
@@ -1534,8 +1548,8 @@ casts and declarations are fontified.  Used on level 2 and higher."
 	    ;; `parse-sexp-lookup-properties' (when it exists).
 	    (parse-sexp-lookup-properties
 	     (cc-eval-when-compile
-	       (boundp 'parse-sexp-lookup-properties))
-	     ))
+	       (boundp 'parse-sexp-lookup-properties)))
+	    list-bounds)
 
 	;; Below we fontify a whole declaration even when it crosses the limit,
 	;; to avoid gaps when jit/lazy-lock fontifies the file a block at a
@@ -1610,19 +1624,39 @@ casts and declarations are fontified.  Used on level 2 and higher."
 		 ;; We skip over it to prevent recognition of "more slots: <symbol>"
 		 ;; as a bitfield declaration.
 		 (when (and (c-major-mode-is 'c++-mode)
-			    (looking-at
-			     (concat "\\(more\\)\\([^" c-symbol-chars "]\\|$\\)")))
+			    (looking-at "\\_<\\(more\\)\\_>"))
 		   (goto-char (match-end 1))
 		   (c-forward-syntactic-ws))
 
 		 ;; Now analyze the construct.
-		 (if (eq context 'not-decl)
-		     (progn
-		       (setq decl-or-cast nil)
-		       (if (c-syntactic-re-search-forward
-			    "," (min limit (point-max)) 'at-limit t)
-			   (c-put-char-property (1- (point)) 'c-type 'c-not-decl))
-		       nil)
+		 (cond
+		  ((eq context 'not-decl)
+		   (setq decl-or-cast nil)
+		   (if (c-syntactic-re-search-forward
+			"," (min limit (point-max)) 'at-limit t)
+		       (c-put-char-property (1- (point)) 'c-type 'c-not-decl))
+		   nil)
+		  ((eq context 'generic)
+		   (c-font-lock-c11-generic-clause))
+
+		  ;; K&R parameters.
+		  ((and
+		    c-recognize-knr-p
+		    (or toplev inside-macro)
+		    (eq context 'decl)
+		    (setq list-bounds (c-in-id-arglist))
+		    (save-excursion
+		      (goto-char (car list-bounds))
+		      (and (zerop (c-backward-token-2))
+			   (eq (point) (c-on-identifier))))
+		    (save-excursion
+		      (goto-char (cdr list-bounds))
+		      (c-forward-syntactic-ws)
+		      (not (memq (char-after) '(?\; ?{ ?\? ?: ?\,)))))
+		   ;; Nothing to fontify.
+		   (goto-char (cdr list-bounds)))
+
+		  (t
 		   (setq decl-or-cast
 			 (c-forward-decl-or-cast-1
 			  match-pos context last-cast-end inside-macro))
@@ -1683,7 +1717,7 @@ casts and declarations are fontified.  Used on level 2 and higher."
 					      context
 					      (or toplev (nth 4 decl-or-cast))))
 
-		    (t t))))
+		    (t t)))))
 
 	     ;; It was a false alarm.  Check if we're in a label (or other
 	     ;; construct with `:' except bitfield) instead.
@@ -1713,6 +1747,28 @@ casts and declarations are fontified.  Used on level 2 and higher."
 
 	nil))))
 
+(defun c-font-lock-c11-generic-clause ()
+  ;; Fontify a type inside the C11 _Generic clause.  Point will be at the
+  ;; type and will be left at the next comma of the clause (if any) or the
+  ;; closing parenthesis, if any, or at the end of the type, otherwise.
+  ;; The return value is always nil.
+  (c-fontify-types-and-refs
+      ((here (point))
+       (type-type (c-forward-type t))
+       (c-promote-possible-types (if (eq type-type 'maybe) 'just-one t))
+       (pos (point)) pos1)
+    (when (and type-type (eq (char-after) ?:))
+      (goto-char here)
+      (c-forward-type t))		; Fontify the type.
+    (cond
+     ((c-syntactic-re-search-forward "," nil t t t)
+      (backward-char))
+     ((and (setq pos1 (c-up-list-forward))
+	   (eq (char-before pos1) ?\)))
+      (goto-char (1- pos1)))
+     (t (goto-char pos))))
+  nil)
+
 (defun c-font-lock-enum-body (limit)
   ;; Fontify the identifiers of each enum we find by searching forward.
   ;;
@@ -1723,9 +1779,7 @@ casts and declarations are fontified.  Used on level 2 and higher."
   ;; Fontification".
   (while (and (< (point) limit)
 	      (search-forward-regexp c-enum-clause-introduction-re limit t))
-    (when (save-excursion
-	    (backward-char)
-	    (c-backward-over-enum-header))
+    (when (c-at-enum-brace (1- (point)))
       (c-forward-syntactic-ws)
       (c-font-lock-declarators limit t nil t)))
   nil)
@@ -1749,9 +1803,7 @@ casts and declarations are fontified.  Used on level 2 and higher."
       (when (and
 	     encl-pos
 	     (eq (char-after encl-pos) ?\{)
-	     (save-excursion
-	       (goto-char encl-pos)
-	       (c-backward-over-enum-header)))
+	     (c-at-enum-brace encl-pos))
 	(c-syntactic-skip-backward "^{," nil t)
 	(c-put-char-property (1- (point)) 'c-type 'c-decl-id-start)
 
@@ -1854,6 +1906,38 @@ casts and declarations are fontified.  Used on level 2 and higher."
 	      (c-font-lock-declarators limit t in-typedef
 				       (not (c-bs-at-toplevel-p (point)))))))))))
 
+(defun c-font-lock-ids-with-dollar (limit)
+  ;; Maybe fontify identifiers with a dollar using `font-lock-warning-face'.
+  ;; This is done only for languages which tolerate a $ in ids, and only when
+  ;; the flag variable `c-warn-ids-with-dollar' is set to non-nil.  This
+  ;; function only works after functions such as `c-font-lock-declarations'
+  ;; have already been run.
+  ;;
+  ;; This function will be called from font-lock for a region bounded by POINT
+  ;; and LIMIT, as though it were to identify a keyword for
+  ;; font-lock-keyword-face.  It always returns NIL to inhibit this and
+  ;; prevent a repeat invocation.  See elisp/lispref page "Search-based
+  ;; Fontification".
+  (when c-warn-ids-with-dollar
+    (let (id-start)
+      (while (and (< (point) limit)
+		  (skip-chars-forward "^$" limit)
+		  (< (point) limit)
+		  (eq (char-after) ?$))
+	(if (and (memq (c-get-char-property (point) 'face)
+		       '(font-lock-variable-name-face
+			 font-lock-function-name-face
+			 font-lock-type-face))
+		 (setq id-start (c-on-identifier)))
+	    (progn
+	      (goto-char id-start)
+	      (looking-at c-identifier-key)
+	      (c-put-font-lock-face (match-beginning 0) (match-end 0)
+				    'font-lock-warning-face)
+	      (goto-char (match-end 0)))
+	  (forward-char)))
+      nil)))
+
 (defun c-font-lock-ml-strings (limit)
   ;; Fontify multi-line strings.
   ;;
@@ -1888,25 +1972,25 @@ casts and declarations are fontified.  Used on level 2 and higher."
 				 (cons (match-end 1) (match-beginning 2)))
 		string-delims (cons open-delim (c-get-ml-closer open-delim)))
 	  (goto-char (caar string-delims))))
-	
+
        ;; Point is in the body of an ml string.
        ((and string-delims
 	     (>= (point) (cadar string-delims))
 	     (or (not (cdr string-delims))
 		 (< (point) (cadr string-delims))))
-	(if (cdr string-delims)
-	    (goto-char (cadr string-delims))
-	  (if (equal (c-get-char-property (1- (cadar string-delims))
-					  'syntax-table)
-		     '(15))		; "Always" the case.
-	      ;; The next search should be successful for an unterminated ml
-	      ;; string inside a macro, but not for any other unterminated
-	      ;; string.
-	      (progn
-		(or (c-search-forward-char-property 'syntax-table '(15) limit)
-		    (goto-char limit))
-		(setq string-delims nil))
-	    (c-benign-error "Missing '(15) syntax-table property at %d"
+	(cond
+	 ((cdr string-delims)
+	  (goto-char (cadr string-delims)))
+	 ((equal (c-get-char-property (1- (cadar string-delims))
+				      'syntax-table)
+		 '(15))			; "Always" the case.
+	  ;; The next search should be successful for an unterminated ml
+	  ;; string inside a macro, but not for any other unterminated
+	  ;; string.
+	  (or (c-search-forward-char-property 'syntax-table '(15) limit)
+	      (goto-char limit))
+	  (setq string-delims nil))
+	 (t (c-benign-error "Messing '(15) syntax-table property at %d"
 			    (1- (cadar string-delims)))
 	    (setq string-delims nil))))
 
@@ -1914,10 +1998,14 @@ casts and declarations are fontified.  Used on level 2 and higher."
        ((and string-delims
 	     (cdr string-delims)
 	     (>= (point) (cadr string-delims)))
-	(c-put-font-lock-face (cadr string-delims) (1+ (cadr string-delims))
-			      'font-lock-string-face)
-	(c-remove-font-lock-face (1+ (cadr string-delims))
-				 (caddr string-delims))
+	(unless (featurep 'xemacs)
+	  (c-put-font-lock-face (cadr string-delims) (1+ (cadr string-delims))
+				'font-lock-string-face))
+	(c-remove-font-lock-face
+	 (if (featurep 'xemacs)
+	     (cadr string-delims)
+	   (1+ (cadr string-delims)))
+	 (caddr string-delims))
 	(goto-char (caddr string-delims))
 	(setq string-delims nil))
 
@@ -1926,10 +2014,11 @@ casts and declarations are fontified.  Used on level 2 and higher."
 	(if (cdr string-delims)
 	    (progn
 	      (c-remove-font-lock-face (caar string-delims)
-				       (1- (cadar string-delims)))
-	      (c-put-font-lock-face (1- (cadar string-delims))
-				    (cadar string-delims)
-				    'font-lock-string-face))
+				       (cadar string-delims))
+	      (unless (featurep 'xemacs)
+		(c-put-font-lock-face (1- (cadar string-delims))
+				      (cadar string-delims)
+				      'font-lock-string-face)))
 	  (c-put-font-lock-face (caar string-delims) (cadar string-delims)
 				'font-lock-warning-face))
 	(goto-char (cadar string-delims)))))
@@ -2013,7 +2102,7 @@ casts and declarations are fontified.  Used on level 2 and higher."
 				       ((and capture-default
 					     (eq mode capture-default))
 					'font-lock-warning-face)
-				       ((eq mode ?=) font-lock-constant-face)
+				       ((eq mode ?=) 'font-lock-constant-face)
 				       (t 'font-lock-variable-name-face))))
 	    (c-syntactic-re-search-forward "," limit 'bound t))
 
@@ -2070,9 +2159,8 @@ casts and declarations are fontified.  Used on level 2 and higher."
   ;; prevent a repeat invocation.  See elisp/lispref page "Search-based
   ;; Fontification".
   (while (and (< (point) limit)
-	      (re-search-forward
-	       "\\<\\(module\\|export\\|import\\)\\>\\(?:[^_$]\\|$\\)"
-	       limit t))
+	      (re-search-forward "\\_<\\(module\\|export\\|import\\)\\_>"
+				 limit t))
     (goto-char (match-end 1))
     (let (name-bounds pos beg end
 		      module-names)	; A list of conses of start and end
@@ -2085,8 +2173,7 @@ casts and declarations are fontified.  Used on level 2 and higher."
 	     ((save-excursion
 		(when (equal (match-string-no-properties 1) "export")
 		  (c-forward-syntactic-ws limit)
-		  (re-search-forward "\\=\\(module\\)\\>\\(?:[^_$]\\|$\\)"
-				     limit t))
+		  (re-search-forward "\\=\\_<\\(module\\)\\_>" limit t))
 		(and (equal (match-string-no-properties 1) "module")
 		     (< (point) limit)
 		     (progn (c-forward-syntactic-ws limit)
@@ -2105,8 +2192,7 @@ casts and declarations are fontified.  Used on level 2 and higher."
 	     ((save-excursion
 		(when (equal (match-string-no-properties 1) "export")
 		  (c-forward-syntactic-ws limit)
-		  (re-search-forward "\\=\\(import\\)\\>\\(?:[^_$]\\|$\\)"
-				     limit t))
+		  (re-search-forward "\\=\\_<\\(import\\)\\_>" limit t))
 		(and (equal (match-string-no-properties 1) "import")
 		     (< (point) limit)
 		     (progn (c-forward-syntactic-ws limit)
@@ -2141,7 +2227,7 @@ casts and declarations are fontified.  Used on level 2 and higher."
 		    (c-put-font-lock-face
 		     (1+ beg) (if end (1- end) (point)) font-lock-string-face)
 		  (c-put-font-lock-face
-		   beg (or end (point)) font-lock-string-face))
+		   beg (or end (point)) 'font-lock-string-face))
 		(c-forward-syntactic-ws limit)
 		t)
 	       (t nil)))
@@ -2181,9 +2267,9 @@ casts and declarations are fontified.  Used on level 2 and higher."
 					c-reference-face-name)))
 	    ;; No semicolon, so put warning faces on any delimiters.
 	    (when beg
-	      (c-put-font-lock-face beg (1+ beg) font-lock-warning-face))
+	      (c-put-font-lock-face beg (1+ beg) 'font-lock-warning-face))
 	    (when end
-	      (c-put-font-lock-face (1- end) end font-lock-warning-face))))))))
+	      (c-put-font-lock-face (1- end) end 'font-lock-warning-face))))))))
 
 (c-lang-defconst c-simple-decl-matchers
   "Simple font lock matchers for types and declarations.  These are used
@@ -2227,7 +2313,7 @@ on level 2 only and so aren't combined with `c-complex-decl-matchers'."
 				(regexp-opt-depth prefix-re)
 				(c-lang-const c-simple-ws-depth))))
 	    `((,(c-make-font-lock-search-function
-		 (concat "\\<\\(" prefix-re "\\)" ; 1
+		 (concat "\\_<\\(" prefix-re "\\)" ; 1
 			 (c-lang-const c-simple-ws) "+"
 			 (concat "\\("	; 2 + prefix-re + c-simple-ws
 				 (c-lang-const c-symbol-key)
@@ -2243,9 +2329,7 @@ on level 2 only and so aren't combined with `c-complex-decl-matchers'."
       ;; Fontify special declarations that lack a type.
       ,@(when (c-lang-const c-typeless-decl-kwds)
 	  `((,(c-make-font-lock-search-function
-	       (concat "\\<\\("
-		       (regexp-opt (c-lang-const c-typeless-decl-kwds))
-		       "\\)\\>")
+	       (regexp-opt (c-lang-const c-typeless-decl-kwds) 'symbols)
 	       '((c-font-lock-declarators limit t nil nil)
 		 (save-match-data
 		   (goto-char (match-end 1))
@@ -2254,7 +2338,12 @@ on level 2 only and so aren't combined with `c-complex-decl-matchers'."
 
       ;; Fontify generic colon labels in languages that support them.
       ,@(when (c-lang-const c-recognize-colon-labels)
-	  '(c-font-lock-labels))))
+	  '(c-font-lock-labels))
+
+      ;; Maybe fontify identifiers containing a dollar sign with
+      ;; `font-lock-warning-face'.
+      ,@(when (c-lang-const c-dollar-in-ids)
+	  `(c-font-lock-ids-with-dollar))))
 
 (c-lang-defconst c-complex-decl-matchers
   "Complex font lock matchers for types and declarations.  Used on level
@@ -2316,21 +2405,28 @@ on level 2 only and so aren't combined with `c-complex-decl-matchers'."
 
       ;; Fontify basic types.
       ,(let ((re (c-make-keywords-re nil
-		   (c-lang-const c-primitive-type-kwds))))
+		   (c--delete-duplicates
+		    (append (c-lang-const c-primitive-type-kwds)
+			    (c-lang-const c-type-with-paren-kwds))
+		    :test #'equal))))
 	 (if (c-major-mode-is 'pike-mode)
 	     ;; No symbol is a keyword after "->" in Pike.
 	     `(,(concat "\\(\\=.?\\|[^>]\\|[^-]>\\)"
-			"\\<\\(" re "\\)\\>")
+			"\\_<\\(" re "\\)\\_>")
 	       2 font-lock-type-face)
-	   `(,(concat "\\<\\(" re "\\)\\>")
+	   `(,(concat "\\_<\\(" re "\\)\\_>")
 	     1 'font-lock-type-face)))
       ;; Fontify the type in C++ "new" expressions.
       ,@(when (c-major-mode-is 'c++-mode)
 	  ;; This pattern is a probably a "(MATCHER . ANCHORED-HIGHLIGHTER)"
 	  ;; (see Elisp page "Search-based Fontification").
-	  '(("\\<new\\>"
+	  `(("\\_<new\\_>"
 	     (c-font-lock-c++-new))))
-      ))
+
+      ;; Maybe fontify identifiers containing a dollar sign with
+      ;; `font-lock-warning-face'.
+      ,@(when (c-lang-const c-dollar-in-ids)
+	  `(c-font-lock-ids-with-dollar))))
 
 (defun c-font-lock-labels (limit)
   ;; Fontify all statement labels from the point to LIMIT.  Assumes
@@ -2393,7 +2489,7 @@ on level 2 only and so aren't combined with `c-complex-decl-matchers'."
 generic casts and declarations are fontified.  Used on level 2 and
 higher."
 
-  t `(,@(when (c-lang-const c-brace-list-decl-kwds)
+  t `(,@(when (c-lang-const c-enum-list-kwds)
       ;; Fontify the remaining identifiers inside an enum list when we start
       ;; inside it.
 	  '(c-font-lock-enum-tail
@@ -2416,7 +2512,7 @@ higher."
 			(c-make-keywords-re nil
 			  (c-lang-const c-before-label-kwds))))
 		  `(list
-		    ,(concat "\\<\\(" c-before-label-re "\\)\\>"
+		    ,(concat "\\_<\\(" c-before-label-re "\\)\\_>"
 			     "\\s *"
 			     "\\("	; identifier-offset
 			     (c-lang-const c-symbol-key)
@@ -2429,29 +2525,29 @@ higher."
 		    (c-lang-const c-ref-list-kwds)
 		    (c-lang-const c-colon-type-list-kwds))
 	    `((,(c-make-font-lock-BO-decl-search-function
-		 (concat "\\<\\("
+		 (concat "\\_<\\("
 			 (c-make-keywords-re nil
 			   (append (c-lang-const c-type-list-kwds)
 				   (c-lang-const c-ref-list-kwds)
 				   (c-lang-const c-colon-type-list-kwds)))
-			 "\\)\\>")
+			 "\\)\\_>")
 		 '((c-fontify-types-and-refs ((c-promote-possible-types t))
 		     (c-forward-keyword-clause 1)
 		     (if (> (point) limit) (goto-char limit))))))))
 
 	,@(when (c-lang-const c-paren-type-kwds)
 	    `((,(c-make-font-lock-search-function
-		 (concat "\\<\\("
+		 (concat "\\_<\\("
 			 (c-make-keywords-re nil
 			   (c-lang-const c-paren-type-kwds))
-			 "\\)\\>")
+			 "\\)\\_>")
 		 '((c-fontify-types-and-refs ((c-promote-possible-types t))
 		     (c-forward-keyword-clause 1)
 		     (if (> (point) limit) (goto-char limit))))))))
 
 	,@(when (c-major-mode-is 'java-mode)
-	    '((eval . (list "\\<\\(@[a-zA-Z0-9]+\\)\\>" 1 c-annotation-face))))
-      ))
+	    '((eval . (list "\\_<\\(@[a-zA-Z0-9]+\\)\\_>" 1 c-annotation-face))))
+	))
 
 (c-lang-defconst c-matchers-1
   t (c-lang-const c-cpp-matchers))
@@ -2489,9 +2585,13 @@ higher."
   (let* ((doc-keywords (c-get-doc-comment-style))
 	 (list (nconc (c--mapcan
 		       (lambda (doc-style)
-			 (let ((sym (intern
-				     (concat (symbol-name doc-style)
-					     "-font-lock-keywords"))))
+			 (let ((sym
+				;; Guard `intern' from potentially
+				;; malicious shorthands.
+				(let (read-symbol-shorthands)
+				  (intern
+				   (concat (symbol-name doc-style)
+					   "-font-lock-keywords")))))
 			   (cond ((fboundp sym)
 				  (funcall sym))
 				 ((boundp sym)
@@ -2623,7 +2723,9 @@ need for `c-font-lock-extra-types'.")
   ;; prevent a repeat invocation.  See elisp/lispref page "Search-based
   ;; fontification".
   (let (pos)
-    (while (c-syntactic-re-search-forward c-using-key limit 'end)
+    (while
+	(and (< (point) limit)
+	     (c-syntactic-re-search-forward c-using-key limit 'end))
       (while  ; Do one declarator of a comma separated list, each time around.
 	  (progn
 	    (c-forward-syntactic-ws)
@@ -2643,9 +2745,7 @@ need for `c-font-lock-extra-types'.")
 			   'same)
 		       (looking-at c-colon-type-list-re)))
 		;; Inherited protected member: leave unfontified
-		)
-	       (t (goto-char pos)
-		  (c-font-lock-declarators limit nil c-label-face-name nil)))
+		))
 	      (eq (char-after) ?,)))
 	(forward-char)))		; over the comma.
     nil))

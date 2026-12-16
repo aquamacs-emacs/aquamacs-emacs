@@ -1,6 +1,6 @@
 ;;; erc-join.el --- autojoin channels on connect and reconnects  -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2002-2004, 2006-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2002-2004, 2006-2026 Free Software Foundation, Inc.
 
 ;; Author: Alex Schroeder <alex@gnu.org>
 ;; Maintainer: Amin Bandali <bandali@gnu.org>, F. Jason Park <jp@neverwas.me>
@@ -44,11 +44,23 @@
   ((add-hook 'erc-after-connect #'erc-autojoin-channels)
    (add-hook 'erc-nickserv-identified-hook #'erc-autojoin-after-ident)
    (add-hook 'erc-server-JOIN-functions #'erc-autojoin-add)
-   (add-hook 'erc-server-PART-functions #'erc-autojoin-remove))
+   (add-hook 'erc-server-PART-functions #'erc-autojoin-remove)
+   (add-hook 'erc-server-405-functions #'erc-join--remove-requested-channel)
+   (add-hook 'erc-server-471-functions #'erc-join--remove-requested-channel)
+   (add-hook 'erc-server-473-functions #'erc-join--remove-requested-channel)
+   (add-hook 'erc-server-474-functions #'erc-join--remove-requested-channel)
+   (add-hook 'erc-server-475-functions #'erc-join--remove-requested-channel))
   ((remove-hook 'erc-after-connect #'erc-autojoin-channels)
    (remove-hook 'erc-nickserv-identified-hook #'erc-autojoin-after-ident)
    (remove-hook 'erc-server-JOIN-functions #'erc-autojoin-add)
-   (remove-hook 'erc-server-PART-functions #'erc-autojoin-remove)))
+   (remove-hook 'erc-server-PART-functions #'erc-autojoin-remove)
+   (remove-hook 'erc-server-405-functions #'erc-join--remove-requested-channel)
+   (remove-hook 'erc-server-471-functions #'erc-join--remove-requested-channel)
+   (remove-hook 'erc-server-473-functions #'erc-join--remove-requested-channel)
+   (remove-hook 'erc-server-474-functions #'erc-join--remove-requested-channel)
+   (remove-hook 'erc-server-475-functions #'erc-join--remove-requested-channel)
+   (erc-buffer-do (lambda ()
+                    (kill-local-variable 'erc-join--requested-channels)))))
 
 (defcustom erc-autojoin-channels-alist nil
   "Alist of channels to autojoin on IRC networks.
@@ -78,10 +90,11 @@ keeps track of what channels you are on, and will join them
 again when you get disconnected.  When you restart Emacs, however,
 those changes are lost, and the customization you saved the last
 time is used again."
-  :type '(repeat (cons :tag "Server"
-		       (regexp :tag "Name")
-		       (repeat :tag "Channels"
-			       (string :tag "Name")))))
+  :type '(alist :options (Libera.Chat)
+                :key-type (choice :tag "Server"
+                                  (symbol :tag "Network")
+                                  (regexp :tag "Host or domain"))
+                :value-type (repeat :tag "Channels" (string :tag "Name"))))
 
 (defcustom erc-autojoin-timing 'connect
   "When ERC should attempt to autojoin a channel.
@@ -111,19 +124,21 @@ servers, presumably in the same domain."
 
 (defvar-local erc--autojoin-timer nil)
 
-(defun erc-autojoin-channels-delayed (server nick buffer)
-  "Attempt to autojoin channels.
-This is called from a timer set up by `erc-autojoin-channels'."
-  (if erc--autojoin-timer
-      (setq erc--autojoin-timer
-	    (cancel-timer erc--autojoin-timer)))
-  (with-current-buffer buffer
-    ;; Don't kick of another delayed autojoin or try to wait for
-    ;; another ident response:
-    (let ((erc-autojoin-delay -1)
-	  (erc-autojoin-timing 'connect))
+(defun erc-autojoin-channels-delayed (_ _ buffer)
+  "Attempt to autojoin channels in a server BUFFER.
+Expect to run on a timer after `erc-autojoin-delay' seconds when
+`erc-autojoin-timing' is the symbol `ident'."
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (cl-assert (erc--server-buffer-p))
+      (when erc--autojoin-timer
+        (cancel-timer erc--autojoin-timer)
+        (setq erc--autojoin-timer nil))
+      ;; This log message is likely supposed to indicate that
+      ;; `erc-nickserv-identified-hook' did not yet run, assuming the
+      ;; services module is active.
       (erc-log "Delayed autojoin started (no ident success detected yet)")
-      (erc-autojoin-channels server nick))))
+      (erc-autojoin--join))))
 
 (defun erc-autojoin-server-match (candidate)
   "Match the current network ID or server against CANDIDATE.
@@ -137,20 +152,47 @@ network or a network ID).  Return nil on failure."
       (string-match-p candidate (or erc-server-announced-name
                                     erc-session-server)))))
 
+(defvar-local erc-join--requested-channels nil
+  "List of channels for which an outgoing JOIN was sent.")
+
+;; Assume users will update their `erc-autojoin-channels-alist' when
+;; encountering errors, like a 475 ERR_BADCHANNELKEY.
+(defun erc-join--remove-requested-channel (_ parsed)
+  "Remove channel from `erc-join--requested-channels'."
+  (when-let* ((channel (cadr (erc-response.command-args parsed)))
+              ((member channel erc-join--requested-channels)))
+    (setq erc-join--requested-channels
+          (delete channel erc-join--requested-channels)))
+  nil)
+
+(cl-defmethod erc--server-determine-join-display-context
+  (channel alist &context (erc-autojoin-mode (eql t)))
+  "Add item to `erc-display-context' ALIST if CHANNEL was autojoined."
+  (when (member channel erc-join--requested-channels)
+    (setq erc-join--requested-channels
+          (delete channel erc-join--requested-channels))
+    (push (cons 'erc-autojoin-mode channel) alist))
+  (cl-call-next-method channel alist))
+
 (defun erc-autojoin--join ()
   ;; This is called in the server buffer
   (pcase-dolist (`(,name . ,channels) erc-autojoin-channels-alist)
-    (when-let ((match (erc-autojoin-server-match name)))
+    (when-let* ((match (erc-autojoin-server-match name)))
       (dolist (chan channels)
         (let ((buf (erc-get-buffer chan erc-server-process)))
           (unless (and buf (with-current-buffer buf
                              (erc--current-buffer-joined-p)))
+            (push chan erc-join--requested-channels)
             (erc-server-join-channel nil chan)))))))
 
 (defun erc-autojoin-after-ident (_network _nick)
   "Autojoin channels in `erc-autojoin-channels-alist'.
-This function is run from `erc-nickserv-identified-hook'."
+Expect to run in a server buffer on `erc-nickserv-identified-hook' after
+services has authenticated the client."
   (when (eq erc-autojoin-timing 'ident)
+    (when erc--autojoin-timer
+      (cancel-timer erc--autojoin-timer)
+      (setq erc--autojoin-timer nil))
     (erc-autojoin--join)))
 
 (defun erc-autojoin-channels (server nick)

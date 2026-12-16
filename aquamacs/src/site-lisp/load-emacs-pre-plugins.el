@@ -1,4 +1,4 @@
-;; load-emacs-pre-plugins
+;; load-emacs-pre-plugins  -*- lexical-binding: nil -*-
 ;; this realized as separate package
 ;; so it the plugins won't be loaded twice
 

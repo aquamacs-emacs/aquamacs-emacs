@@ -1,4 +1,4 @@
-;; Aquamacs Editing Helper
+;; Aquamacs Editing Helper  -*- lexical-binding: nil -*-
 ;; some editing functions for Aquamacs
  
 ;; Author: David Reitter, david.reitter@gmail.com

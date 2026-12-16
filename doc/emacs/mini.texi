@@ -1,6 +1,5 @@
-@c -*- coding: utf-8 -*-
 @c This is part of the Emacs manual.
-@c Copyright (C) 1985--1987, 1993--1995, 1997, 2000--2024 Free Software
+@c Copyright (C) 1985--1987, 1993--1995, 1997, 2000--2026 Free Software
 @c Foundation, Inc.
 @c See file emacs.texi for copying conditions.
 @node Minibuffer
@@ -277,9 +276,11 @@ can fill in the rest, or some of it, based on what was typed so far.
 @key{RET}, and @key{SPC}) are rebound in the minibuffer to special
 completion commands (@pxref{Completion Commands}).  These commands
 attempt to complete the text in the minibuffer, based on a set of
-@dfn{completion alternatives} provided by the command that requested
-the argument.  You can usually type @kbd{?} to see a list of
-completion alternatives.
+@dfn{completion alternatives} provided by the command that requested the
+argument.  You can usually type @kbd{?} to have Emacs pop up a buffer
+(named @samp{*Completions*}) displaying the relevant completion
+alternatives.  As described in more detail below, you can navigate this
+buffer and choose the desired completion from it.
 
   Although completion is usually done in the minibuffer, the feature
 is sometimes available in ordinary buffers too.  @xref{Symbol
@@ -337,23 +338,54 @@ at the end of the minibuffer, so that the minibuffer contains
 @node Completion Commands
 @subsection Completion Commands
 
-  Here is a list of the completion commands defined in the minibuffer
-when completion is allowed.
+  Here is a list of the completion commands defined in the minibuffer or
+the completions buffer when completion is available.
 
 @table @kbd
 @item @key{TAB}
 Complete the text in the minibuffer as much as possible; if unable to
-complete, display a list of possible completions
-(@code{minibuffer-complete}).
+complete, display a list of possible completions.
 @item @key{SPC}
-Complete up to one word from the minibuffer text before point
-(@code{minibuffer-complete-word}).  This command is not available for
-arguments that often include spaces, such as file names.
+Complete up to one word from the minibuffer text before point.
+@item C-x @key{UP}
+Complete the text in the minibuffer using minibuffer history.
+@item C-x @key{DOWN}
+Complete the text in the minibuffer using minibuffer defaults.
 @item @key{RET}
 Submit the text in the minibuffer as the argument, possibly completing
-first (@code{minibuffer-complete-and-exit}).  @xref{Completion Exit}.
+first.  @xref{Completion Exit}.
 @item ?
-Display a list of completions (@code{minibuffer-completion-help}).
+Display a list of completions and a few useful key bindings
+(@code{minibuffer-completion-help}).
+@item M-@key{DOWN}
+@itemx M-@key{UP}
+Navigate through the list of completions.
+@item M-v
+@itemx M-g M-c
+@itemx @key{PageUp}
+@itemx @key{prior}
+While in the minibuffer, select the window showing the completion list.
+@item @key{RET}
+In the completions buffer, choose the completion at point.
+@item mouse-1
+@itemx mouse-2
+In the completions buffer, choose the completion at mouse click.
+@item @key{TAB}
+@itemx n
+In the completions buffer, move to the following completion candidate.
+@item S-@key{TAB}
+@itemx p
+In the completions buffer, move to the previous completion candidate.
+@item @key{RIGHT}
+@itemx @key{LEFT}
+In the completions buffer, navigate column-wise through the completion list.
+@item @key{DOWN}
+@itemx @key{UP}
+In the completions buffer, navigate line-wise through the completion list.
+@item q
+Quit the completions window and switch to the minibuffer window.
+@item z
+Kill the completions buffer and delete the window showing it.
 @end table
 
 @kindex TAB @r{(completion)}
@@ -371,17 +403,18 @@ are chosen.
 @samp{auto-f} in the minibuffer and type @key{SPC}, it finds that the
 completion is @samp{auto-fill-mode}, but it only inserts @samp{ill-},
 giving @samp{auto-fill-}.  Another @key{SPC} at this point completes
-all the way to @samp{auto-fill-mode}.
+all the way to @samp{auto-fill-mode}.  This command is not available for
+arguments that often include spaces, such as file names.
 
 @kindex ? @r{(completion)}
 @cindex completion list
-  If @key{TAB} or @key{SPC} is unable to complete, it displays a list
-of matching completion alternatives (if there are any) in another
-window.  You can display the same list with @kbd{?}
-(@code{minibuffer-completion-help}).  The following commands can be
-used with the completion list:
+  If @key{TAB} or @key{SPC} is unable to complete, it displays in
+another window a list of matching completion alternatives (if there are
+any) and a few useful commands to select a completion candidate.  You
+can display the same completion list and help with @kbd{?}
+(@code{minibuffer-completion-help}).  The following commands can be used
+with the completion list:
 
-@table @kbd
 @vindex minibuffer-completion-auto-choose
 @kindex M-DOWN
 @kindex M-UP
@@ -389,26 +422,26 @@ used with the completion list:
 @findex minibuffer-next-completion
 @findex minibuffer-previous-completion
 @findex minibuffer-choose-completion
-@item M-@key{DOWN}
-@itemx M-@key{UP}
-While in the minibuffer, @kbd{M-@key{DOWN}}
-(@code{minibuffer-next-completion} and @kbd{M-@key{UP}}
-(@code{minibuffer-previous-completion}) navigate through the
-completions and displayed in the completions buffer.  When
-@code{minibuffer-completion-auto-choose} is non-@code{nil} (which is
-the default), using these commands also inserts the current completion
-candidate into the minibuffer.  If
-@code{minibuffer-completion-auto-choose} is @code{nil}, you can use
-the @kbd{M-@key{RET}} command (@code{minibuffer-choose-completion}) to
-insert the completion candidates into the minibuffer.  By default,
-that exits the minibuffer, but with a prefix argument, @kbd{C-u
-M-@key{RET}} inserts the currently active candidate without exiting
-the minibuffer.
+@findex minibuffer-complete-and-exit
+While in the minibuffer or in the completion list buffer,
+@kbd{M-@key{DOWN}} (@code{minibuffer-next-completion}) and
+@kbd{M-@key{UP}} (@code{minibuffer-previous-completion}) navigate
+through the completions displayed in the completions buffer.  These
+commands are sensitive to the completion list format: they move point
+column-wise when the value of @code{completions-format} is
+@code{horizontal} and line-wise when its value is @code{vertical}
+(@pxref{Completion Options}).  If you set
+@code{minibuffer-completion-auto-choose} to non-@code{nil}, using these
+commands also inserts the current completion candidate into the
+minibuffer.  You can use @kbd{M-@key{RET}}
+(@code{minibuffer-choose-completion}) or @kbd{@key{RET}}
+(@code{minibuffer-complete-and-exit}) to choose the selected completion
+candidate.  By default, these commands exit the minibuffer, but with a
+prefix argument (that is, @kbd{C-u M-@key{RET}} or @kbd{C-u @key{RET}})
+they insert the currently selected candidate into the minibuffer without
+exiting it.
 
 @findex switch-to-completions
-@item M-v
-@itemx @key{PageUp}
-@itemx @key{prior}
 Typing @kbd{M-v}, while in the minibuffer, selects the window showing
 the completion list (@code{switch-to-completions}).  This paves the
 way for using the commands below.  @key{PageUp}, @key{prior} and
@@ -416,39 +449,71 @@ way for using the commands below.  @key{PageUp}, @key{prior} and
 ways (@pxref{Windows}).
 
 @findex choose-completion
-@item @key{RET}
-@itemx mouse-1
-@itemx mouse-2
-While in the completion list buffer, this chooses the completion at
-point (@code{choose-completion}).  With a prefix argument, @kbd{C-u
-@key{RET}} inserts the completion at point into the minibuffer, but
-doesn't exit the minibuffer---thus, you can change your mind and
-choose another candidate.
+While in the completion list buffer, @kbd{@key{RET}} chooses the completion
+candidate at point (@code{choose-completion}) and @kbd{mouse-1} and
+@kbd{mouse-2} choose the completion at mouse click.  With a prefix
+argument, @kbd{C-u @key{RET}} inserts the completion at point into the
+minibuffer, but doesn't exit the minibuffer---thus, you can change your
+mind and choose another candidate.
 
 @findex next-completion
-@item @key{TAB}
-@item @key{RIGHT}
-@item @key{n}
-While in the completion list buffer, these keys move point to the
-following completion alternative (@code{next-completion}).
-
 @findex previous-completion
-@item @key{S-TAB}
-@item @key{LEFT}
-@item @key{p}
-While in the completion list buffer, these keys move point to the
-previous completion alternative (@code{previous-completion}).
+While in the completion list buffer, you can use @kbd{@key{TAB}} or
+@kbd{n} to move point to the following completion candidate
+(@code{next-completion}) and @kbd{S-@key{TAB}} or @kbd{p} to move point
+to the previous completion alternative (@code{previous-completion}).
+Like @kbd{M-@key{DOWN}} and @kbd{M-@key{UP}}, these commands are also
+sensitive to the completion list format.
+
+@findex next-column-completion
+@findex next-line-completion
+@findex previous-column-completion
+@findex previous-line-completion
+In contrast, @kbd{@key{RIGHT}} (@code{next-column-completion}) and
+@kbd{@key{LEFT}} (@code{previous-column-completion}) always move point
+column-wise, regardless of the completion list format.  Likewise,
+@kbd{@key{DOWN}} (@code{next-line-completion}) and @kbd{@key{UP}}
+(@code{previous-line-completion}) always move point line-wise.
+
+  All of these movement commands (and also @kbd{M-@key{DOWN}} and
+@kbd{M-@key{UP}}) accept a numeric prefix argument @var{n}, which makes
+point move to the @var{n}th following or preceding completion candidate.
+
+@findex minibuffer-complete-history
+@findex minibuffer-complete-defaults
+@kindex C-x UP @r{(completion)}
+@kindex C-x DOWN @r{(completion)}
+You can also complete using the history of minibuffer inputs for the
+command which prompted you.  @kbd{C-x @key{UP}}
+(@code{minibuffer-complete-history}) works like @kbd{@key{TAB}}, but
+completes using minibuffer history instead of the usual completion
+candidates.  A similar command @kbd{C-x @key{DOWN}}
+(@code{minibuffer-complete-defaults}) completes using the default input
+items provided by the prompting command.
 
 @findex quit-window
-@item @kbd{q}
-While in the completion list buffer, this quits the window showing it
-and selects the window showing the minibuffer (@code{quit-window}).
-
 @findex kill-current-buffer
-@item @kbd{z}
-While in the completion list buffer, kill it and delete the window
-showing it (@code{kill-current-buffer}).
-@end table
+Finally, @kbd{q} quits the window showing it and selects the window
+showing the minibuffer (@code{quit-window}), and @kbd{z} kills the
+completion buffer and delete the window showing it
+(@code{kill-current-buffer}).
+
+@vindex minibuffer-visible-completions
+  If the variable @code{minibuffer-visible-completions} is customized to
+the value @code{t}, it changes the commands bound to the arrow keys:
+instead of moving in the minibuffer, they move between completion
+candidates, like meta-arrow keys do by default (but note that, just as
+when the window showing the completion list is selected, here too,
+@kbd{@key{RIGHT}} and @kbd{@key{LEFT}} only move point column-wise and
+@kbd{@key{DOWN}} and @kbd{@key{UP}} only move point line-wise,
+regardless of the completion list format).  Similarly, @kbd{@key{RET}}
+selects the current candidate, like @kbd{M-@key{RET}} does normally.
+@code{C-g} hides the completion window, but leaves the minibuffer
+active, so you can continue typing at the prompt.  If the value of this
+variable is @code{up-down}, only the @kbd{@key{UP}} and @kbd{@key{DOWN}}
+arrow keys move point between completion candidates, while
+@kbd{@key{RIGHT}} and @kbd{@key{LEFT}} move point in the minibuffer
+window.
 
 @node Completion Exit
 @subsection Completion Exit
@@ -533,8 +598,14 @@ falls back on the next style.
 
 @vindex completion-styles
   The list variable @code{completion-styles} specifies the completion
-styles to use.  Each list element is the name of a completion style (a
-Lisp symbol).  The available style symbols are stored in the variable
+styles to use.  Each list element is either the name of a completion
+style (a Lisp symbol) or a list starting with the name of a completion
+style followed by @code{let}-style list of bindings which will be in
+effect for that completion style.  Multiple elements of
+@code{completion-styles} can name the same completion style with
+different variable bindings.
+
+The available style symbols are stored in the variable
 @code{completion-styles-alist} (@pxref{Completion Variables,,, elisp,
 The Emacs Lisp Reference Manual}).  The default completion styles are
 (in order):
@@ -558,6 +629,12 @@ separately.  (For example, when completing command names,
 Furthermore, a @samp{*} in the minibuffer text is treated as a
 @dfn{wildcard}---it matches any string of characters at the
 corresponding position in the completion alternative.
+
+@vindex completion-pcm-leading-wildcard
+If @code{completion-pcm-leading-wildcard} is set to @code{t}, this style
+always acts as if a @dfn{wildcard} is present at the start of each word
+in the minibuffer text, similar to the @code{substring} style.  For
+example, @samp{l-ode} will complete to @samp{emacs-lisp-mode}.
 
 @item emacs22
 @cindex @code{emacs22}, completion style
@@ -696,22 +773,57 @@ in a cyclic manner.  If you give @code{completion-cycle-threshold} a
 numeric value @var{n}, completion commands switch to this cycling
 behavior only when there are @var{n} or fewer alternatives.
 
-@vindex completions-format
-  When displaying completions, Emacs will normally pop up a new buffer
-to display the completions.  The completions will by default be sorted
-horizontally, using as many columns as will fit in the window-width,
-but this can be changed by customizing the @code{completions-format}
-user option.  If its value is @code{vertical}, Emacs will sort the
-completions vertically instead, and if it's @code{one-column}, Emacs
-will use just one column.
-
 @vindex completions-sort
-  The @code{completions-sort} user option controls the order in which
-the completions are sorted in the @samp{*Completions*} buffer.  The
-default is @code{alphabetical}, which sorts in alphabetical order.
-The value @code{nil} disables sorting.  The value can also be a
-function, which will be called with the list of completions, and
-should return the list in the desired order.
+  The user option @code{completions-sort} controls the order in which
+the completions are sorted in the @samp{*Completions*} buffer.  With the
+default value @code{alphabetical}, the completions are displayed in
+alphabetical order.  The value @code{nil} disables sorting; the value
+@code{historical} sorts alphabetically first, and then rearranges
+according to the order of the candidates in the minibuffer history.  The
+value can also be a function, which will be called with the list of
+completions, and should return the list in the desired order.
+
+@vindex completions-format
+  By default, the @samp{*Completions*} buffer lists the sorted
+completions horizontally (that is, from left to right across the columns
+and continuing to the next line below), using as many columns as will
+fit in the window-width.  You can change this by customizing the user
+option @code{completions-format}.  If its value is @code{vertical}, the
+@samp{*Completions*} buffer lists the sorted completions vertically
+(that is, within each column and continuing with the next column to the
+left), and with the value @code{one-column}, all completions appear in a
+single column.@footnote{If a completion candidate is too long for more
+than one column to fit in the window, or it there are three or less
+candidates, all completions appear in a single column even if the value
+of @code{completions-format} is @code{horizontal} or @code{vertical}.}
+
+@vindex completion-auto-wrap
+  When point is on the last completion candidate, typing a key that
+moves point to the next candidate (according to the sorting order of
+current format) ``wraps around'' by default, that is, moves point to the
+first candidate in the completions buffer.  Likewise, when point is on
+the first candidate, typing a key to move to the previous candidate puts
+point on the last candidate in the buffer.  You can suppress this
+wrapping around by customizing the user option
+@code{completion-auto-wrap} to @code{nil}; then typing @kbd{@key{TAB}}
+or @kbd{n} on the last candidate, or typing @kbd{S-@key{TAB}} or @kbd{p}
+on the first candidate, does not move point.
+
+With the arrow keys, the wrapping behavior depends on the completions
+format in use.  In the horizontal format, you can use @kbd{@key{RIGHT}}
+and @kbd{@key{LEFT}}, and in the vertical format @kbd{@key{DOWN}} and
+@kbd{@key{UP}}, exactly like the format-sensitive keys for moving
+between completion candidates in the sorting order, and with the same
+wrapping behavior.  In contrast, in the horizontal format
+@kbd{@key{DOWN}} and @kbd{@key{UP}} move---and wrap, if wrapping is
+enabled---only within the current column of completions, and in the
+vertical format @kbd{@key{RIGHT}} and @kbd{@key{LEFT}} move (and wrap,
+if enabled) only within the current line of completions.@footnote{If the
+completions buffer contains only single column even in the horizontal or
+vertical format, then both the format-sensitive keys and the arrow keys
+move point to the next (respectively, previous) candidate, wrapping only
+at the last (respectively, first) candidate, if the value of
+@code{completion-auto-wrap} is non-@code{nil}.}
 
 @vindex completions-max-height
   When @code{completions-max-height} is non-@code{nil}, it limits the
@@ -789,13 +901,15 @@ minibuffer, replacing its existing contents.  Typing @kbd{M-n}
 list in the opposite direction, fetching later entries into the
 minibuffer.
 
+@cindex future history
   If you type @kbd{M-n} in the minibuffer when there are no later
 entries in the minibuffer history (e.g., if you haven't previously
 typed @kbd{M-p}), Emacs tries fetching from a list of default
 arguments: values that you are likely to enter.  You can think of this
-as moving through the ``future history''.
+as moving through the @dfn{future history}.  Searching forward through
+minibuffer history (@pxref{Isearch Minibuffer}) includes the ``future
+history'' as well.
 
-@cindex future history for file names
 @cindex minibuffer defaults for file names
 @vindex file-name-at-point-functions
   The ``future history'' for file names includes several possible
@@ -842,8 +956,8 @@ though they are invoked from the minibuffer.  An upper-case letter in
 the regular expression makes the search case-sensitive (@pxref{Lax
 Search}).
 
-  You can also search through the history using an incremental search.
-@xref{Isearch Minibuffer}.
+  You can also search through the minibuffer history using incremental
+search (@kbd{C-s} and @kbd{C-r}).  @xref{Isearch Minibuffer}.
 
   Emacs keeps separate history lists for several different kinds of
 arguments.  For example, there is a list for file names, used by all
@@ -945,10 +1059,14 @@ action with Emacs until you have submitted the password.
 backwards, removing the last character entered.  @kbd{C-u} deletes
 everything you have typed so far.  @kbd{C-g} quits the password prompt
 (@pxref{Quitting}).  @kbd{C-y} inserts the current kill into the
-password (@pxref{Killing}).  You may type either @key{RET} or
-@key{ESC} to submit the password.  Any other self-inserting character
-key inserts the associated character into the password, and all other
-input is ignored.
+password (@pxref{Killing}).  @key{TAB} toggles the visibility of the
+password.  You may type either @key{RET} or @key{ESC} to submit the
+password.  Any other self-inserting character key inserts the associated
+character into the password, and all other input is ignored.
+
+  There is also an icon in the mode line indicating the password
+visibility.  Clicking @kbd{mouse-1} on it toggles the password
+visibility as well.
 
 @node Yes or No Prompts
 @section Yes or No Prompts
@@ -966,16 +1084,18 @@ and delivers the response.  For example, if you type @kbd{C-x C-w}
 file, Emacs issues a prompt like this:
 
 @smallexample
-File ‘foo.el’ exists; overwrite? (y or n)
+File `foo.el' exists; overwrite? (y or n)
 @end smallexample
 
 @cindex yes or no prompt
+@vindex yes-or-no-prompt
   The second type of yes-or-no query is typically employed if giving
 the wrong answer would have serious consequences; it thus features a
-longer prompt ending with @samp{(yes or no)}.  For example, if you
-invoke @kbd{C-x k} (@code{kill-buffer}) on a file-visiting buffer with
-unsaved changes, Emacs activates the minibuffer with a prompt like
-this:
+longer prompt ending with @samp{(yes or no)} (or the value of
+@code{yes-or-no-prompt} if you've customized that).  For example, if
+you invoke @kbd{C-x k} (@code{kill-buffer}) on a file-visiting buffer
+with unsaved changes, Emacs activates the minibuffer with a prompt
+like this:
 
 @smallexample
 Buffer foo.el modified; kill anyway? (yes or no)

@@ -1,6 +1,6 @@
 /* Test GNU Emacs modules.
 
-Copyright 2015-2024 Free Software Foundation, Inc.
+Copyright 2015-2026 Free Software Foundation, Inc.
 
 This file is part of GNU Emacs.
 
@@ -19,6 +19,12 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include "config.h"
 
+#ifdef WINDOWSNT
+/* We don't want to link against Gnulib to get its console-safe
+   replacement of fprintf.  */
+#undef fprintf
+#endif
+
 #undef NDEBUG
 #include <assert.h>
 
@@ -33,9 +39,9 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 #ifdef WINDOWSNT
 /* Cannot include <process.h> because of the local header by the same
    name, sigh.  */
-uintptr_t _beginthread (void (__cdecl *)(void *), unsigned, void *);
+uintptr_t _beginthread (void (__cdecl *) (void *), unsigned, void *);
 # if !defined __x86_64__
-#  define ALIGN_STACK __attribute__((force_align_arg_pointer))
+#  define ALIGN_STACK __attribute__ ((force_align_arg_pointer))
 # endif
 # include <windows.h>	/* for Sleep */
 #else  /* !WINDOWSNT */
@@ -46,6 +52,7 @@ uintptr_t _beginthread (void (__cdecl *)(void *), unsigned, void *);
 #include <gmp.h>
 #include <emacs-module.h>
 
+extern int plugin_is_GPL_compatible;
 int plugin_is_GPL_compatible;
 
 #if INTPTR_MAX <= 0
@@ -107,8 +114,14 @@ Fmod_test_signal (emacs_env *env, ptrdiff_t nargs, emacs_value args[],
 		  void *data)
 {
   assert (env->non_local_exit_check (env) == emacs_funcall_exit_return);
-  env->non_local_exit_signal (env, env->intern (env, "error"),
-			      env->make_integer (env, 56));
+  emacs_value cargs[2] = {
+      env->make_integer (env, 56),
+      env->intern (env, "nil")
+    };
+  env->non_local_exit_signal (
+      env, env->intern (env, "error"),
+      env->funcall (env, env->intern (env, "cons"),
+		    2, cargs));
   return NULL;
 }
 

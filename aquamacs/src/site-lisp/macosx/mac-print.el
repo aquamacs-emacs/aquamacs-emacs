@@ -1,4 +1,4 @@
-; Mac Printing functions
+; Mac Printing functions  -*- lexical-binding: nil -*-
 ;; 
 ;; Author: David Reitter, david.reitter@gmail.com
 ;; Maintainer: David Reitter

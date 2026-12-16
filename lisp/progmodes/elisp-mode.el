@@ -1,6 +1,6 @@
 ;;; elisp-mode.el --- Emacs Lisp mode  -*- lexical-binding:t -*-
 
-;; Copyright (C) 1985-1986, 1999-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1985-1986, 1999-2026 Free Software Foundation, Inc.
 
 ;; Maintainer: emacs-devel@gnu.org
 ;; Keywords: lisp, languages
@@ -40,9 +40,10 @@ It has `lisp-mode-abbrev-table' as its parent."
 
 (defvar emacs-lisp-mode-syntax-table
   (let ((table (make-syntax-table lisp-data-mode-syntax-table)))
-    ;; These are redundant, now.
-    ;;(modify-syntax-entry ?\[ "(]  " table)
-    ;;(modify-syntax-entry ?\] ")[  " table)
+    ;; Remove the "p" flag from the entry of `@' because we use instead
+    ;; `syntax-propertize' to take care of `,@', which is more precise.
+    ;; FIXME: We should maybe do the same in other Lisp modes?  (bug#24542)
+    (modify-syntax-entry ?@ "_" table)
     table)
   "Syntax table used in `emacs-lisp-mode'.")
 
@@ -105,15 +106,6 @@ All commands in `lisp-mode-shared-map' are inherited by this map."
       :help "Go to the start of the current function definition"]
      ["Up List" up-list
       :help "Go one level up and forward"])
-    ("Linting"
-     ["Lint Defun" elint-defun
-      :help "Lint the function at point"]
-     ["Lint Buffer" elint-current-buffer
-      :help "Lint the current buffer"]
-     ["Lint File..." elint-file
-      :help "Lint a file"]
-     ["Lint Directory..." elint-directory
-      :help "Lint a directory"])
     ("Profiling"
      ;; Maybe this should be in a separate submenu from the ELP stuff?
      ["Start Native Profiler..." profiler-start
@@ -221,7 +213,7 @@ All commands in `lisp-mode-shared-map' are inherited by this map."
   (load (byte-compile-dest-file buffer-file-name)))
 
 (declare-function native-compile "comp")
-(declare-function comp-write-bytecode-file "comp")
+(declare-function comp--write-bytecode-file "comp")
 
 (defun emacs-lisp-native-compile ()
   "Native-compile the current buffer's file (if it has changed).
@@ -233,7 +225,7 @@ visited by the current buffer."
          (byte-to-native-output-buffer-file nil)
          (eln (native-compile buffer-file-name)))
     (when eln
-      (comp-write-bytecode-file eln))))
+      (comp--write-bytecode-file eln))))
 
 (defun emacs-lisp-native-compile-and-load ()
   "Native-compile the current buffer's file (if it has changed), then load it.
@@ -245,7 +237,7 @@ Use `emacs-lisp-byte-compile-and-load' in combination with
 `native-comp-jit-compilation' set to t to achieve asynchronous
 native compilation of the current buffer's file."
   (interactive nil emacs-lisp-mode)
-  (when-let ((byte-file (emacs-lisp-native-compile)))
+  (when-let* ((byte-file (emacs-lisp-native-compile)))
     (load (file-name-sans-extension byte-file))))
 
 (defun emacs-lisp-macroexpand ()
@@ -271,6 +263,9 @@ Comments in the form will be lost."
       ;; Empty symbol.
       ("##" (0 (unless (nth 8 (syntax-ppss))
                  (string-to-syntax "_"))))
+      ;; Prevent the @ from becoming part of a following symbol.
+      (",@" (0 (unless (nth 8 (syntax-ppss))
+                 (string-to-syntax "'"))))
       ;; Unicode character names.  (The longest name is 88 characters
       ;; long.)
       ("\\?\\\\N{[-A-Za-z0-9 ]\\{,100\\}}"
@@ -282,6 +277,390 @@ Comments in the form will be lost."
        (1 (unless (save-excursion (nth 8 (syntax-ppss (match-beginning 0))))
             (string-to-syntax "'")))))
      start end)))
+
+(defgroup elisp nil "Emacs Lisp editing support." :version "31.1" :group 'lisp)
+
+(defcustom elisp-fontify-semantically nil
+  "Whether to highlight symbols according to their semantic meaning.
+
+If this is non-nil, `emacs-lisp-mode' uses code analysis to determine
+the role of each symbol and highlight it accordingly.  We call this kind
+of highlighting \"semantic highlighting\".
+
+If `elisp-add-help-echo' is non-nil, also annotate the symbol with the
+`help-echo' text property.  If `cursor-sensor-mode' is enabled, also
+arrange for all occurrences of each local variable to be highlighted
+with the `elisp-variable-at-point' face whenever point is on any of that
+variable's occurrences.
+
+Semantic highlighting works best when you keep your code syntactically
+correct while editing it, for example by using `electric-pair-mode'.
+
+In trusted buffers (see `trusted-content-p'), the code analysis may
+expand some macro calls in your code to analyze the expanded forms.  In
+untrusted buffers, for security reasons, macro-expansion is restricted
+to safe macros only (see `elisp-scope-safe-macro-p').  Hence in
+untrusted buffers the arguments of some macros might not be analyzed,
+and therefore will not be semantically highlighted.
+
+See the function `elisp-scope-analyze-form' for more details about the
+code analysis."
+  :type 'boolean
+  :version "31.1")
+
+(defface elisp-symbol-at-mouse
+  '((((background light)) :background "#fff6d8")
+    (((background dark))  :background "#00422a"))
+  "Face for highlighting the symbol at mouse in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-free-variable
+  '((t :underline t :foreground reset :inherit font-lock-variable-use-face))
+  "Face for highlighting free (special) variables in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-special-variable-declaration '((t :inherit elisp-free-variable))
+  "Face for highlighting free variable declarations in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-condition '((t :foreground "red"))
+  "Face for highlighting `condition-case' conditions in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-major-mode-name
+  '((((background light)) :foreground "#006400")
+    (((background dark))  :foreground "#4ade80"))
+  "Face for highlighting major mode names in Emacs Lisp code.")
+
+(defface elisp-face '((t :inherit font-lock-type-face))
+  "Face for highlighting face names in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-symbol-role
+  '((default :inherit font-lock-function-call-face)
+    (((background light)) :foreground "#00008b")
+    (((background dark))  :foreground "#5c9cff"))
+  "Face for highlighting symbol role names in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-symbol-role-definition
+  '((default :inherit font-lock-function-name-face)
+    (((background light)) :foreground "#00008b")
+    (((background dark))  :foreground "#5c9cff"))
+  "Face for highlighting symbol role definitions in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-function '((t :inherit font-lock-function-call-face))
+  "Face for highlighting function calls in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-non-local-exit '((t :inherit elisp-function :underline "red"))
+  "Face for highlighting calls to functions that do not return."
+  :version "31.1")
+
+(defface elisp-unknown-call
+  '((default :inherit elisp-function)
+    (((background light)) :foreground "#2f4f4f")
+    (((background dark))  :foreground "#7fa9a9"))
+  "Face for highlighting unknown functions/macros in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-macro '((t :inherit font-lock-keyword-face))
+  "Face for highlighting macro calls in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-special-form '((t :inherit elisp-macro))
+  "Face for highlighting special forms in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-throw-tag '((t :inherit font-lock-constant-face))
+  "Face for highlighting `catch'/`throw' tags in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-feature '((t :inherit font-lock-constant-face))
+  "Face for highlighting feature names in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-rx
+  '((((background light)) :foreground "#00008b")
+    (((background dark))  :foreground "#5c9cff"))
+  "Face for highlighting `rx' constructs in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-theme '((t :inherit font-lock-constant-face))
+  "Face for highlighting custom theme names in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-binding-variable
+  '((t :slant italic :inherit font-lock-variable-name-face))
+  "Face for highlighting binding occurrences of variables in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-bound-variable
+  '((t :slant italic :foreground reset :inherit font-lock-variable-use-face))
+  "Face for highlighting bound occurrences of variables in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-shadowing-variable
+  '((t :inherit elisp-binding-variable :underline t))
+  "Face for highlighting local bindings that shadow special variables."
+  :version "31.1")
+
+(defface elisp-shadowed-variable
+  '((t :inherit elisp-bound-variable :underline t))
+  "Face for highlighting special variables that are shadowed by a local binding."
+  :version "31.1")
+
+(defface elisp-variable-at-point '((t :inherit bold))
+  "Face for highlighting (all occurrences of) the variable at point."
+  :version "31.1")
+
+(defface elisp-warning-type '((t :inherit font-lock-type-face))
+  "Face for highlighting byte-compilation warning type names in Emacs Lisp."
+  :version "31.1")
+
+(defface elisp-function-property-declaration '((t :inherit font-lock-variable-use-face))
+  "Face for highlighting function/macro property declaration type names."
+  :version "31.1")
+
+(defface elisp-thing '((t :inherit font-lock-type-face))
+  "Face for highlighting `thing-at-point' \"thing\" names in Emacs Lisp."
+  :version "31.1")
+
+(defface elisp-slot '((t :inherit font-lock-builtin-face))
+  "Face for highlighting EIEIO slot names."
+  :version "31.1")
+
+(defface elisp-widget-type '((t :inherit font-lock-type-face))
+  "Face for highlighting widget type names in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-type '((t :inherit font-lock-type-face))
+  "Face for highlighting object type names in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-group '((t :inherit font-lock-type-face))
+  "Face for highlighting customization group names in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-nnoo-backend '((t :inherit font-lock-type-face))
+  "Face for highlighting `nnoo' backend names in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-ampersand '((t :inherit font-lock-type-face))
+  "Face for highlighting argument list markers, such as `&optional'."
+  :version "31.1")
+
+(defface elisp-constant '((t :inherit font-lock-builtin-face))
+  "Face for highlighting self-evaluating symbols in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-defun '((t :inherit font-lock-function-name-face))
+  "Face for highlighting function definitions in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-defmacro '((t :inherit elisp-defun))
+  "Face for highlighting macro definitions in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-defvar '((t :inherit font-lock-variable-name-face))
+  "Face for highlighting variable definitions in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-defface '((t :inherit font-lock-variable-name-face))
+  "Face for highlighting face definitions in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-icon '((t :inherit font-lock-type-face))
+  "Face for highlighting icon names in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-deficon '((t :inherit elisp-icon))
+  "Face for highlighting icon definitions in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-oclosure '((t :inherit font-lock-type-face))
+  "Face for highlighting OClosure type names in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-defoclosure '((t :inherit elisp-oclosure))
+  "Face for highlighting OClosure type definitions in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-coding '((t :inherit font-lock-type-face))
+  "Face for highlighting coding system names in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-defcoding '((t :inherit elisp-coding))
+  "Face for highlighting coding system definitions in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-charset '((t :inherit font-lock-type-face))
+  "Face for highlighting charset names in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-defcharset '((t :inherit elisp-charset))
+  "Face for highlighting charset definitions in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-completion-category '((t :inherit font-lock-type-face))
+  "Face for highlighting completion category names in Emacs Lisp code."
+  :version "31.1")
+
+(defface elisp-completion-category-definition
+  '((t :inherit elisp-completion-category))
+  "Face for highlighting completion category definitions in Emacs Lisp code."
+  :version "31.1")
+
+(defun elisp-local-references (pos)
+  "Return references to local variable at POS as (BEG . LEN) cons cells."
+  (let (all cur)
+    (save-excursion
+      (goto-char pos)
+      (beginning-of-defun)
+      (elisp-scope-analyze-form
+       (lambda (_role beg _sym id &optional _def)
+         (let* ((end (progn (goto-char beg) (read (current-buffer)) (point)))
+                (len (- end beg)))
+           (when (<= beg pos end) (setq cur id))
+           (when id (setf (alist-get beg all) (list len id)))))))
+    (seq-keep
+     (pcase-lambda (`(,beg ,len ,id)) (when (equal id cur) (cons beg len)))
+     all)))
+
+(defun elisp-highlight-variable (pos)
+  "Highlight variable at POS along with its co-occurrences."
+  (pcase-dolist (`(,beg . ,len) (elisp-local-references pos))
+    (let ((ov (make-overlay beg (+ beg len))))
+      (overlay-put ov 'face 'elisp-variable-at-point)
+      (overlay-put ov 'elisp-highlight-variable t))))
+
+(defun elisp-unhighlight-variable (pos)
+  "Remove variable highlighting across top-level form at POS."
+  (save-excursion
+    (goto-char pos)
+    (beginning-of-defun)
+    (remove-overlays (point) (progn (end-of-defun) (point))
+                     'elisp-highlight-variable t)))
+
+(defun elisp-cursor-sensor (pos)
+  "Return `cursor-sensor-functions' for Emacs Lisp symbol at POS."
+  (list
+   (lambda (_win old dir)
+     (cl-case dir
+       (entered (elisp-highlight-variable pos))
+       (left (elisp-unhighlight-variable old))))))
+
+(defun elisp--function-help-echo (sym &rest _)
+  (when (fboundp sym)
+    (with-temp-buffer
+      (let ((standard-output (current-buffer)))
+        (insert "`" (symbol-name sym) "' is ")
+        (describe-function-1 sym))
+      (buffer-string))))
+
+(defun elisp--help-echo (prop str sym &rest _)
+  (if-let* ((doc (documentation-property sym prop t)))
+      (format "%s `%S'.\n\n%s" str sym doc)
+    str))
+
+(defcustom elisp-add-help-echo t
+  "Whether to add `help-echo' property to symbols while highlighting them.
+This option has effect only if `elisp-fontify-semantically' is non-nil."
+  :version "31.1"
+  :type 'boolean)
+
+(defun elisp--annotate-symbol-with-help-echo (role beg end sym)
+  (put-text-property
+   beg end 'help-echo
+   (when-let* ((hlp (elisp-scope-get-symbol-role-property role :help)))
+     ;; HLP is either a string, or a function that takes SYM as an
+     ;; additional argument on top of the usual WINDOW, OBJECT and POS
+     ;; that `help-echo' functions takes.
+     (if (stringp hlp) hlp
+       (let ((cache 'unset))
+         (lambda (win obj pos)
+           (if (eq cache 'unset)
+               (setq cache (funcall hlp sym win obj pos))
+             cache)))))))
+
+(defvar font-lock-beg)
+(defvar font-lock-end)
+
+(defun elisp-extend-region-to-whole-defuns ()
+  (when elisp-fontify-semantically
+    (let (changed)
+      (when-let* ((new-beg (syntax-ppss-toplevel-pos (syntax-ppss font-lock-beg))))
+        (setq font-lock-beg new-beg changed t))
+      (when-let* ((beg-of-end (syntax-ppss-toplevel-pos (syntax-ppss font-lock-end)))
+                  (new-end (ignore-error scan-error (scan-sexps beg-of-end 1))))
+        (setq font-lock-end new-end changed t))
+      changed)))
+
+(defcustom elisp-fontify-symbol-precedence-function #'ignore
+  "Function that determines the precedence of semantic highlighting.
+
+The function takes two arguments, BEG and END, which are the beginning
+and end positions in the current buffer of a symbol that is about to be
+fontified during semantic highlighting.  The function is called after
+`font-lock-keywords' were already applied.  If the function returns nil,
+then semantic highlighting takes precedence, otherwise the highlighting
+that `font-lock-keywords' applied takes precedence, if any.  By default,
+semantic highlighting takes precedence."
+  :type '(choice
+          (function-item :tag "Prioritize semantic highlighting" ignore)
+          (function-item :tag "Prioritize `font-lock-keywords'" always)
+          (function :tag "Custom function"))
+  :version "31.1")
+
+(defun elisp-fontify-symbol (role beg sym id &optional _def)
+  "Fontify symbol SYM starting at position BEG according to its ROLE.
+
+If `elisp-add-help-echo' is non-nil, also annotate the symbol with the
+`help-echo' text property.  If `cursor-sensor-mode' is enabled and ID is
+non-nil (i.e. SYM is local variable), also annotate the symbol with
+`cursor-sensor-functions' that highlight all occurrences of SYM with the
+same ID whenever point is on this SYM.
+
+For the precise meaning of the arguments of this function, see the
+docstring of `elisp-scope-analyze-form'.  This function is intended for
+use with `elisp-scope-analyze-form' as its CALLBACK argument."
+  (let ((end (progn (goto-char beg) (read (current-buffer)) (point))))
+    (let ((face (elisp-scope-get-symbol-role-property role :face)))
+      (add-face-text-property
+       beg end face
+       (cl-case elisp-fontify-symbol-precedence-function
+         (ignore nil)
+         (always t)
+         (otherwise (funcall elisp-fontify-symbol-precedence-function beg end))))
+      (when elisp-add-help-echo
+        (elisp--annotate-symbol-with-help-echo role beg end sym)
+        (put-text-property beg end 'mouse-face `(,face elisp-symbol-at-mouse)))
+      (when (and id (bound-and-true-p cursor-sensor-mode))
+        (put-text-property
+         beg end 'cursor-sensor-functions (elisp-cursor-sensor beg))))))
+
+(defun elisp-fontify-symbols (end)
+  "Fontify symbols from point to END according to their role in the code."
+  (when elisp-fontify-semantically
+    (while (< (point) end)
+      (ignore-errors (elisp-scope-analyze-form #'elisp-fontify-symbol)))))
+
+(defun elisp-outline-search (&optional bound move backward looking-at)
+  "Don't use leading parens in strings for outline headings."
+  (if looking-at
+      (and (looking-at outline-regexp)
+           (save-excursion (not (nth 8 (syntax-ppss (match-beginning 0))))))
+    (let ((search-success nil))
+      (while (and (setq search-success
+                        (funcall (if backward #'re-search-backward
+                                   #'re-search-forward)
+                                 (concat "^\\(?:" outline-regexp "\\)")
+                                 bound (if move 'move t)))
+                  (save-excursion
+                    (save-match-data
+                      (nth 8 (syntax-ppss (match-beginning 0)))))))
+      search-success)))
 
 (defcustom emacs-lisp-mode-hook nil
   "Hook run when entering Emacs Lisp mode."
@@ -303,25 +682,46 @@ Comments in the form will be lost."
 
 (defun elisp-enable-lexical-binding (&optional interactive)
   "Make the current buffer use `lexical-binding'.
+With a prefix argument \\[universal-argument], make the buffer use
+dynamic binding instead.
+In addition to setting the value of `lexical-binding' in the buffer,
+this function adds the lexbind cookie to the first line of the buffer,
+if it is not already there, so that saving the buffer to its file
+will cause Emacs to use the specified value of `lexical-binding'
+when the file is loaded henceforth.
 INTERACTIVE non-nil means ask the user for confirmation; this
-happens in interactive invocations."
-  (interactive "p")
-  (if lexical-binding
-      (when interactive
-        (message "lexical-binding already enabled!")
-        (ding))
-    (when (or (not interactive)
-              (y-or-n-p (format "Enable lexical-binding in this %s? "
-                                (if buffer-file-name "file" "buffer"))))
-      (setq-local lexical-binding t)
-      (add-file-local-variable-prop-line 'lexical-binding t interactive))))
+happens in interactive invocations.
+When calling from Lisp, use nil or a positive number as the value
+of INTERACTIVE to enable `lexical-binding', a negative number to
+disable it."
+  (interactive "@p")
+  (let* ((disable-lexbind (or (and (numberp interactive)
+                                   (< interactive 0))
+                              (if current-prefix-arg t)))
+         (required-value (not disable-lexbind)))
+    (if (and (local-variable-p 'lexical-binding)
+             (null (xor required-value lexical-binding)))
+        (when interactive
+          (message "lexical-binding already %s!"
+                   (if disable-lexbind "disabled" "enabled"))
+          (ding))
+      (when (or (not interactive)
+                (y-or-n-p (format "%s lexical-binding in this %s? "
+                                  (if disable-lexbind "Disable" "Enable")
+                                  (if buffer-file-name "file" "buffer"))))
+        (setq-local lexical-binding required-value)
+        (add-file-local-variable-prop-line 'lexical-binding required-value
+                                           interactive)))))
 
 (defvar-keymap elisp--dynlex-modeline-map
   "<mode-line> <mouse-1>" #'elisp-enable-lexical-binding)
 
+(defconst elisp-semantic-font-lock-keywords
+  (append lisp-el-font-lock-keywords-2 '((elisp-fontify-symbols))))
+
 ;;;###autoload
 (define-derived-mode emacs-lisp-mode lisp-data-mode
-  `("ELisp"
+  `("Elisp"
     (lexical-binding (:propertize "/l"
                       help-echo "Using lexical-binding mode")
                      (:propertize "/d"
@@ -331,9 +731,10 @@ mouse-1: Enable lexical-binding mode"
 		      mouse-face mode-line-highlight
                       local-map ,elisp--dynlex-modeline-map)))
   "Major mode for editing Lisp code to run in Emacs.
-Commands:
-Delete converts tabs to spaces as it moves back.
-Blank lines separate paragraphs.  Semicolons start comments.
+\\<emacs-lisp-mode-map>
+- \\[backward-delete-char-untabify] converts tabs to spaces as it moves back.
+- Blank lines separate paragraphs.
+- Semicolons start comments.
 
 When editing Lisp data (as opposed to code), `lisp-data-mode' can
 be used instead.
@@ -344,8 +745,15 @@ be used instead.
   (setcar font-lock-defaults
           '(lisp-el-font-lock-keywords
             lisp-el-font-lock-keywords-1
-            lisp-el-font-lock-keywords-2))
+            lisp-el-font-lock-keywords-2
+            elisp-semantic-font-lock-keywords))
+  (dolist (prop '(cursor-sensor-functions help-echo mouse-face))
+    (cl-pushnew prop
+                (alist-get 'font-lock-extra-managed-props
+                           (nthcdr 5 font-lock-defaults))))
   (setf (nth 2 font-lock-defaults) nil)
+  (add-hook 'font-lock-extend-region-functions
+            #'elisp-extend-region-to-whole-defuns nil t)
   (add-hook 'after-load-functions #'elisp--font-lock-flush-elisp-buffers)
   (if (boundp 'electric-pair-text-pairs)
       (setq-local electric-pair-text-pairs
@@ -359,14 +767,21 @@ be used instead.
   (add-hook 'xref-backend-functions #'elisp--xref-backend nil t)
   (setq-local project-vc-external-roots-function #'elisp-load-path-roots)
   (setq-local syntax-propertize-function #'elisp-mode-syntax-propertize)
+  (setq-local outline-search-function #'elisp-outline-search)
   (add-hook 'completion-at-point-functions
             #'elisp-completion-at-point nil 'local)
   (add-hook 'flymake-diagnostic-functions #'elisp-flymake-checkdoc nil t)
   (add-hook 'flymake-diagnostic-functions
-              #'elisp-flymake-byte-compile nil t)
+            #'elisp-flymake-byte-compile nil t)
   (add-hook 'context-menu-functions #'elisp-context-menu 10 t))
 
 ;; Font-locking support.
+
+(defun elisp--font-lock-shorthand (_limit)
+  ;; Add faces on shorthands between point and LIMIT.
+  ;; ...
+  ;; Return nil to tell font-lock, that there's nothing left to do.
+  nil)
 
 (defun elisp--font-lock-flush-elisp-buffers (&optional file)
   ;; We're only ever called from after-load-functions, load-in-progress can
@@ -376,7 +791,9 @@ be used instead.
     ;; be any need to font-lock-flush all the Elisp buffers.
     (dolist (buf (buffer-list))
       (with-current-buffer buf
-	(when (derived-mode-p 'emacs-lisp-mode)
+        (when (and (derived-mode-p 'emacs-lisp-mode)
+                   ;; Don't flush if it refontifies the whole buffer eagerly.
+                   font-lock-support-mode)
           ;; So as to take into account new macros that may have been defined
           ;; by the just-loaded file.
 	  (font-lock-flush))))))
@@ -430,51 +847,72 @@ be used instead.
 
 (defvar warning-minimum-log-level)
 
+(defvar elisp--local-macroenv
+  `((cl-eval-when . ,(lambda (&rest args) `(progn . ,(cdr args))))
+    (eval-when-compile . ,(lambda (&rest args) `(progn . ,args)))
+    (eval-and-compile . ,(lambda (&rest args) `(progn . ,args)))
+    (static-if . ,(lambda (&rest args) `(if . ,args))))
+  "Environment to use while tentatively expanding macros.
+This is used to try and avoid the most egregious problems linked to the
+use of `macroexpand-all' as a way to find the \"underlying raw code\".")
+
+(defvar elisp--macroexpand-untrusted-warning t)
+
+(defun elisp--safe-macroexpand-all (sexp)
+  (if (not (trusted-content-p))
+      ;; FIXME: We should try and do better here, either using a notion
+      ;; of "safe" macros, or with `bwrap', or ...
+      (progn
+        (when elisp--macroexpand-untrusted-warning
+          (setq-local elisp--macroexpand-untrusted-warning nil) ;Don't spam!
+          (let ((inhibit-message t))      ;Only log.
+            (message "Completion of local vars is disabled in %s (untrusted content)"
+                     (buffer-name))))
+        sexp)
+    (let ((macroexpand-advice
+           (lambda (expander form &rest args)
+             (condition-case err
+                 (apply expander form args)
+               (error
+                (message "Ignoring macroexpansion error: %S" err) form)))))
+      (unwind-protect
+          ;; Silence any macro expansion errors when
+          ;; attempting completion at point (bug#58148).
+          (let ((inhibit-message t)
+                (macroexp-inhibit-compiler-macros t)
+                (warning-minimum-log-level :emergency))
+            (advice-add 'macroexpand-1 :around macroexpand-advice)
+            (macroexpand-all sexp elisp--local-macroenv))
+        (advice-remove 'macroexpand-1 macroexpand-advice)))))
+
 (defun elisp--local-variables ()
   "Return a list of locally let-bound variables at point."
-  (save-excursion
-    (skip-syntax-backward "w_")
-    (let* ((ppss (syntax-ppss))
-           (txt (buffer-substring-no-properties (or (car (nth 9 ppss)) (point))
-                                                (or (nth 8 ppss) (point))))
-           (closer ()))
-      (dolist (p (nth 9 ppss))
-        (push (cdr (syntax-after p)) closer))
-      (setq closer (apply #'string closer))
-      (let* ((sexp (condition-case nil
-                       (car (read-from-string
-                             (concat txt "elisp--witness--lisp" closer)))
-                     ((invalid-read-syntax end-of-file) nil)))
-             (macroexpand-advice (lambda (expander form &rest args)
-                                   (condition-case nil
-                                       (apply expander form args)
-                                     (error form))))
-             (sexp
-              (unwind-protect
-                  ;; Silence any macro expansion errors when
-                  ;; attempting completion at point (bug#58148).
-                  (let ((inhibit-message t)
-                        (warning-minimum-log-level :emergency))
-                    (advice-add 'macroexpand :around macroexpand-advice)
-                    (condition-case nil
-                        (macroexpand-all sexp)
-                      (error sexp)))
-                (advice-remove 'macroexpand macroexpand-advice)))
-             (vars (elisp--local-variables-1 nil sexp)))
-        (delq nil
-              (mapcar (lambda (var)
-                        (and (symbolp var)
-                             (not (string-match (symbol-name var) "\\`[&_]"))
-                             ;; Eliminate uninterned vars.
-                             (intern-soft var)
-                             var))
-                      vars))))))
+  (let* ((sexp
+          (save-excursion
+            (skip-syntax-backward "w_")
+            (let* ((ppss (syntax-ppss))
+                   (txt (buffer-substring-no-properties
+                         (or (car (nth 9 ppss)) (point))
+                         (or (nth 8 ppss) (point))))
+                   (closer
+                    (nreverse (mapcar (lambda (p) (cdr (syntax-after p)))
+                                      (nth 9 ppss)))))
+              (condition-case nil
+                  (car (read-from-string
+                        (concat txt "elisp--witness--lisp" closer)))
+                ((invalid-read-syntax end-of-file) nil)))))
+         (vars (elisp--local-variables-1
+                nil (elisp--safe-macroexpand-all sexp))))
+    (delq nil
+          (mapcar (lambda (var)
+                    (and (symbolp var)
+                         (not (string-match (symbol-name var) "\\`[&_]"))
+                         ;; Eliminate uninterned vars.
+                         (intern-soft var)
+                         var))
+                  vars))))
 
-(defvar elisp--local-variables-completion-table
-  ;; Use `defvar' rather than `defconst' since defconst would purecopy this
-  ;; value, which would doubly fail: it would fail because purecopy can't
-  ;; handle the recursive bytecode object, and it would fail because it would
-  ;; move `lastpos' and `lastvars' to pure space where they'd be immutable!
+(defconst elisp--local-variables-completion-table
   (let ((lastpos nil) (lastvars nil))
     (letrec ((hookfun (lambda ()
                         (setq lastpos nil)
@@ -590,6 +1028,22 @@ The cache holds information specific to the current state of the
 Elisp obarray.  If the obarray is modified by any means (such as
 interning or uninterning a symbol), this variable is set to nil.")
 
+(defun elisp--read-symbol-shorthands (s)
+  "Return a fresh list of shorthand-ed alternative spellings of symbol S."
+  (let ((retval ()))
+    (cl-loop
+     for (shorthand . longhand) in read-symbol-shorthands
+     for full-name = (symbol-name s)
+     when (string-prefix-p longhand full-name)
+     do (let ((sym (make-symbol
+                    (concat shorthand
+                            (substring full-name
+                                       (length longhand))))))
+          (put sym 'elisp--longhand s)
+          (push sym retval)
+          retval))
+    retval))
+
 (defun elisp--completion-local-symbols ()
   "Compute collections of all Elisp symbols for completion purposes.
 The return value is compatible with the COLLECTION form described
@@ -598,18 +1052,9 @@ in `completion-at-point-functions' (which see)."
               (let (retval)
                 (mapatoms
                  (lambda (s)
-                   (push s retval)
-                   (cl-loop
-                    for (shorthand . longhand) in read-symbol-shorthands
-                    for full-name = (symbol-name s)
-                    when (string-prefix-p longhand full-name)
-                    do (let ((sym (make-symbol
-                                   (concat shorthand
-                                           (substring full-name
-                                                      (length longhand))))))
-                         (put sym 'shorthand t)
-                         (push sym retval)
-                         retval))))
+                   (setq retval
+                         (cons s (nconc (elisp--read-symbol-shorthands s)
+                                        retval)))))
                 retval)))
     (cond ((null read-symbol-shorthands) obarray)
           ((and obarray-cache
@@ -626,10 +1071,10 @@ in `completion-at-point-functions' (which see)."
                      obarray-cache)))))
 
 (defun elisp--shorthand-aware-fboundp (sym)
-  (fboundp (intern-soft (symbol-name sym))))
+  (fboundp (or (get sym 'elisp--longhand) sym)))
 
 (defun elisp--shorthand-aware-boundp (sym)
-  (boundp (intern-soft (symbol-name sym))))
+  (boundp (or (get sym 'elisp--longhand) sym)))
 
 (defun elisp-completion-at-point ()
   "Function used for `completion-at-point-functions' in `emacs-lisp-mode'.
@@ -645,12 +1090,13 @@ functions are annotated with \"<f>\" via the
 		    (save-excursion
 		      (backward-sexp 1)
 		      (skip-chars-forward "`',‘#")
-		      (point))
+		      (min (point) pos))
 		  (scan-error pos)))
 	   (end
-	    (unless (or (eq beg (point-max))
-			(member (char-syntax (char-after beg))
-                                '(?\" ?\()))
+	    (cond
+	     ((and (< beg (point-max))
+		   (memq (char-syntax (char-after beg))
+		                   '(?w ?\\ ?_)))
 	      (condition-case nil
 		  (save-excursion
 		    (goto-char beg)
@@ -658,7 +1104,11 @@ functions are annotated with \"<f>\" via the
                     (skip-chars-backward "'’")
 		    (when (>= (point) pos)
 		      (point)))
-		(scan-error pos))))
+		(scan-error pos)))
+             ((or (>= beg (point-max))
+                  (memq (char-syntax (char-after beg))
+		        '(?\) ?\s)))
+              beg)))
            ;; t if in function position.
            (funpos (eq (char-before beg) ?\())
            (quoted (elisp--form-quoted-p beg))
@@ -679,8 +1129,7 @@ functions are annotated with \"<f>\" via the
                     ;; specific completion table in more cases.
                     (is-ignore-error
                      (list t (elisp--completion-local-symbols)
-                           :predicate (lambda (sym)
-                                        (get sym 'error-conditions))))
+                           :predicate #'error-type-p))
                     ((elisp--expect-function-p beg)
                      (list nil (elisp--completion-local-symbols)
                            :predicate
@@ -754,19 +1203,23 @@ functions are annotated with \"<f>\" via the
                                         (forward-sexp 2)
                                         (< (point) beg)))))
                         (list t (elisp--completion-local-symbols)
-                              :predicate (lambda (sym) (get sym 'error-conditions))))
+                              :predicate #'error-type-p))
                        ;; `ignore-error' with a list CONDITION parameter.
                        ('ignore-error
                         (list t (elisp--completion-local-symbols)
-                              :predicate (lambda (sym)
-                                           (get sym 'error-conditions))))
-                       ((and (or ?\( 'let 'let*)
+                              :predicate #'error-type-p))
+                       ((and (or ?\( 'let 'let* 'cond 'cond* 'bind*)
                              (guard (save-excursion
                                       (goto-char (1- beg))
                                       (when (eq parent ?\()
                                         (up-list -1))
-                                      (forward-symbol -1)
-                                      (looking-at "\\_<let\\*?\\_>"))))
+                                      (skip-syntax-backward " w_")
+                                      (or
+                                       (looking-at
+                                        "\\_<\\(let\\*?\\|bind\\*\\)\\_>")
+                                       (and (not (eq parent ?\())
+                                            (looking-at
+                                             "\\_<cond\\*?\\_>"))))))
                         (list t (elisp--completion-local-symbols)
                               :predicate #'elisp--shorthand-aware-boundp
                               :company-kind (lambda (_) 'variable)
@@ -819,17 +1272,13 @@ functions are annotated with \"<f>\" via the
 
 (defun elisp--xref-backend () 'elisp)
 
-;; WORKAROUND: This is nominally a constant, but the text properties
-;; are not preserved thru dump if use defconst.  See bug#21237.
-(defvar elisp--xref-format
-  #("(%s %s)"
+(defconst elisp--xref-format
+  #("(%S %S)"
     1 3 (face font-lock-keyword-face)
     4 6 (face font-lock-function-name-face)))
 
-;; WORKAROUND: This is nominally a constant, but the text properties
-;; are not preserved thru dump if use defconst.  See bug#21237.
-(defvar elisp--xref-format-extra
-  #("(%s %s %s)"
+(defconst elisp--xref-format-extra
+  #("(%S %S %S)"
     1 3 (face font-lock-keyword-face)
     4 6 (face font-lock-function-name-face)))
 
@@ -970,6 +1419,10 @@ namespace but with lower confidence."
                                  cl-defmethod cl-defgeneric)))
             ;; (defun FUNC (... IDENT
             'variable)
+           ((and (eql j 2)
+                 (eq j-head 'defclass))
+            ;; (defclass CLASS (... IDENT
+            'function)
            ((eq j-head 'cond)
             ;; (cond ... (... IDENT
             'variable)
@@ -1016,7 +1469,9 @@ namespace but with lower confidence."
   (let ((sym (intern-soft identifier)))
     (when sym
       (let* ((pos (get-text-property 0 'pos identifier))
-             (namespace (if pos
+             (namespace (if (and pos
+                                 ;; Reusing it in Help Mode.
+                                 (derived-mode-p 'emacs-lisp-mode))
                             (elisp--xref-infer-namespace pos)
                           'any))
              (defs (elisp--xref-find-definitions sym)))
@@ -1103,22 +1558,28 @@ namespace but with lower confidence."
               ;; defined in C; the doc strings from the C source have
               ;; not been loaded yet.  Second call will return "src/*.c"
               ;; in file; handled by t case below.
-              (push (elisp--xref-make-xref nil symbol (help-C-file-name (symbol-function symbol) 'subr)) xrefs))
+              (push (elisp--xref-make-xref
+                     nil symbol (help-C-file-name (symbol-function symbol)
+                                                  'subr))
+                    xrefs))
 
              ((and (setq doc (documentation symbol t))
                    ;; This doc string is defined in cl-macs.el cl-defstruct
-                   (string-match "Constructor for objects of type `\\(.*\\)'" doc))
+                   ;; FIXME: This is hideously brittle!
+                   (string-match "Constructor for objects of type `\\(.*\\)'"
+                                 doc))
               ;; `symbol' is a name for the default constructor created by
               ;; cl-defstruct, so return the location of the cl-defstruct.
               (let* ((type-name (match-string 1 doc))
                      (type-symbol (intern type-name))
-                     (file (find-lisp-object-file-name type-symbol 'define-type))
+                     (file (find-lisp-object-file-name
+                            type-symbol 'define-type))
                      (summary (format elisp--xref-format-extra
-                                      'cl-defstruct
-                                      (concat "(" type-name)
-                                      (concat "(:constructor " (symbol-name symbol) "))"))))
-                (push (elisp--xref-make-xref 'define-type type-symbol file summary) xrefs)
-                ))
+                                      'cl-defstruct type-symbol
+                                      `(:constructor ,symbol))))
+                (push (elisp--xref-make-xref 'define-type type-symbol
+                                             file summary)
+                      xrefs)))
 
              ((setq generic (cl--generic symbol))
               ;; FIXME: move this to elisp-xref-find-def-functions, in cl-generic.el
@@ -1149,22 +1610,28 @@ namespace but with lower confidence."
                     ;; Default method has all t in specializers.
                     (setq non-default (or non-default (not (equal t item)))))
 
-                  (when (and file
-                             (or non-default
-                                 (nth 2 info))) ;; assuming only co-located default has null doc string
+                  ;; Assuming only co-located default has null doc string
+                  (when (and file (or non-default (nth 2 info)))
                     (if specializers
-                        (let ((summary (format elisp--xref-format-extra 'cl-defmethod symbol (nth 1 info))))
-                          (push (elisp--xref-make-xref 'cl-defmethod met-name file summary) xrefs))
+                        (let ((summary (format elisp--xref-format-extra
+                                               'cl-defmethod symbol
+                                               (nth 1 info))))
+                          (push (elisp--xref-make-xref 'cl-defmethod met-name
+                                                       file summary)
+                                xrefs))
 
-                      (let ((summary (format elisp--xref-format-extra 'cl-defmethod symbol "()")))
-                        (push (elisp--xref-make-xref 'cl-defmethod met-name file summary) xrefs))))
+                      (let ((summary (format elisp--xref-format-extra
+                                             'cl-defmethod symbol ())))
+                        (push (elisp--xref-make-xref 'cl-defmethod met-name
+                                                     file summary)
+                              xrefs))))
                   ))
 
-              (if (and (setq doc (documentation symbol t))
-                       ;; This doc string is created somewhere in
-                       ;; cl--generic-make-function for an implicit
-                       ;; defgeneric.
-                       (string-match "\n\n(fn ARG &rest ARGS)" doc))
+              ;; FIXME: We rely on the fact that `cl-defgeneric' sets
+              ;; a `function-documentation' property (via the third arg of
+              ;; `defalias'), whereas implicit declaration of a generic via
+              ;; `cl-defmethod' doesn't.
+              (if (null (get symbol 'function-documentation))
                   ;; This symbol is an implicitly defined defgeneric, so
                   ;; don't return it.
                   nil
@@ -1287,11 +1754,10 @@ Like Lisp mode except that \\[eval-print-last-sexp] evals the Lisp expression
 before point, and prints its value into the buffer, advancing point.
 Note that printing is controlled by `eval-expression-print-length'
 and `eval-expression-print-level'.
-
-Commands:
-Delete converts tabs to spaces as it moves back.
-Paragraphs are separated only by blank lines.
-Semicolons start comments.
+\\<lisp-interaction-mode-map>
+- \\[backward-delete-char-untabify] converts tabs to spaces as it moves back.
+- Paragraphs are separated only by blank lines.
+- Semicolons start comments.
 
 \\{lisp-interaction-mode-map}"
   :abbrev-table nil
@@ -1340,7 +1806,9 @@ Semicolons start comments.
   (funcall
    (syntax-propertize-rules
     (emacs-lisp-byte-code-comment-re
-     (1 (prog1 "< b" (elisp--byte-code-comment end (point))))))
+     (1 (prog1 "< b"
+          (goto-char (match-end 2))
+          (elisp--byte-code-comment end (point))))))
    start end))
 
 ;;;###autoload
@@ -1382,9 +1850,9 @@ BEG and END are the start and end of the output in current buffer.
 VALUE is the Lisp value printed, ALT1 and ALT2 are strings for the
 alternative printed representations that can be displayed."
   (let ((map (make-sparse-keymap)))
-    (define-key map "\C-m" 'elisp-last-sexp-toggle-display)
-    (define-key map [down-mouse-2] 'mouse-set-point)
-    (define-key map [mouse-2] 'elisp-last-sexp-toggle-display)
+    (define-key map "\C-m" #'elisp-last-sexp-toggle-display)
+    (define-key map [down-mouse-2] #'mouse-set-point)
+    (define-key map [mouse-2] #'elisp-last-sexp-toggle-display)
     (add-text-properties
      beg end
      `(printed-value (,value ,alt1 ,alt2)
@@ -1441,7 +1909,7 @@ If CHAR is not a character, return nil."
 		     (lambda (modif)
 		       (cond ((eq modif 'super) "\\s-")
 			     (t (string ?\\ (upcase (aref (symbol-name modif) 0)) ?-))))
-		     mods "")
+		     mods)
 		    (cond
 		     ((memq c '(?\; ?\( ?\) ?\{ ?\} ?\[ ?\] ?\" ?\' ?\\)) (string ?\\ c))
 		     ((eq c 127) "\\C-?")
@@ -1517,7 +1985,7 @@ If CHAR is not a character, return nil."
                   `(call-interactively
                     (lambda (&rest args) ,expr args))))
 	  expr)))))
-(define-obsolete-function-alias 'preceding-sexp 'elisp--preceding-sexp "25.1")
+(define-obsolete-function-alias 'preceding-sexp #'elisp--preceding-sexp "25.1")
 
 (defun elisp--eval-last-sexp (eval-last-sexp-arg-internal)
   "Evaluate sexp before point; print value in the echo area.
@@ -1529,13 +1997,16 @@ character)."
   (pcase-let*
       ((`(,insert-value ,no-truncate ,char-print-limit)
         (eval-expression-get-print-arguments eval-last-sexp-arg-internal)))
-    ;; Setup the lexical environment if lexical-binding is enabled.
-    (elisp--eval-last-sexp-print-value
-     (eval (macroexpand-all
-            (eval-sexp-add-defvars
-             (elisp--eval-defun-1 (macroexpand (elisp--preceding-sexp)))))
-           lexical-binding)
-     (if insert-value (current-buffer) t) no-truncate char-print-limit)))
+    ;; The expression might change to a different buffer, so record the
+    ;; desired output stream now.
+    (let ((output (if insert-value (current-buffer) t)))
+      ;; Setup the lexical environment if lexical-binding is enabled.
+      (elisp--eval-last-sexp-print-value
+       (eval (macroexpand-all
+              (eval-sexp-add-defvars
+               (elisp--eval-defun-1 (macroexpand (elisp--preceding-sexp)))))
+             lexical-binding)
+       output no-truncate char-print-limit))))
 
 (defun elisp--eval-last-sexp-print-value
     (value output &optional no-truncate char-print-limit)
@@ -1560,9 +2031,6 @@ character)."
 			       unabbreviated
 			       (buffer-substring-no-properties beg end))
 	))))
-
-
-(defvar elisp--eval-last-sexp-fake-value (make-symbol "t"))
 
 (defun eval-sexp-add-defvars (exp &optional pos)
   "Prepend EXP with all the `defvar's that precede it in the buffer.
@@ -1605,16 +2073,13 @@ integer value is also printed as a character of that codepoint.
 If `eval-expression-debug-on-error' is non-nil, which is the default,
 this command arranges for all errors to enter the debugger."
   (interactive "P")
-  (if (null eval-expression-debug-on-error)
-      (values--store-value
-       (elisp--eval-last-sexp eval-last-sexp-arg-internal))
-    (let ((value
-	   (let ((debug-on-error elisp--eval-last-sexp-fake-value))
-	     (cons (elisp--eval-last-sexp eval-last-sexp-arg-internal)
-		   debug-on-error))))
-      (unless (eq (cdr value) elisp--eval-last-sexp-fake-value)
-	(setq debug-on-error (cdr value)))
-      (car value))))
+  (funcall
+   ;; Not sure why commit 4428c27c1ae7d stored into `values' only when
+   ;; `eval-expression-debug-on-error' was nil, but let's preserve that.
+   (if eval-expression-debug-on-error #'identity #'values--store-value)
+   (handler-bind ((error (if eval-expression-debug-on-error
+                             #'eval-expression--debug #'ignore)))
+     (elisp--eval-last-sexp eval-last-sexp-arg-internal))))
 
 (defun elisp--eval-defun-1 (form)
   "Treat some expressions in FORM specially.
@@ -1645,9 +2110,8 @@ Reinitialize the face according to the `defface' specification."
 		    ;; The second arg is an expression that evaluates to
 		    ;; an expression.  The second evaluation is the one
 		    ;; normally performed not by normal execution but by
-		    ;; custom-initialize-set (for example), which does not
-		    ;; use lexical-binding.
-		    (eval (eval (nth 2 form) lexical-binding))))
+		    ;; custom-initialize-set (for example).
+		    (eval (eval (nth 2 form) lexical-binding) t)))
 	 form)
 	;; `defface' is macroexpanded to `custom-declare-face'.
 	((eq (car form) 'custom-declare-face)
@@ -1674,8 +2138,7 @@ Return the result of evaluation."
   ;; FIXME: the print-length/level bindings should only be applied while
   ;; printing, not while evaluating.
   (defvar elisp--eval-defun-result)
-  (let ((debug-on-error eval-expression-debug-on-error)
-        (edebugging edebug-all-defs)
+  (let ((edebugging edebug-all-defs)
         elisp--eval-defun-result)
     (save-excursion
       ;; Arrange for eval-region to "read" the (possibly) altered form.
@@ -1754,15 +2217,9 @@ which see."
 	 (defvar edebug-all-defs)
 	 (eval-defun (not edebug-all-defs)))
 	(t
-	 (if (null eval-expression-debug-on-error)
-	     (elisp--eval-defun)
-	   (let (new-value value)
-	     (let ((debug-on-error elisp--eval-last-sexp-fake-value))
-	       (setq value (elisp--eval-defun))
-	       (setq new-value debug-on-error))
-	     (unless (eq elisp--eval-last-sexp-fake-value new-value)
-	       (setq debug-on-error new-value))
-	     value)))))
+	 (handler-bind ((error (if eval-expression-debug-on-error
+	                           #'eval-expression--debug #'ignore)))
+	   (elisp--eval-defun)))))
 
 ;;; ElDoc Support
 
@@ -1787,7 +2244,7 @@ Elements are as follows:
     (or (progn (elisp-eldoc-var-docstring callback) str)
         (progn (elisp-eldoc-funcall callback) str))))
 
-(defalias 'elisp-eldoc-documentation-function 'elisp--documentation-one-liner
+(defalias 'elisp-eldoc-documentation-function #'elisp--documentation-one-liner
   "Return Elisp documentation for the thing at point as one-line string.
 This is meant as a backward compatibility aide to the \"old\"
 Elisp eldoc behavior.  Consider variable docstrings and function
@@ -1811,6 +2268,59 @@ Intended for `eldoc-documentation-functions' (which see)."
                          'font-lock-function-name-face
                        'font-lock-keyword-face)))))
 
+(defcustom elisp-eldoc-docstring-length-limit 1000
+  "Maximum length of doc strings displayed by elisp ElDoc functions."
+  :type 'natnum
+  :version "31.1")
+
+(defcustom elisp-eldoc-funcall-with-docstring-length 'short
+  "Control length of doc string shown by `elisp-eldoc-funcall-with-docstring'.
+If set to `short', only show the first sentence of the doc string.
+Otherwise if set to `full', display full doc string."
+  :type '(choice
+          (const :tag "Short" short)
+          (const :tag "Full" full))
+  :version "31.1")
+
+(defun elisp-eldoc-funcall-with-docstring (callback &rest _ignored)
+  "Document function call at point by calling CALLBACK.
+Intended for `eldoc-documentation-functions' (which see).
+Compared to `elisp-eldoc-funcall', this also includes the
+current function doc string, doc string length depends on
+`elisp-eldoc-funcall-with-docstring-length'."
+  (when-let* ((sym-info (elisp--fnsym-in-current-sexp))
+              (fn-sym (car sym-info))
+              ((fboundp fn-sym))
+              (fn-doc (or (cdr (help-split-fundoc
+                                (condition-case nil (documentation fn-sym t)
+                                  (invalid-function nil))
+                                fn-sym))
+                          "Undocumented."))
+              (more (- (length fn-doc) elisp-eldoc-docstring-length-limit))
+              (doc (concat
+                      (propertize
+                       (string-limit fn-doc elisp-eldoc-docstring-length-limit)
+                       'face 'font-lock-doc-face)
+                      (when (> more 0)
+                        (format "[%sc more]" more)))))
+    (funcall callback
+               (concat (apply #'elisp-get-fnsym-args-string sym-info)
+                       ;; Ensure not display the docstring in the
+                       ;; mode-line.
+                       (when (not (minibufferp))
+                         (concat
+                          "\n"
+                          (pcase elisp-eldoc-funcall-with-docstring-length
+                            ('full doc)
+                            ('short
+                             (save-match-data
+                               (when (string-match "\\." doc)
+                                 (concat "\n" (substring doc 0 (match-end 0))))))))))
+               :thing fn-sym
+               :face (if (functionp fn-sym)
+                         'font-lock-function-name-face
+                       'font-lock-keyword-face))))
+
 (defun elisp-eldoc-var-docstring (callback &rest _ignored)
   "Document variable at point by calling CALLBACK.
 Intended for `eldoc-documentation-functions' (which see).
@@ -1827,7 +2337,7 @@ Also see `elisp-eldoc-var-docstring-with-value'."
 Intended for `eldoc-documentation-functions' (which see).
 Compared to `elisp-eldoc-var-docstring', this also includes the
 current variable value and a bigger chunk of the docstring."
-  (when-let ((cs (elisp--current-symbol)))
+  (when-let* ((cs (elisp--current-symbol)))
     (when (and (boundp cs)
 	       ;; nil and t are boundp!
 	       (not (null cs))
@@ -1837,12 +2347,12 @@ current variable value and a bigger chunk of the docstring."
 		       (symbol-value cs)
 		       (let* ((doc (documentation-property
                                     cs 'variable-documentation t))
-			      (more (- (length doc) 1000)))
+			      (more (- (length doc) elisp-eldoc-docstring-length-limit)))
 			 (concat (propertize
 				  (string-limit (if (string= doc "nil")
 						    "Undocumented."
 						  doc)
-					        1000)
+					        elisp-eldoc-docstring-length-limit)
 				  'face 'font-lock-doc-face)
 				 (when (> more 0)
 				   (format "[%sc more]" more)))))
@@ -1956,32 +2466,42 @@ ARGS is the argument list of function SYM."
                     start (match-beginning 0)
                     end   (match-end 0)))))))
     ;; Handle now positional arguments.
-    (while (and index (>= index 1))
-      (if (string-match "[^ ()]+" args end)
-	  (progn
-	    (setq start (match-beginning 0)
-		  end   (match-end 0))
-	    (let ((argument (match-string 0 args)))
-	      (cond ((string= argument "&rest")
-		     ;; All the rest arguments are the same.
-		     (setq index 1))
-		    ((string= argument "&optional"))         ; Skip.
-                    ((string= argument "&allow-other-keys")) ; Skip.
-                    ;; Back to index 0 in ARG1 ARG2 ARG2 ARG3 etc...
-                    ;; like in `setq'.
-		    ((or (and (string-match-p "\\.\\.\\.\\'" argument)
-                              (string= argument (car (last args-lst))))
-                         (and (string-match-p "\\.\\.\\.\\'"
-                                              (substring args 1 (1- (length args))))
-                              (= (length (remove "..." args-lst)) 2)
-                              (> index 1) (eq (logand index 1) 1)))
-                     (setq index 0))
-		    (t
-		     (setq index (1- index))))))
-	(setq end           (length args)
-	      start         (1- end)
-	      argument-face 'font-lock-warning-face
-	      index         0)))
+    (with-temp-buffer
+      (insert args)
+      (goto-char (1+ (point-min)))
+      (while (and index (>= index 1))
+        (skip-chars-forward "[:blank:]")
+        (let ((origin (point)))
+          (skip-chars-forward "[")
+          (if (condition-case nil
+	          (forward-sexp)
+	        (:success t)
+	        (scan-error nil))
+	      (progn
+	        (skip-chars-forward "].")
+	        (setq start (- origin (point-min))
+		      end   (- (point) (point-min)))
+	        (let ((argument (substring args start end)))
+	          (cond ((string= argument "&rest")
+		         ;; All the rest arguments are the same.
+		         (setq index 1))
+		        ((string= argument "&optional"))         ; Skip.
+		        ((string= argument "&allow-other-keys")) ; Skip.
+		        ;; Back to index 0 in ARG1 ARG2 ARG2 ARG3 etc...
+		        ;; like in `setq'.
+		        ((or (and (string-match-p "\\.\\.\\.\\'" argument)
+			          (string= argument (car (last args-lst))))
+                             (and (string-match-p "\\.\\.\\.\\'"
+					          (substring args 1 (1- (length args))))
+			          (= (length (remove "..." args-lst)) 2)
+			          (> index 1) (oddp index)))
+		         (setq index 0))
+		        (t
+		         (setq index (1- index))))))
+	    (setq end           (length args)
+	          start         (1- end)
+	          argument-face 'font-lock-warning-face
+	          index         0)))))
     (let ((doc args))
       (when start
 	(setq doc (copy-sequence args))
@@ -2098,11 +2618,12 @@ Calls REPORT-FN directly."
             (generate-new-buffer " *checkdoc-temp*")))
       (unwind-protect
           (save-excursion
-            ;; checkdoc-current-buffer can error if there are
-            ;; unbalanced parens, for example, but this shouldn't
-            ;; disable the backend (bug#29176).
-            (ignore-errors
-              (checkdoc-current-buffer t)))
+            (without-restriction
+              ;; checkdoc-current-buffer can error if there are
+              ;; unbalanced parens, for example, but this shouldn't
+              ;; disable the backend (bug#29176).
+              (ignore-errors
+                (checkdoc-current-buffer t))))
         (kill-buffer checkdoc-diagnostic-buffer)))
     (funcall report-fn
              (cl-loop for (text start end _unfixable) in
@@ -2141,8 +2662,13 @@ Calls REPORT-FN directly."
                                  (point-max)))
                   collect (flymake-make-diagnostic
                            (current-buffer)
-                           (if (= beg end) (1- beg) beg)
-                           end
+                           (if (= beg end)
+                               (max (1- beg) (point-min))
+                             beg)
+                           (if (= beg end)
+                               (min (max beg (1+ (point-min)))
+                                    (point-max))
+                             end)
                            level
                            string)))))))
 
@@ -2159,11 +2685,59 @@ directory of the buffer being compiled, and nothing else.")
                                   (dolist (path x t) (unless (stringp path)
                                                        (throw 'tag nil)))))))
 
+(defvar bytecomp--inhibit-lexical-cookie-warning)
+
+(defcustom elisp-flymake-byte-compile-executable nil
+  "The Emacs executable to use for Flymake byte compilation.
+
+If non-nil, this should be an absolute or relative file name of an Emacs
+executable to use for byte compilation by Flymake.  If it's a relative
+file name, it should be relative to the root directory of the project
+containing the file being compiled, as determined by `project-current'.
+
+If nil, or if the file named by this does not exist, Flymake will
+use the same executable as the running Emacs, as specified by the
+variables `invocation-name' and `invocation-directory'."
+  :type '(choice
+          (const :tag "Current session's executable" nil)
+          (file :tag "Specific Emacs executable"))
+  :group 'lisp
+  :version "31.1")
+
+(declare-function project-root "project" (project))
+(defun elisp-flymake-byte-compile--executable ()
+  "Return absolute file name of the Emacs executable for flymake byte-compilation."
+  (cond
+   ((null elisp-flymake-byte-compile-executable)
+    (expand-file-name invocation-name invocation-directory))
+   ((not (stringp elisp-flymake-byte-compile-executable))
+    (error "Invalid `elisp-flymake-byte-compile-executable': %s"
+           elisp-flymake-byte-compile-executable))
+   ((file-name-absolute-p elisp-flymake-byte-compile-executable)
+    elisp-flymake-byte-compile-executable)
+   (t ; relative file name
+    (let ((filename (file-name-concat (project-root (project-current))
+                                      elisp-flymake-byte-compile-executable)))
+      (if (file-executable-p filename)
+          filename
+        ;; The user might not have built Emacs yet, so just fall back.
+        (message "`elisp-flymake-byte-compile-executable' (%s) doesn't exist"
+                 elisp-flymake-byte-compile-executable)
+        (expand-file-name invocation-name invocation-directory))))))
+
 ;;;###autoload
 (defun elisp-flymake-byte-compile (report-fn &rest _args)
   "A Flymake backend for elisp byte compilation.
 Spawn an Emacs process that byte-compiles a file representing the
 current buffer state and calls REPORT-FN when done."
+  (unless (trusted-content-p)
+    ;; FIXME: Use `bwrap' and friends to compile untrusted content.
+    ;; FIXME: We emit a message *and* signal an error, because by default
+    ;; Flymake doesn't display the warning it puts into "*flymake log*".
+    (message "Disabling elisp-flymake-byte-compile in %s (untrusted content)"
+             (buffer-name))
+    (user-error "Disabling elisp-flymake-byte-compile in %s (untrusted content)"
+                (buffer-name)))
   (when elisp-flymake--byte-compile-process
     (when (process-live-p elisp-flymake--byte-compile-process)
       (kill-process elisp-flymake--byte-compile-process)))
@@ -2174,18 +2748,25 @@ current buffer state and calls REPORT-FN when done."
     (save-restriction
       (widen)
       (write-region (point-min) (point-max) temp-file nil 'nomessage))
-    (let* ((output-buffer (generate-new-buffer " *elisp-flymake-byte-compile*")))
+    (let* ((output-buffer (generate-new-buffer " *elisp-flymake-byte-compile*"))
+           ;; Hack: suppress warning about missing lexical cookie in
+           ;; *scratch* buffers.
+           (warning-suppression-opt
+            (and (derived-mode-p 'lisp-interaction-mode)
+                 '("--eval"
+                   "(setq bytecomp--inhibit-lexical-cookie-warning t)"))))
       (setq
        elisp-flymake--byte-compile-process
        (make-process
         :name "elisp-flymake-byte-compile"
         :buffer output-buffer
-        :command `(,(expand-file-name invocation-name invocation-directory)
+        :command `(,(elisp-flymake-byte-compile--executable)
                    "-Q"
                    "--batch"
                    ;; "--eval" "(setq load-prefer-newer t)" ; for testing
                    ,@(mapcan (lambda (path) (list "-L" path))
                              elisp-flymake-byte-compile-load-path)
+                   ,@warning-suppression-opt
                    "-f" "elisp-flymake--batch-compile-for-flymake"
                    ,temp-file)
         :connection-type 'pipe

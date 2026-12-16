@@ -1,6 +1,6 @@
 ;;; vtable.el --- Displaying data in tables  -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2022-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2022-2026 Free Software Foundation, Inc.
 
 ;; This file is part of GNU Emacs.
 
@@ -45,7 +45,8 @@
   getter
   formatter
   displayer
-  -numerical)
+  -numerical
+  -aligned)
 
 (defclass vtable ()
   ((columns :initarg :columns :accessor vtable-columns)
@@ -66,8 +67,10 @@
    (ellipsis :initarg :ellipsis :accessor vtable-ellipsis)
    (column-colors :initarg :column-colors :accessor vtable-column-colors)
    (row-colors :initarg :row-colors :accessor vtable-row-colors)
+   (buffer :initform nil :accessor vtable-buffer)
    (-cached-colors :initform nil)
    (-cache :initform (make-hash-table :test #'equal))
+   (-current-cache :initform nil :accessor vtable--current-cache)
    (-cached-keymap :initform nil)
    (-has-column-spec :initform nil))
   "An object to hold the data for a table.")
@@ -212,17 +215,11 @@ See info node `(vtable)Top' for vtable documentation."
                   (funcall accessor face2)
                 (plist-get face2 slot))))
     (if (and col1 col2)
-        (vtable--color-blend col1 col2)
+        (apply #'color-rgb-to-hex
+               `(,@(color-blend (color-name-to-rgb col1)
+                                (color-name-to-rgb col2))
+                 2))
       (or col1 col2))))
-
-;;; FIXME: This is probably not the right way to blend two colors, is
-;;; it?
-(defun vtable--color-blend (color1 color2)
-  (cl-destructuring-bind (r g b)
-      (mapcar (lambda (n) (* (/ n 2) 255.0))
-              (cl-mapcar #'+ (color-name-to-rgb color1)
-                         (color-name-to-rgb color2)))
-    (format "#%02X%02X%02X" r g b)))
 
 ;;; Interface utility functions.
 
@@ -240,13 +237,14 @@ See info node `(vtable)Top' for vtable documentation."
 
 (defun vtable-beginning-of-table ()
   "Go to the start of the current table."
-  (if (text-property-search-backward 'vtable (vtable-current-table))
+  (if (or (text-property-search-backward 'vtable (vtable-current-table) #'eq)
+          (get-text-property (point) 'vtable))
       (point)
     (goto-char (point-min))))
 
 (defun vtable-end-of-table ()
   "Go to the end of the current table."
-  (if (text-property-search-forward 'vtable (vtable-current-table))
+  (if (text-property-search-forward 'vtable (vtable-current-table) #'eq)
       (point)
     (goto-char (point-max))))
 
@@ -270,7 +268,7 @@ If TABLE is found, return the position of the start of the table.
 If it can't be found, return nil and don't move point."
   (let ((start (point)))
     (goto-char (point-min))
-    (if-let ((match (text-property-search-forward 'vtable table t)))
+    (if-let* ((match (text-property-search-forward 'vtable table t)))
         (goto-char (prop-match-beginning match))
       (goto-char start)
       nil)))
@@ -278,14 +276,20 @@ If it can't be found, return nil and don't move point."
 (defun vtable-goto-column (column)
   "Go to COLUMN on the current line."
   (beginning-of-line)
-  (if-let ((match (text-property-search-forward 'vtable-column column t)))
+  (if-let* ((match (text-property-search-forward 'vtable-column column t)))
       (goto-char (prop-match-beginning match))
     (end-of-line)))
 
-(defun vtable-update-object (table object old-object)
-  "Replace OLD-OBJECT in TABLE with OBJECT."
-  (let* ((objects (vtable-objects table))
-         (inhibit-read-only t))
+(defun vtable-update-object (table object &optional old-object)
+  "Update OBJECT's representation in TABLE.
+If OLD-OBJECT is non-nil, replace OLD-OBJECT with OBJECT and display it.
+In either case, if the existing object is not found in the table (being
+compared with `equal'), signal an error.
+
+TABLE must be at point in the current buffer."
+  (unless old-object
+    (setq old-object object))
+  (let ((objects (vtable-objects table)))
     ;; First replace the object in the object storage.
     (if (eq old-object (car objects))
         ;; It's at the head, so replace it there.
@@ -295,30 +299,36 @@ If it can't be found, return nil and don't move point."
       (while (and (cdr objects)
                   (not (eq (cadr objects) old-object)))
         (setq objects (cdr objects)))
-      (unless objects
+      (unless (cdr objects)
         (error "Can't find the old object"))
       (setcar (cdr objects) object))
-    ;; Then update the cache...
-    (let* ((line-number (seq-position old-object (car (vtable--cache table))))
-           (line (elt (car (vtable--cache table)) line-number)))
-      (unless line
-        (error "Can't find cached object"))
-      (setcar line object)
-      (setcdr line (vtable--compute-cached-line table object))
-      ;; ... and redisplay the line in question.
-      (save-excursion
-        (vtable-goto-object old-object)
-        (let ((keymap (get-text-property (point) 'keymap))
-              (start (point)))
-          (delete-line)
-          (vtable--insert-line table line line-number
-                               (nth 1 (vtable--cache table))
-                               (vtable--spacer table))
-          (add-text-properties start (point) (list 'keymap keymap
-                                                   'vtable table))))
-      ;; We may have inserted a non-numerical value into a previously
-      ;; all-numerical table, so recompute.
-      (vtable--recompute-numerical table (cdr line)))))
+    ;; Then update the rendered vtable in its buffer.
+    (if-let* ((cache (vtable--current-cache table))
+              (line-number (seq-position (vtable--cache-lines cache)
+                                         old-object
+                                         (lambda (a b)
+                                           (equal (car a) b))))
+              (line (elt (vtable--cache-lines cache) line-number)))
+        (with-current-buffer (vtable-buffer table)
+          (let ((inhibit-read-only t)
+                (inhibit-modification-hooks t))
+            (setcar line object)
+            (setcdr line (vtable--compute-cached-line table object))
+            ;; ... and redisplay the line in question.
+            (save-excursion
+              (vtable-goto-object old-object)
+              (let ((keymap (get-text-property (point) 'keymap))
+                    (start (point)))
+                (delete-line)
+                (vtable--insert-line table line line-number
+                                     (vtable--cache-widths cache)
+                                     (vtable--spacer table))
+                (add-text-properties start (point) (list 'keymap keymap
+                                                         'vtable table))))
+            ;; We may have inserted a non-numerical value into a previously
+            ;; all-numerical table, so recompute.
+            (vtable--recompute-numerical table (cdr line))))
+      (error "Can't find cached object in vtable"))))
 
 (defun vtable-remove-object (table object)
   "Remove OBJECT from TABLE.
@@ -326,62 +336,122 @@ This will also remove the displayed line."
   ;; First remove from the objects.
   (setf (vtable-objects table) (delq object (vtable-objects table)))
   ;; Then adjust the cache and display.
-  (let ((cache (vtable--cache table))
-        (inhibit-read-only t))
-    (setcar cache (delq (assq object (car cache)) (car cache)))
+  (with-current-buffer (vtable-buffer table)
     (save-excursion
       (vtable-goto-table table)
-      (when (vtable-goto-object object)
-        (delete-line)))))
+      (let ((cache (vtable--current-cache table))
+            (inhibit-read-only t)
+            (inhibit-modification-hooks t))
+        (setcar cache (delq (assq object (vtable--cache-lines cache))
+                            (vtable--cache-lines cache)))
+        (when (vtable-goto-object object)
+          (delete-line))))))
 
-(defun vtable-insert-object (table object &optional after-object)
-  "Insert OBJECT into TABLE after AFTER-OBJECT.
-If AFTER-OBJECT is nil (or doesn't exist in the table), insert
-OBJECT at the end.
+;; FIXME: The fact that the `location' argument of
+;; `vtable-insert-object' can be an integer and is then interpreted as
+;; an index precludes the use of integers as objects.  This seems a very
+;; unlikely use-case, so let's just accept this limitation.
+
+(defun vtable-insert-object (table object &optional location before)
+  "Insert OBJECT into TABLE at LOCATION.
+LOCATION is an object in TABLE.  OBJECT is inserted after LOCATION,
+unless BEFORE is non-nil, in which case it is inserted before LOCATION.
+
+If LOCATION is nil, or does not exist in the table, OBJECT is inserted
+at the end of the table, or at the beginning if BEFORE is non-nil.
+
+LOCATION can also be an integer, a (zero-based) index into the table.
+OBJECT is inserted at this location.  If the index is out of range,
+OBJECT is inserted at the beginning (if the index is less than 0) or
+end (if the index is too large) of the table.  BEFORE is ignored in this
+case.
+
 This also updates the displayed table."
-  ;; First insert into the objects.
-  (let (pos)
-    (if (and after-object
-             (setq pos (memq after-object (vtable-objects table))))
-        ;; Splice into list.
-        (setcdr pos (cons object (cdr pos)))
-      ;; Append.
-      (nconc (vtable-objects table) (list object))))
-  ;; Then adjust the cache and display.
-  (save-excursion
-    (vtable-goto-table table)
-    (let* ((cache (vtable--cache table))
-           (inhibit-read-only t)
-           (keymap (get-text-property (point) 'keymap))
-           (ellipsis (if (vtable-ellipsis table)
-                         (propertize (truncate-string-ellipsis)
-                                     'face (vtable-face table))
-                       ""))
-           (ellipsis-width (string-pixel-width ellipsis))
-           (elem (and after-object
-                      (assq after-object (car cache))))
+  ;; If the vtable is empty, just add the object and regenerate the
+  ;; table.
+  (if (null (vtable-objects table))
+      (progn
+        (setf (vtable-objects table) (list object))
+        (vtable--recompute-numerical table (vtable--compute-cached-line table object))
+        (with-current-buffer (vtable-buffer table)
+          (vtable-goto-table table)
+          (vtable-revert-command)))
+    ;; First insert into the objects.
+    (let ((pos (if location
+                   (if (integerp location)
+                       (prog1
+                           (nthcdr location (vtable-objects table))
+                         ;; Do not prepend if index is too large:
+                         (setq before nil))
+                     (or (memq location (vtable-objects table))
+                         ;; Prepend if `location' is not found and
+                         ;; `before' is non-nil:
+                         (and before (vtable-objects table))))
+                 ;; If `location' is nil and `before' is non-nil, we
+                 ;; prepend the new object.
+                 (if before (vtable-objects table)))))
+      (if (or before  ; If `before' is non-nil, `pos' should be, as well.
+              (and pos (integerp location)))
+          ;; Add the new object before.
+          (let ((old-object (car pos)))
+            (setcar pos object)
+            (setcdr pos (cons old-object (cdr pos))))
+        ;; Otherwise, add the object after.
+        (if pos
+            ;; Splice the object into the list.
+            (setcdr pos (cons object (cdr pos)))
+          ;; Otherwise, append the object.
+          (nconc (vtable-objects table) (list object)))))
+    ;; Then adjust the cache and display.
+    (let* ((cache (vtable--current-cache table))
+           (lines (vtable--cache-lines cache))
+           (elem (if location  ; This binding mirrors the binding of `pos' above.
+                     (if (integerp location)
+                         (nth location lines)
+                       (or (assq location lines)
+                           (and before (car lines))))
+                   (if before (car lines))))
+           (pos (memq elem lines))
            (line (cons object (vtable--compute-cached-line table object))))
-      (if (not elem)
-          ;; Append.
-          (progn
-            (setcar cache (nconc (car cache) (list line)))
-            (vtable-end-of-table))
-        ;; Splice into list.
-        (let ((pos (memq elem (car cache))))
-          (setcdr pos (cons line (cdr pos)))
-          (unless (vtable-goto-object after-object)
-            (vtable-end-of-table))))
-      (let ((start (point)))
-        ;; FIXME: We have to adjust colors in lines below this if we
-        ;; have :row-colors.
-        (vtable--insert-line table line 0
-                             (nth 1 cache) (vtable--spacer table)
-                             ellipsis ellipsis-width)
-        (add-text-properties start (point) (list 'keymap keymap
-                                                 'vtable table)))
-      ;; We may have inserted a non-numerical value into a previously
-      ;; all-numerical table, so recompute.
-      (vtable--recompute-numerical table (cdr line)))))
+      (with-current-buffer (vtable-buffer table)
+        (let ((inhibit-read-only t)
+              (inhibit-modification-hooks t))
+          (save-excursion
+            (vtable-goto-table table)
+            (if (or before
+                    (and pos (integerp location)))
+                ;; Add the new object before:.
+                (let ((old-line (car pos)))
+                  (setcar pos line)
+                  (setcdr pos (cons old-line (cdr pos)))
+                  (unless (vtable-goto-object (car elem))
+                    (vtable-beginning-of-table)))
+              ;; Otherwise, add the object after.
+              (if pos
+                  ;; Splice the object into the list.
+                  (progn
+                    (setcdr pos (cons line (cdr pos)))
+                    (if (vtable-goto-object location)
+                        (forward-line 1)  ; Insert *after*.
+                      (vtable-end-of-table)))
+                ;; Otherwise, append the object.
+                (setcar cache (nconc lines (list line)))
+                (vtable-end-of-table)))
+            (let* ((start (point))
+                   (keymap (get-text-property (point) 'keymap)))
+              ;; FIXME: We have to adjust colors in lines below this if we
+              ;; have :row-colors.
+              (vtable--insert-line table line 0
+                                   (vtable--cache-widths cache)
+                                   (vtable--spacer table)
+                                   (vtable--ellipsis table)
+                                   (string-pixel-width
+                                    (vtable--ellipsis table) (current-buffer)))
+              (add-text-properties start (point) (list 'keymap keymap
+                                                       'vtable table)))
+            ;; We may have inserted a non-numerical value into a previously
+            ;; all-numerical table, so recompute.
+            (vtable--recompute-numerical table (cdr line))))))))
 
 (defun vtable-column (table index)
   "Return the name of the INDEXth column in TABLE."
@@ -404,7 +474,17 @@ This also updates the displayed table."
    (t
     (elt object index))))
 
-(defun vtable--compute-columns (table)
+(defun vtable--compute-columns (table &optional recompute)
+  "Compute column specs for TABLE.
+Set the `align', `-aligned' and `-numerical' properties of each column.
+If the column contains only numerical data, set `-numerical' to t,
+otherwise to nil.  `-aligned' indicates whether the column has an
+`align' property set by the user.  If it does, `align' is not touched,
+otherwise it is set to `right' for numeric columns and to `left' for
+non-numeric columns.
+
+If RECOMPUTE is non-nil, do not set `-aligned'.  This can be used to
+recompute the column specs when the table data has changed."
   (let ((numerical (make-vector (length (vtable-columns table)) t))
         (columns (vtable-columns table)))
     ;; First determine whether there are any all-numerical columns.
@@ -415,11 +495,16 @@ This also updates the displayed table."
                                              table))
            (setf (elt numerical index) nil)))
        (vtable-columns table)))
+    ;; Check if any columns have an explicit `align' property.
+    (unless recompute
+      (dolist (column (vtable-columns table))
+        (when (vtable-column-align column)
+          (setf (vtable-column--aligned column) t))))
     ;; Then fill in defaults.
     (seq-map-indexed
      (lambda (column index)
        ;; This is used when displaying.
-       (unless (vtable-column-align column)
+       (unless (vtable-column--aligned column)
          (setf (vtable-column-align column)
                (if (elt numerical index)
                    'right
@@ -430,31 +515,37 @@ This also updates the displayed table."
        column)
      (vtable-columns table))))
 
+(defun vtable--ellipsis (table)
+  (let ((ellipsis (vtable-ellipsis table)))
+    (pcase ellipsis
+      ((pred (stringp)) ellipsis)
+      ('nil "")
+      (_ (truncate-string-ellipsis)))))
+
 (defun vtable--spacer (table)
   (vtable--compute-width table (vtable-separator-width table)))
 
-(defun vtable--recompute-cache (table)
-  (let* ((data (vtable--compute-cache table))
-         (widths (vtable--compute-widths table data)))
-    (setf (gethash (vtable--cache-key) (slot-value table '-cache))
-          (list data widths))))
+(defun vtable--cache-widths (cache)
+  (nth 1 cache))
 
-(defun vtable--ensure-cache (table)
-  (or (vtable--cache table)
-      (vtable--recompute-cache table)))
+(defun vtable--cache-lines (cache)
+  (car cache))
 
-(defun vtable-insert (table)
+(defun vtable--insert (table)
   (let* ((spacer (vtable--spacer table))
          (start (point))
-         (ellipsis (if (vtable-ellipsis table)
-                       (propertize (truncate-string-ellipsis)
-                                   'face (vtable-face table))
-                     ""))
-         (ellipsis-width (string-pixel-width ellipsis))
+         (ellipsis (propertize (vtable--ellipsis table)
+                               'face (vtable-face table)))
+         (ellipsis-width (string-pixel-width ellipsis (vtable-buffer table)))
          ;; We maintain a cache per screen/window width, so that we render
          ;; correctly if Emacs is open on two different screens (or the
          ;; user resizes the frame).
-         (widths (nth 1 (vtable--ensure-cache table))))
+         (cache (or (gethash (vtable--cache-key) (slot-value table '-cache))
+                    (let* ((data (vtable--compute-cache table))
+                           (widths (vtable--compute-widths table data)))
+                      (setf (gethash (vtable--cache-key) (slot-value table '-cache))
+                            (list data widths)))))
+         (widths (vtable--cache-widths cache)))
     ;; Don't insert any header or header line if the user hasn't
     ;; specified the columns.
     (when (slot-value table '-has-column-spec)
@@ -469,21 +560,44 @@ This also updates the displayed table."
                                    'rear-nonsticky t
                                    'vtable table))
         (setq start (point))))
-    (vtable--sort table)
+    (vtable--sort table cache)
     ;; Insert the data.
     (let ((line-number 0))
-      (dolist (line (car (vtable--cache table)))
+      (dolist (line (vtable--cache-lines cache))
         (vtable--insert-line table line line-number widths spacer
                              ellipsis ellipsis-width)
         (setq line-number (1+ line-number))))
     (add-text-properties start (point)
                          (list 'rear-nonsticky t
                                'vtable table))
+    (setf (vtable--current-cache table) cache)
     (goto-char start)))
+
+(defun vtable-insert (table)
+  "Insert TABLE into the current buffer.
+The current buffer will be recorded as TABLE's buffer.  If the table is
+inserted into a buffer other than its originating buffer, signal an
+error.  A table may be reinserted into its own buffer, but insert only
+one instance per buffer.  This restriction needs to be enforced by the
+caller."
+  (if-let* ((table-buffer (vtable-buffer table)))
+      (when (not (eq table-buffer (current-buffer)))
+        (error "A vtable cannot be inserted into more than one buffer")))
+  (setf (vtable-buffer table) (current-buffer))
+  (let ((inhibit-read-only t)
+        (inhibit-modification-hooks t))
+    (vtable--insert table)))
+
+(defun vtable-set-buffer (table buffer)
+  "Associate BUFFER with TABLE.
+Use this function with care, and ensure your vtable instance renders
+itself in the new buffer."
+  (setf (vtable-buffer table) buffer))
 
 (defun vtable--insert-line (table line line-number widths spacer
                                   &optional ellipsis ellipsis-width)
   (let ((start (point))
+        (buffer (vtable-buffer table))
         (columns (vtable-columns table))
         (column-colors
          (and (vtable-column-colors table)
@@ -520,21 +634,16 @@ This also updates the displayed table."
                   ;; If we don't have a displayer, use the pre-made
                   ;; (cached) string value.
                   (if (> (nth 1 elem) (elt widths index))
-                      (concat
-                       (vtable--limit-string
-                        pre-computed (- (elt widths index)
-                                        (or ellipsis-width 0)))
-                       ellipsis)
+                      (truncate-string-pixelwise pre-computed
+                                                 (elt widths index)
+                                                 buffer
+                                                 ellipsis ellipsis-width)
                     pre-computed))
-                 ;; Recompute widths.
                  (t
-                  (if (> (string-pixel-width value) (elt widths index))
-                      (concat
-                       (vtable--limit-string
-                        value (- (elt widths index)
-                                 (or ellipsis-width 0)))
-                       ellipsis)
-                    value))))
+                  (truncate-string-pixelwise value
+                                             (elt widths index)
+                                             buffer
+                                             ellipsis ellipsis-width))))
                (start (point))
                ;; Don't insert the separator after the final column.
                (last (= index (- (length line) 2))))
@@ -546,14 +655,15 @@ This also updates the displayed table."
                           (list 'space
                                 :width (list
                                         (+ (- (elt widths index)
-                                              (string-pixel-width displayed))
+                                              (string-pixel-width
+                                               displayed buffer))
                                            (if last 0 spacer)))))))
              ;; Align to the right.
              (insert (propertize " " 'display
                                  (list 'space
                                        :width (list (- (elt widths index)
                                                        (string-pixel-width
-                                                        displayed)))))
+                                                        displayed buffer)))))
                      displayed)
              (unless last
                (insert (propertize " " 'display
@@ -565,14 +675,14 @@ This also updates the displayed table."
              (add-face-text-property
               start (point)
               (elt column-colors (mod index (length column-colors)))))
-           (when divider
+           (when (and divider (not last))
              (insert divider)
              (setq start (point))))))
      (cdr line))
     (insert "\n")
     (put-text-property start (point) 'vtable-object (car line))
     (unless column-colors
-      (when-let ((row-colors (slot-value table '-cached-colors)))
+      (when-let* ((row-colors (slot-value table '-cached-colors)))
         (add-face-text-property
          start (point)
          (elt row-colors (mod line-number (length row-colors))))))))
@@ -580,16 +690,12 @@ This also updates the displayed table."
 (defun vtable--cache-key ()
   (cons (frame-terminal) (window-width)))
 
-(defun vtable--cache (table)
-  (gethash (vtable--cache-key) (slot-value table '-cache)))
-
 (defun vtable--clear-cache (table)
   (setf (gethash (vtable--cache-key) (slot-value table '-cache)) nil))
 
-(defun vtable--sort (table)
+(defun vtable--sort (table cache)
   (pcase-dolist (`(,index . ,direction) (vtable-sort-by table))
-    (let ((cache (vtable--cache table))
-          (numerical (vtable-column--numerical
+    (let ((numerical (vtable-column--numerical
                       (elt (vtable-columns table) index)))
           (numcomp (if (eq direction 'descend)
                        #'> #'<))
@@ -628,6 +734,7 @@ This also updates the displayed table."
 (defun vtable--insert-header-line (table widths spacer)
   ;; Insert the header directly into the buffer.
   (let ((start (point))
+        (buffer (vtable-buffer table))
         (divider (vtable-divider table))
         (cmap (define-keymap
                 "<header-line> <drag-mouse-1>" #'vtable--drag-resize-column
@@ -647,24 +754,30 @@ This also updates the displayed table."
                      'keymap cmap))
               (start (point))
               (indicator (vtable--indicator table index))
-              (indicator-width (string-pixel-width indicator))
+              (indicator-width (string-pixel-width indicator buffer))
               (last (= index (1- (length (vtable-columns table)))))
-              displayed)
-         (setq displayed
-               (if (> (string-pixel-width name)
-                      (- (elt widths index) indicator-width))
-                   (vtable--limit-string
-                    name (- (elt widths index) indicator-width))
-                 name))
-         (let ((fill-width
-                (+ (- (elt widths index)
-                      (string-pixel-width displayed)
-                      indicator-width
-                      (vtable-separator-width table)
-                      ;; We want the indicator to not be quite flush
-                      ;; right.
-                      (/ (vtable--char-width table) 2.0))
-                   (if last 0 spacer))))
+              (displayed (truncate-string-pixelwise
+                          name
+                          (- (elt widths index) indicator-width)
+                          buffer)))
+         (let* ((indicator-lead-width
+                 (if (display-graphic-p)
+                     ;; On a graphical frame, we want the indicator to
+                     ;; not be quite flush right...
+                     (/ (vtable--char-width table) 2.0)
+                   0))
+                (indicator-pad-width
+                 (if (display-graphic-p)
+                     ;; ...and adjust its padding.
+                     (- (vtable--char-width table)
+                        indicator-lead-width)
+                   0))
+                (fill-width
+                 (+ (- (elt widths index)
+                       (string-pixel-width displayed buffer)
+                       indicator-width
+                       indicator-lead-width)
+                    (if last 0 spacer))))
            (if (or (not last)
                    (zerop indicator-width)
                    (< (seq-reduce #'+ widths 0) (window-width nil t)))
@@ -673,11 +786,14 @@ This also updates the displayed table."
                 displayed
                 (propertize " " 'display
                             (list 'space :width (list fill-width)))
-                indicator)
+                indicator
+                (propertize " " 'display
+                            (list 'space :width (list indicator-pad-width))))
              ;; This is the final column, and we have a sorting
              ;; indicator, and the table is too wide for the window.
              (let* ((pre-indicator (string-pixel-width
-                                    (buffer-substring (point-min) (point))))
+                                    (buffer-substring (point-min) (point))
+                                    buffer))
                     (pre-fill
                      (- (window-width nil t)
                         pre-indicator
@@ -692,10 +808,6 @@ This also updates the displayed table."
                                   (list (- fill-width pre-fill))))))))
          (when (and divider (not last))
            (insert (propertize divider 'keymap dmap)))
-         (insert (propertize
-                  " " 'display
-                  (list 'space :width (list
-                                       (/ (vtable--char-width table) 2.0)))))
          (put-text-property start (point) 'vtable-column index)))
      (vtable-columns table))
     (insert "\n")
@@ -740,11 +852,11 @@ If NEXT, do the next column."
     (seq-do-indexed
      (lambda (elem index)
        (when (and (vtable-column--numerical (elt columns index))
-                  (not (numberp elem)))
+                  (not (numberp (car elem))))
          (setq recompute t)))
      line)
     (when recompute
-      (vtable--compute-columns table))))
+      (vtable--compute-columns table t))))
 
 (defun vtable--set-header-line (table widths spacer)
   (setq header-line-format
@@ -760,14 +872,17 @@ If NEXT, do the next column."
            (buffer-substring (point-min) (1- (point-max))))))
   (vtable-header-mode 1))
 
-(defun vtable--limit-string (string pixels)
-  (while (and (length> string 0)
-              (> (string-pixel-width string) pixels))
-    (setq string (substring string 0 (1- (length string)))))
-  string)
 
 (defun vtable--char-width (table)
-  (string-pixel-width (propertize "x" 'face (vtable-face table))))
+  (string-pixel-width (propertize "x" 'face (vtable-face table))
+                      (vtable-buffer table)))
+
+(defconst vtable-tty-char-pixel-width 10
+  "This is a conversion factor from pixels to characters for tty terminals.
+This represents the average number of pixels of a character displayed on
+a tty terminal.
+This is applied if a column's width is specified in pixels and the
+vtable is being rendered on a tty terminal.")
 
 (defun vtable--compute-width (table spec)
   (cond
@@ -776,7 +891,9 @@ If NEXT, do the next column."
    ((string-match "\\([0-9.]+\\)ex" spec)
     (* (string-to-number (match-string 1 spec)) (vtable--char-width table)))
    ((string-match "\\([0-9.]+\\)px" spec)
-    (string-to-number (match-string 1 spec)))
+    (/ (string-to-number (match-string 1 spec))
+       ;; Adjust pixels down by a factor for tty terminals.
+       (if (display-graphic-p) 1 vtable-tty-char-pixel-width)))
    ((string-match "\\([0-9.]+\\)%" spec)
     (/ (* (string-to-number (match-string 1 spec)) (window-width nil t))
        100))
@@ -784,32 +901,48 @@ If NEXT, do the next column."
     (error "Invalid spec: %s" spec))))
 
 (defun vtable--compute-widths (table cache)
-  "Compute the display widths for TABLE."
-  (seq-into
-   (seq-map-indexed
-    (lambda (column index)
-      (let ((width
-             (or
-              ;; Explicit widths.
-              (and (vtable-column-width column)
-                   (vtable--compute-width table (vtable-column-width column)))
-              ;; Compute based on the displayed widths of
-              ;; the data.
-              (seq-max (seq-map (lambda (elem)
-                                  (nth 1 (elt (cdr elem) index)))
-                                cache)))))
-        ;; Let min-width/max-width specs have their say.
-        (when-let ((min-width (and (vtable-column-min-width column)
-                                   (vtable--compute-width
-                                    table (vtable-column-min-width column)))))
-          (setq width (max width min-width)))
-        (when-let ((max-width (and (vtable-column-max-width column)
-                                   (vtable--compute-width
-                                    table (vtable-column-max-width column)))))
-          (setq width (min width max-width)))
-        width))
-    (vtable-columns table))
-   'vector))
+  "Compute the display widths for TABLE.
+CACHE is TABLE's cache data as returned by `vtable--compute-cache'."
+  (let* ((n-0cols 0) ; Count the number of zero-width columns.
+         (widths (seq-map-indexed
+                  (lambda (column index)
+                    (let ((width
+                           (or
+                            ;; Explicit widths.
+                            (and (vtable-column-width column)
+                                 (vtable--compute-width table (vtable-column-width column)))
+                            ;; If the vtable is empty and no explicit width is given,
+                            ;; set its width to 0 and deal with it below.
+                            (when (null cache)
+                              (setq n-0cols (1+ n-0cols))
+                              0)
+                            ;; Otherwise, compute based on the displayed widths of the
+                            ;; data.
+                            (seq-max (seq-map (lambda (elem)
+                                                (nth 1 (elt (cdr elem) index)))
+                                              cache)))))
+                      ;; Let min-width/max-width specs have their say.
+                      (when-let* ((min-width (and (vtable-column-min-width column)
+                                                 (vtable--compute-width
+                                                  table (vtable-column-min-width column)))))
+                        (setq width (max width min-width)))
+                      (when-let* ((max-width (and (vtable-column-max-width column)
+                                                 (vtable--compute-width
+                                                  table (vtable-column-max-width column)))))
+                        (setq width (min width max-width)))
+                      width))
+                  (vtable-columns table))))
+    ;; If there are any zero-width columns, divide the remaining window
+    ;; width evenly over them.
+    (when (> n-0cols 0)
+      (let* ((combined-width (apply #'+ widths))
+             (default-width (/ (- (window-width nil t) combined-width) n-0cols)))
+        (setq widths (mapcar (lambda (width)
+                               (if (zerop width)
+                                   default-width
+                                 width))
+                             widths))))
+    (seq-into widths 'vector)))
 
 (defun vtable--compute-cache (table)
   (seq-map
@@ -830,7 +963,7 @@ If NEXT, do the next column."
        ;; We stash the computed width and string here -- if there are
        ;; no formatters/displayers, we'll be using the string, and
        ;; then won't have to recreate it.
-       (list value (string-pixel-width string) string)))
+       (list value (string-pixel-width string (vtable-buffer table)) string)))
    (vtable-columns table)))
 
 (defun vtable--make-keymap (table)
@@ -838,7 +971,7 @@ If NEXT, do the next column."
                      (vtable-keymap table))
                  (copy-keymap vtable-map)
                vtable-map)))
-    (when-let ((actions (vtable-actions table)))
+    (when-let* ((actions (vtable-actions table)))
       (while actions
         (funcall (lambda (key binding)
                    (keymap-set map key
@@ -861,23 +994,22 @@ If NEXT, do the next column."
           (vtable-keymap table))
       map)))
 
-(defun vtable-revert ()
-  "Regenerate the table under point."
-  (let ((table (vtable-current-table))
-        (object (vtable-current-object))
-        (column (vtable-current-column))
-        (inhibit-read-only t))
-    (unless table
-      (user-error "No table under point"))
-    (delete-region (vtable-beginning-of-table) (vtable-end-of-table))
-    (vtable-insert table)
-    (when object
-      (vtable-goto-object object))
-    (when column
-      (vtable-goto-column column))))
-
-(defun vtable--widths (table)
-  (nth 1 (vtable--ensure-cache table)))
+(defun vtable-revert (&optional table)
+  "Regenerate TABLE, defaulting to the table under point."
+  (setq table (or table (vtable-current-table)))
+  (unless table
+    (user-error "No table under point"))
+  (with-current-buffer (vtable-buffer table)
+    (let ((object (vtable-current-object))
+          (column (vtable-current-column))
+          (inhibit-read-only t)
+          (inhibit-modification-hooks t))
+      (delete-region (vtable-beginning-of-table) (vtable-end-of-table))
+      (vtable--insert table)
+      (when object
+        (vtable-goto-object object))
+      (when column
+        (vtable-goto-column column)))))
 
 ;;; Commands.
 
@@ -903,14 +1035,16 @@ Interactively, N is the prefix argument."
                                 (- (* (vtable--char-width table) (or n 1))))))
 
 (defun vtable--alter-column-width (table column delta)
-  (let ((widths (vtable--widths table)))
-    (setf (aref widths column)
-          (max (* (vtable--char-width table) 2)
-               (+ (aref widths column) delta)))
+  (let* ((widths (vtable--cache-widths (vtable--current-cache table)))
+         (new-width (max (* (vtable--char-width table) 2)
+                         (+ (aref widths column) delta))))
+    (setf (aref widths column) new-width)
     ;; Store the width so it'll be respected on a revert.
     (setf (vtable-column-width (elt (vtable-columns table) column))
-          (format "%dpx" (aref widths column)))
-    (vtable-revert)))
+          (if (display-graphic-p)
+              (format "%dpx" new-width)
+            new-width))
+    (vtable-revert table)))
 
 (defun vtable-widen-current-column (&optional n)
   "Widen the current column by N characters.
@@ -925,24 +1059,29 @@ Interactively, N is the prefix argument."
   (interactive)
   (vtable-goto-column
    (max 0 (1- (or (vtable-current-column)
-                  (length (vtable--widths (vtable-current-table))))))))
+                  (length (vtable--cache-widths
+                           (vtable--current-cache (vtable-current-table)))))))))
 
 (defun vtable-next-column ()
   "Go to the next column."
   (interactive)
   (when (vtable-current-column)
     (vtable-goto-column
-     (min (1- (length (vtable--widths (vtable-current-table))))
+     (min (1- (length (vtable--cache-widths
+                       (vtable--current-cache (vtable-current-table)))))
           (1+ (vtable-current-column))))))
 
-(defun vtable-revert-command ()
-  "Re-query data and regenerate the table under point."
+(defun vtable-revert-command (&optional table)
+  "Re-query data and regenerate TABLE.
+If TABLE is nil, use the table under point."
   (interactive)
-  (let ((table (vtable-current-table)))
-    (when (vtable-objects-function table)
-      (setf (vtable-objects table) (funcall (vtable-objects-function table))))
-    (vtable--clear-cache table))
-  (vtable-revert))
+  (setq table (or table (vtable-current-table)))
+  (unless table
+    (user-error "No table found"))
+  (when (vtable-objects-function table)
+    (setf (vtable-objects table) (funcall (vtable-objects-function table))))
+  (vtable--clear-cache table)
+  (vtable-revert table))
 
 (defun vtable-sort-by-current-column ()
   "Sort the table under point by the column under point."
@@ -964,8 +1103,8 @@ Interactively, N is the prefix argument."
                                   (if (eq (cdr last) 'ascend)
                                       'descend
                                     'ascend)
-                                'ascend))))))
-  (vtable-revert))
+                                'ascend)))))
+    (vtable-revert table)))
 
 (defun vtable-header-line-sort (e)
   "Sort a vtable from the header line."

@@ -1,6 +1,6 @@
 ;;; srecode/el.el --- Emacs Lisp specific arguments  -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2008-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2008-2026 Free Software Foundation, Inc.
 
 ;; Author: Eric M. Ludlam <zappo@gnu.org>
 
@@ -89,7 +89,7 @@ Calls `srecode-semantic-apply-tag-to-dict-default' first."
   (let* ((tag (oref tagobj prime))
 	 (doc (semantic-tag-docstring tag)))
 
-    ;; It is much more common to have doc on ELisp.
+    ;; It is much more common to have doc on Elisp.
     (srecode-dictionary-set-value dict "DOC" doc)
 
     (cond

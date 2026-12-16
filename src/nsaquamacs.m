@@ -45,6 +45,43 @@
 /* Menu declarations. */
 NSMenu *panelMenu;
 
+/* Return the main menu used while a file panel is shown as a sheet.
+   Its Edit menu gives the panel's text fields the standard key
+   equivalents (Command-Z, X, C, V, A); without it these keys go to
+   the Emacs frame instead.  The first item is the application menu,
+   which macOS always shows under the application's name.  */
+NSMenu *
+aquamacs_make_panel_menu (void)
+{
+  NSMenu *menu = [[NSMenu alloc] initWithTitle: @"Aquamacs*"];
+  NSMenu *appMenu = [[NSMenu alloc] initWithTitle: @"Aquamacs"];
+  NSMenu *editMenu = [[NSMenu alloc] initWithTitle: @"Edit"];
+  NSMenuItem *item;
+
+  item = [menu addItemWithTitle: @"Aquamacs" action: nil keyEquivalent: @""];
+  [menu setSubmenu: appMenu forItem: item];
+
+  [editMenu addItemWithTitle: @"Undo" action: @selector (undo:)
+	       keyEquivalent: @"z"];
+  [editMenu addItemWithTitle: @"Redo" action: @selector (redo:)
+	       keyEquivalent: @"Z"];
+  [editMenu addItem: [NSMenuItem separatorItem]];
+  [editMenu addItemWithTitle: @"Cut" action: @selector (cut:)
+	       keyEquivalent: @"x"];
+  [editMenu addItemWithTitle: @"Copy" action: @selector (copy:)
+	       keyEquivalent: @"c"];
+  [editMenu addItemWithTitle: @"Paste" action: @selector (paste:)
+	       keyEquivalent: @"v"];
+  [editMenu addItemWithTitle: @"Select All" action: @selector (selectAll:)
+	       keyEquivalent: @"a"];
+  item = [menu addItemWithTitle: @"Edit" action: nil keyEquivalent: @""];
+  [menu setSubmenu: editMenu forItem: item];
+
+  [appMenu release];
+  [editMenu release];
+  return menu;
+}
+
 // For PDFView
 #import <Quartz/Quartz.h>
 #import <WebKit/WebKit.h>
@@ -308,18 +345,43 @@ DEFUN ("ns-popup-print-panel", Fns_popup_print_panel, Sns_popup_print_panel,
       f = XFRAME (frame);
     }
 
-  WebView *htmlPage = [[WebView alloc] initWithFrame:NSMakeRect(0,0,300,300)
-					   frameName:@"myFrame"
-					   groupName:@"myGroup"];
+  if (!STRINGP (source) && !BUFFERP (source))
+    {
+      unblock_input();
+      error ("Must give buffer or file path as source for ns-popup-print-panel.");
+    }
 
+  /* Aquamacs: render with WKWebView, as aquamacs-render-to-pdf does.
+     The legacy WebView is no longer supported on current macOS.  Lay
+     the page out at the printable width of the current paper.  */
+  NSPrintInfo *printInfo = [NSPrintInfo sharedPrintInfo];
+  [printInfo setVerticallyCentered: NO];
+  NSSize paper = [printInfo paperSize];
+  double page_width
+    = paper.width - [printInfo leftMargin] - [printInfo rightMargin];
+  double page_height
+    = paper.height - [printInfo topMargin] - [printInfo bottomMargin];
+  if (page_width < 100)
+    page_width = 100;
+  if (page_height < 100)
+    page_height = 100;
+
+  WKWebView *htmlPage
+    = [[WKWebView alloc] initWithFrame: NSMakeRect (0, 0, page_width,
+						    page_height)];
+  AquamacsPDFLoadDelegate *delegate = [[AquamacsPDFLoadDelegate alloc] init];
+  htmlPage.navigationDelegate = delegate;
 
   if (STRINGP (source))
     {
-      [[htmlPage mainFrame] loadRequest:[NSURLRequest requestWithURL:
-					      [NSURL fileURLWithPath:
-						       [NSString stringWithUTF8String: SDATA (source) ]]]];
+      NSURL *url = [NSURL fileURLWithPath:
+			    [NSString stringWithLispString:
+					ENCODE_FILE (Fexpand_file_name (source,
+									Qnil))]];
+      [htmlPage loadFileURL: url
+	allowingReadAccessToURL: [url URLByDeletingLastPathComponent]];
     }
-  else if (BUFFERP (source))
+  else
     {
       struct buffer *old_buffer = NULL;
       if (XBUFFER (source) != current_buffer)
@@ -331,44 +393,40 @@ DEFUN ("ns-popup-print-panel", Fns_popup_print_panel, Sns_popup_print_panel,
       if (old_buffer)
         set_buffer_internal_1 (old_buffer);
 
-      [[htmlPage mainFrame] loadHTMLString:
-	    [NSString stringWithUTF8String: SDATA (string)] /* is copied */
-				   baseURL:[NSURL fileURLWithPath: [[NSBundle mainBundle] resourcePath]]];
+      [htmlPage loadHTMLString: [NSString stringWithLispString: string]
+		       baseURL: [NSURL fileURLWithPath:
+					 [[NSBundle mainBundle] resourcePath]]];
     }
-  else
+
+  BOOL loaded = aquamacs_run_loop_until (^{ return delegate->done; }, 5.0)
+    && !delegate->failed;
+  htmlPage.navigationDelegate = nil;
+  [delegate release];
+
+  if (!loaded)
     {
+      [htmlPage release];
       unblock_input();
-      error ("Must give buffer or file path as source for ns-popup-print-panel.");
+      error ("Rendering for printing failed.");
     }
 
-  /*
+  NSPrintOperation *printOp = [htmlPage printOperationWithPrintInfo: printInfo];
+  /* Without a frame, the print view of a WKWebView has no size and
+     prints blank pages.  */
+  [[printOp view] setFrame: NSMakeRect (0, 0, page_width, page_height)];
+  [printOp setShowsPrintPanel: YES];
+  [printOp setShowsProgressPanel: YES];
+  /* WKWebView renders the pages for printing asynchronously and can
+     wait for them only when printing on a separate thread; on the
+     main thread only the preview is drawn and the output is blank.  */
+  [printOp setCanSpawnSeparateThread: YES];
 
-    works for PDF:
-
-    PDFView *pdfView = [[[PDFView alloc] init] retain];
-    PDFDocument *pdfDoc = [[[PDFDocument alloc] initWithURL: [NSURL fileURLWithPath:
-    [NSString stringWithUTF8String: SDATA (pdf_file) ]]] retain];
-
-    if (pdfDoc == NULL)
-    {
-    [pdfView release];
-    error("Could not load PDF file.");
-    }
-
-
-    [pdfView setDocument: pdfDoc];
-    [pdfView setDisplayMode: kPDFDisplaySinglePageContinuous];
-    [pdfView layoutDocumentView];
-
-    [FRAME_NS_VIEW(f) addSubview:pdfView];
-    // this seems to have problems with the run loop or something
-    [pdfView printWithInfo:[NSPrintInfo sharedPrintInfo] autoRotate:NO];
-
-  */
-
-  /* call back when finished loading.
-     delegate implemented in nsterm.m */
-  [htmlPage setFrameLoadDelegate:FRAME_NS_VIEW (f)];
+  /* The web view must outlive the print operation; the delegate
+     method in nsterm.m releases it (CONTEXTINFO).  */
+  [printOp runOperationModalForWindow: [FRAME_NS_VIEW (f) window]
+			     delegate: FRAME_NS_VIEW (f)
+		       didRunSelector: @selector(printOperationDidRun:success:contextInfo:)
+			  contextInfo: htmlPage];
 
   unblock_input();
   return Qnil;
@@ -414,6 +472,10 @@ DEFUN ("ns-popup-save-panel", Fns_popup_save_panel, Sns_popup_save_panel,
 
   if (dirS) [panel setDirectoryURL: [NSURL fileURLWithPath: dirS]];
   if (initS) [panel setNameFieldStringValue: [initS lastPathComponent]];
+
+  /* Record the buffer now: when the sheet closes, another buffer may
+     be current.  */
+  XSETBUFFER (ns_save_panel_buffer, current_buffer);
 
   [panel beginSheetModalForWindow:[FRAME_NS_VIEW (SELECTED_FRAME ()) window]
 		completionHandler:
@@ -708,6 +770,36 @@ DEFUN ("ns-open-help-anchor", Fns_open_help_anchor, Sns_open_help_anchor, 1, 2, 
   return Qnil;
 }
 
+DEFUN ("ns-note-recent-document", Fns_note_recent_document,
+       Sns_note_recent_document, 1, 1, 0,
+       doc: /* Add FILE to the recent documents that macOS keeps for Aquamacs.
+They are shown in the Dock menu of Aquamacs.  */)
+  (Lisp_Object file)
+{
+  CHECK_STRING (file);
+  file = ENCODE_FILE (Fexpand_file_name (file, Qnil));
+
+  block_input ();
+  NSString *path = [NSString stringWithLispString: file];
+  if (path)
+    [[NSDocumentController sharedDocumentController]
+      noteNewRecentDocumentURL: [NSURL fileURLWithPath: path]];
+  unblock_input ();
+  return Qnil;
+}
+
+DEFUN ("ns-clear-recent-documents", Fns_clear_recent_documents,
+       Sns_clear_recent_documents, 0, 0, 0,
+       doc: /* Remove all recent documents that macOS keeps for Aquamacs.  */)
+  (void)
+{
+  block_input ();
+  [[NSDocumentController sharedDocumentController]
+    clearRecentDocuments: nil];
+  unblock_input ();
+  return Qnil;
+}
+
 DEFUN ("ns-cycle-frame", Fns_cycle_frame, Sns_cycle_frame, 0, 1, "",
        doc: /* Select the next frame in order.
                arg nil means cycle forwards.  */)
@@ -755,6 +847,8 @@ DEFUN ("ns-frame-is-on-active-space-p", Fns_frame_is_on_active_space_p, Sns_fram
   check_window_system (NULL);
   CHECK_LIVE_FRAME (frame);
   f = XFRAME (frame);
+  if (!FRAME_NS_P (f))
+    return Qt;
   NSWindow *win = [FRAME_NS_VIEW (f) window];
   if (! ([win respondsToSelector:@selector(isOnActiveSpace)]) // (NSAppKitVersionNumber
       || [win isOnActiveSpace])
@@ -968,15 +1062,25 @@ DEFUN ("ns-spellchecker-check-spelling", Fns_spellchecker_check_spelling, Sns_sp
      } else */
   // {
 
-  NSRange first_word =  [sc checkSpellingOfString:[NSString stringWithUTF8String: SDATA (string)] startingAt:((NSInteger) 0)
+  NSString *nsString = [NSString stringWithUTF8String: SDATA (string)];
+  NSRange first_word =  [sc checkSpellingOfString:nsString startingAt:((NSInteger) 0)
                                          language:nil wrap:NO inSpellDocumentWithTag:tag wordCount:nil];
 
   // }
-  unblock_input();
   if (first_word.location == NSNotFound || (int) first_word.location < 0)
-    return Qnil;
-  else
-    return Fcons (make_fixnum (first_word.location), make_fixnum (first_word.length));
+    {
+      unblock_input();
+      return Qnil;
+    }
+
+  /* NSRange counts UTF-16 code units, but Lisp counts characters:
+     characters outside the BMP, such as emoji, take two units.  */
+  NSUInteger start = [[nsString substringToIndex: first_word.location]
+		       lengthOfBytesUsingEncoding: NSUTF32StringEncoding] / 4;
+  NSUInteger length = [[nsString substringWithRange: first_word]
+			lengthOfBytesUsingEncoding: NSUTF32StringEncoding] / 4;
+  unblock_input();
+  return Fcons (make_fixnum (start), make_fixnum (length));
 }
 
 
@@ -1176,90 +1280,12 @@ ns_directory_from_panel (NSSavePanel *panel)
 #endif
 }
 
-/*
-  Handle arrow/function/control keys and copy/paste/cut in file dialogs.
-  Return YES if handled, NO if not.
-*/
-static BOOL
-handlePanelKeys (NSSavePanel *panel, NSEvent *theEvent)
-{
-  NSString *s;
-  int i;
-  BOOL ret = NO;
-
-  return NO;
-  if ([theEvent type] != NSKeyDown) return NO;
-  s = [theEvent characters];
-
-  for (i = 0; i < [s length]; ++i)
-    {
-      int ch = (int) [s characterAtIndex: i];
-      switch (ch)
-        {
-        case NSHomeFunctionKey:
-        case NSDownArrowFunctionKey:
-        case NSUpArrowFunctionKey:
-        case NSLeftArrowFunctionKey:
-        case NSRightArrowFunctionKey:
-        case NSPageUpFunctionKey:
-        case NSPageDownFunctionKey:
-        case NSEndFunctionKey:
-          /* Don't send command modified keys, as those are handled in the
-             performKeyEquivalent method of the super class.
-          */
-          if (! ([theEvent modifierFlags] & NSCommandKeyMask))
-            {
-              [panel sendEvent: theEvent];
-              ret = YES;
-            }
-          break;
-          /* As we don't have the standard key commands for
-             copy/paste/cut/select-all in our edit menu, we must handle
-             them here.  TODO: handle Emacs key bindings for copy/cut/select-all
-             here, paste works, because we have that in our Edit menu.
-             I.e. refactor out code in nsterm.m, keyDown: to figure out the
-             correct modifier.
-          */
-        case 'x': // Cut
-        case 'c': // Copy
-        case 'v': // Paste
-        case 'a': // Select all
-          if ([theEvent modifierFlags] & NSCommandKeyMask)
-            {
-              [NSApp sendAction:
-                       (ch == 'x'
-                        ? @selector(cut:)
-                        : (ch == 'c'
-                           ? @selector(copy:)
-                           : (ch == 'v'
-                              ? @selector(paste:)
-                              : @selector(selectAll:))))
-                             to:nil from:panel];
-              ret = YES;
-            }
-        default:
-          // Send all control keys, as the text field supports C-a, C-f, C-e
-          // C-b and more.
-          if ([theEvent modifierFlags] & NSControlKeyMask)
-            {
-              [panel sendEvent: theEvent];
-              ret = YES;
-            }
-          break;
-        }
-    }
-
-
-  return ret;
-}
-
 @implementation EmacsSavePanel
 
 - (void)becomeKeyWindow
 {
   [super becomeKeyWindow];
-  [NSApp setMainMenu: [panelMenu retain]];
-
+  [NSApp setMainMenu: panelMenu];
 }
 
 - (NSString *) getFilename
@@ -1271,25 +1297,15 @@ handlePanelKeys (NSSavePanel *panel, NSEvent *theEvent)
 {
   return ns_directory_from_panel (self);
 }
-
-- (BOOL)performKeyEquivalent:(NSEvent *)theEvent
-{
-  BOOL ret = handlePanelKeys (self, theEvent);
-  if (! ret)
-    ret = [super performKeyEquivalent:theEvent];
-  return ret;
-}
 @end
 
 
 @implementation EmacsOpenPanel
-- (BOOL)performKeyEquivalent:(NSEvent *)theEvent
+
+- (void)becomeKeyWindow
 {
-  // NSOpenPanel inherits NSSavePanel, so passing self is OK.
-  BOOL ret = handlePanelKeys (self, theEvent);
-  if (! ret)
-    ret = [super performKeyEquivalent:theEvent];
-  return ret;
+  [super becomeKeyWindow];
+  [NSApp setMainMenu: panelMenu];
 }
 @end
 
@@ -1370,4 +1386,6 @@ buttons on a one-button mouse.");
   defsubr (&Saquamacs_render_to_pdf);
   defsubr (&Saquamacs_html_to_rtf);
   defsubr (&Sns_open_help_anchor);
+  defsubr (&Sns_note_recent_document);
+  defsubr (&Sns_clear_recent_documents);
 }

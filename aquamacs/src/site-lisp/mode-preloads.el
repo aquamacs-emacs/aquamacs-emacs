@@ -1,4 +1,4 @@
-;; cache (relative) load path for edit-modes
+;; cache (relative) load path for edit-modes  -*- lexical-binding: nil -*-
 
 (defun aquamacs-preload-add-load-path (dir max-depth)
   "Recursively find all subdirectories of current directory.

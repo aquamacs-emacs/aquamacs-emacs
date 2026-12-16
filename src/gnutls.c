@@ -1,5 +1,5 @@
 /* GnuTLS glue for GNU Emacs.
-   Copyright (C) 2010-2024 Free Software Foundation, Inc.
+   Copyright (C) 2010-2026 Free Software Foundation, Inc.
 
 This file is part of GNU Emacs.
 
@@ -34,6 +34,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 # endif
 
 # if GNUTLS_VERSION_NUMBER >= 0x030200
+#  define HAVE_GNUTLS_CERTIFICATE_SET_X509_KEY_FILE2
 #  define HAVE_GNUTLS_CIPHER_GET_IV_SIZE
 # endif
 
@@ -48,6 +49,10 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 # if GNUTLS_VERSION_NUMBER >= 0x030400
 #  define HAVE_GNUTLS_ETM_STATUS
+# endif
+
+# if GNUTLS_VERSION_NUMBER >= 0x030401
+#  define HAVE_GNUTLS_KEYID_USE_SHA256
 # endif
 
 # if GNUTLS_VERSION_NUMBER < 0x030600
@@ -121,6 +126,11 @@ DEF_DLL_FN (int, gnutls_certificate_set_x509_crl_file,
 DEF_DLL_FN (int, gnutls_certificate_set_x509_key_file,
 	    (gnutls_certificate_credentials_t, const char *, const char *,
 	     gnutls_x509_crt_fmt_t));
+#  ifdef HAVE_GNUTLS_CERTIFICATE_SET_X509_KEY_FILE2
+DEF_DLL_FN (int, gnutls_certificate_set_x509_key_file2,
+	    (gnutls_certificate_credentials_t, const char *, const char *,
+	     gnutls_x509_crt_fmt_t, const char *, unsigned int));
+#  endif
 #  ifdef HAVE_GNUTLS_X509_SYSTEM_TRUST
 DEF_DLL_FN (int, gnutls_certificate_set_x509_system_trust,
 	    (gnutls_certificate_credentials_t));
@@ -314,6 +324,9 @@ init_gnutls_functions (void)
   LOAD_DLL_FN (library, gnutls_certificate_set_verify_flags);
   LOAD_DLL_FN (library, gnutls_certificate_set_x509_crl_file);
   LOAD_DLL_FN (library, gnutls_certificate_set_x509_key_file);
+#  ifdef HAVE_GNUTLS_CERTIFICATE_SET_X509_KEY_FILE2
+  LOAD_DLL_FN (library, gnutls_certificate_set_x509_key_file2);
+#  endif
 #  ifdef HAVE_GNUTLS_X509_SYSTEM_TRUST
   LOAD_DLL_FN (library, gnutls_certificate_set_x509_system_trust);
 #  endif
@@ -455,6 +468,9 @@ init_gnutls_functions (void)
 #  define gnutls_certificate_set_verify_flags fn_gnutls_certificate_set_verify_flags
 #  define gnutls_certificate_set_x509_crl_file fn_gnutls_certificate_set_x509_crl_file
 #  define gnutls_certificate_set_x509_key_file fn_gnutls_certificate_set_x509_key_file
+#  ifdef HAVE_GNUTLS_CERTIFICATE_SET_X509_KEY_FILE2
+#   define gnutls_certificate_set_x509_key_file2 fn_gnutls_certificate_set_x509_key_file2
+#  endif
 #  define gnutls_certificate_set_x509_system_trust fn_gnutls_certificate_set_x509_system_trust
 #  define gnutls_certificate_set_x509_trust_file fn_gnutls_certificate_set_x509_trust_file
 #  define gnutls_certificate_type_get fn_gnutls_certificate_type_get
@@ -986,8 +1002,7 @@ See also `gnutls-boot'.  */)
 DEFUN ("gnutls-errorp", Fgnutls_errorp, Sgnutls_errorp, 1, 1, 0,
        doc: /* Return t if ERROR indicates a GnuTLS problem.
 ERROR is an integer or a symbol with an integer `gnutls-code' property.
-usage: (gnutls-errorp ERROR)  */
-       attributes: const)
+usage: (gnutls-errorp ERROR)  */)
   (Lisp_Object err)
 {
   if (EQ (err, Qt)
@@ -1071,8 +1086,8 @@ gnutls_hex_string (unsigned char *buf, ptrdiff_t buf_size, const char *prefix)
 {
   ptrdiff_t prefix_length = strlen (prefix);
   ptrdiff_t retlen;
-  if (INT_MULTIPLY_WRAPV (buf_size, 3, &retlen)
-      || INT_ADD_WRAPV (prefix_length - (buf_size != 0), retlen, &retlen))
+  if (ckd_mul (&retlen, buf_size, 3)
+      || ckd_add (&retlen, retlen, prefix_length - (buf_size != 0)))
     string_overflow ();
   Lisp_Object ret = make_uninit_string (retlen);
   char *string = SSDATA (ret);
@@ -1126,7 +1141,7 @@ emacs_gnutls_certificate_details (gnutls_x509_crt_t cert)
     int version = gnutls_x509_crt_get_version (cert);
     check_memory_full (version);
     if (version >= GNUTLS_E_SUCCESS)
-      res = nconc2 (res, list2 (intern (":version"),
+      res = nconc2 (res, list2 (QCversion,
 				make_fixnum (version)));
   }
 
@@ -1140,7 +1155,7 @@ emacs_gnutls_certificate_details (gnutls_x509_crt_t cert)
       err = gnutls_x509_crt_get_serial (cert, serial, &buf_size);
       check_memory_full (err);
       if (err >= GNUTLS_E_SUCCESS)
-	res = nconc2 (res, list2 (intern (":serial-number"),
+	res = nconc2 (res, list2 (QCserial_number,
 				  gnutls_hex_string (serial, buf_size, "")));
       xfree (serial);
     }
@@ -1155,7 +1170,7 @@ emacs_gnutls_certificate_details (gnutls_x509_crt_t cert)
       err = gnutls_x509_crt_get_issuer_dn (cert, dn, &buf_size);
       check_memory_full (err);
       if (err >= GNUTLS_E_SUCCESS)
-	res = nconc2 (res, list2 (intern (":issuer"),
+	res = nconc2 (res, list2 (QCissuer,
 				  make_string (dn, buf_size)));
       xfree (dn);
     }
@@ -1169,11 +1184,11 @@ emacs_gnutls_certificate_details (gnutls_x509_crt_t cert)
     time_t tim = gnutls_x509_crt_get_activation_time (cert);
 
     if (gmtime_r (&tim, &t) && strftime (buf, sizeof buf, "%Y-%m-%d", &t))
-      res = nconc2 (res, list2 (intern (":valid-from"), build_string (buf)));
+      res = nconc2 (res, list2 (QCvalid_from, build_string (buf)));
 
     tim = gnutls_x509_crt_get_expiration_time (cert);
     if (gmtime_r (&tim, &t) && strftime (buf, sizeof buf, "%Y-%m-%d", &t))
-      res = nconc2 (res, list2 (intern (":valid-to"), build_string (buf)));
+      res = nconc2 (res, list2 (QCvalid_to, build_string (buf)));
   }
 
   /* Subject. */
@@ -1186,7 +1201,7 @@ emacs_gnutls_certificate_details (gnutls_x509_crt_t cert)
       err = gnutls_x509_crt_get_dn (cert, dn, &buf_size);
       check_memory_full (err);
       if (err >= GNUTLS_E_SUCCESS)
-	res = nconc2 (res, list2 (intern (":subject"),
+	res = nconc2 (res, list2 (QCsubject,
 				  make_string (dn, buf_size)));
       xfree (dn);
     }
@@ -1201,12 +1216,12 @@ emacs_gnutls_certificate_details (gnutls_x509_crt_t cert)
       {
 	const char *name = gnutls_pk_algorithm_get_name (err);
 	if (name)
-	  res = nconc2 (res, list2 (intern (":public-key-algorithm"),
+	  res = nconc2 (res, list2 (QCpublic_key_algorithm,
 				    build_string (name)));
 
 	name = gnutls_sec_param_get_name (gnutls_pk_bits_to_sec_param
 					  (err, bits));
-	res = nconc2 (res, list2 (intern (":certificate-security-level"),
+	res = nconc2 (res, list2 (QCcertificate_security_level,
 				  build_string (name)));
       }
   }
@@ -1221,7 +1236,7 @@ emacs_gnutls_certificate_details (gnutls_x509_crt_t cert)
       err = gnutls_x509_crt_get_issuer_unique_id (cert, buf, &buf_size);
       check_memory_full (err);
       if (err >= GNUTLS_E_SUCCESS)
-	res = nconc2 (res, list2 (intern (":issuer-unique-id"),
+	res = nconc2 (res, list2 (QCissuer_unique_id,
 				  make_string (buf, buf_size)));
       xfree (buf);
     }
@@ -1235,7 +1250,7 @@ emacs_gnutls_certificate_details (gnutls_x509_crt_t cert)
       err = gnutls_x509_crt_get_subject_unique_id (cert, buf, &buf_size);
       check_memory_full (err);
       if (err >= GNUTLS_E_SUCCESS)
-	res = nconc2 (res, list2 (intern (":subject-unique-id"),
+	res = nconc2 (res, list2 (QCsubject_unique_id,
 				  make_string (buf, buf_size)));
       xfree (buf);
     }
@@ -1247,7 +1262,7 @@ emacs_gnutls_certificate_details (gnutls_x509_crt_t cert)
     {
       const char *name = gnutls_sign_get_name (err);
       if (name)
-	res = nconc2 (res, list2 (intern (":signature-algorithm"),
+	res = nconc2 (res, list2 (QCsignature_algorithm,
 				  build_string (name)));
     }
 
@@ -1261,10 +1276,27 @@ emacs_gnutls_certificate_details (gnutls_x509_crt_t cert)
       err = gnutls_x509_crt_get_key_id (cert, 0, buf, &buf_size);
       check_memory_full (err);
       if (err >= GNUTLS_E_SUCCESS)
-	res = nconc2 (res, list2 (intern (":public-key-id"),
+	res = nconc2 (res, list2 (QCpublic_key_id,
 				  gnutls_hex_string (buf, buf_size, "sha1:")));
       xfree (buf);
     }
+
+#ifdef HAVE_GNUTLS_KEYID_USE_SHA256
+  /* Public key ID, SHA-256 version. */
+  buf_size = 0;
+  err = gnutls_x509_crt_get_key_id (cert, GNUTLS_KEYID_USE_SHA256, NULL, &buf_size);
+  check_memory_full (err);
+  if (err == GNUTLS_E_SHORT_MEMORY_BUFFER)
+    {
+      void *buf = xmalloc (buf_size);
+      err = gnutls_x509_crt_get_key_id (cert, GNUTLS_KEYID_USE_SHA256, buf, &buf_size);
+      check_memory_full (err);
+      if (err >= GNUTLS_E_SUCCESS)
+	res = nconc2 (res, list2 (QCpublic_key_id_sha256,
+				  gnutls_hex_string (buf, buf_size, "sha256:")));
+      xfree (buf);
+    }
+#endif
 
   /* Certificate fingerprint. */
   buf_size = 0;
@@ -1278,13 +1310,13 @@ emacs_gnutls_certificate_details (gnutls_x509_crt_t cert)
 					     buf, &buf_size);
       check_memory_full (err);
       if (err >= GNUTLS_E_SUCCESS)
-	res = nconc2 (res, list2 (intern (":certificate-id"),
+	res = nconc2 (res, list2 (QCcertificate_id,
 				  gnutls_hex_string (buf, buf_size, "sha1:")));
       xfree (buf);
     }
 
   /* PEM */
-  res = nconc2 (res, list2 (intern (":pem"),
+  res = nconc2 (res, list2 (QCpem,
                             emacs_gnutls_certificate_export_pem(cert)));
 
   return res;
@@ -1296,73 +1328,98 @@ DEFUN ("gnutls-peer-status-warning-describe", Fgnutls_peer_status_warning_descri
 {
   CHECK_SYMBOL (status_symbol);
 
-  if (EQ (status_symbol, intern (":invalid")))
+  if (EQ (status_symbol, QCinvalid))
     return build_string ("certificate could not be verified");
 
-  if (EQ (status_symbol, intern (":revoked")))
+  if (EQ (status_symbol, QCrevoked))
     return build_string ("certificate was revoked (CRL)");
 
-  if (EQ (status_symbol, intern (":self-signed")))
+  if (EQ (status_symbol, QCself_signed))
     return build_string ("certificate signer was not found (self-signed)");
 
-  if (EQ (status_symbol, intern (":unknown-ca")))
+  if (EQ (status_symbol, QCunknown_ca))
     return build_string ("the certificate was signed by an unknown "
                          "and therefore untrusted authority");
 
-  if (EQ (status_symbol, intern (":not-ca")))
+  if (EQ (status_symbol, QCnot_ca))
     return build_string ("certificate signer is not a CA");
 
-  if (EQ (status_symbol, intern (":insecure")))
+  if (EQ (status_symbol, QCinsecure))
     return build_string ("certificate was signed with an insecure algorithm");
 
-  if (EQ (status_symbol, intern (":not-activated")))
+  if (EQ (status_symbol, QCnot_activated))
     return build_string ("certificate is not yet activated");
 
-  if (EQ (status_symbol, intern (":expired")))
+  if (EQ (status_symbol, QCexpired))
     return build_string ("certificate has expired");
 
-  if (EQ (status_symbol, intern (":no-host-match")))
+  if (EQ (status_symbol, QCno_host_match))
     return build_string ("certificate host does not match hostname");
 
-  if (EQ (status_symbol, intern (":signature-failure")))
+  if (EQ (status_symbol, QCsignature_failure))
     return build_string ("certificate signature could not be verified");
 
-  if (EQ (status_symbol, intern (":revocation-data-superseded")))
+  if (EQ (status_symbol, QCrevocation_data_superseded))
     return build_string ("certificate revocation data are old and have been "
                          "superseded");
 
-  if (EQ (status_symbol, intern (":revocation-data-issued-in-future")))
+  if (EQ (status_symbol, QCrevocation_data_issued_in_future))
     return build_string ("certificate revocation data have a future issue date");
 
-  if (EQ (status_symbol, intern (":signer-constraints-failure")))
+  if (EQ (status_symbol, QCsigner_constraints_failure))
     return build_string ("certificate signer constraints were violated");
 
-  if (EQ (status_symbol, intern (":purpose-mismatch")))
+  if (EQ (status_symbol, QCpurpose_mismatch))
     return build_string ("certificate does not match the intended purpose");
 
-  if (EQ (status_symbol, intern (":missing-ocsp-status")))
+  if (EQ (status_symbol, QCmissing_ocsp_status))
     return build_string ("certificate requires the server to send a OCSP "
                          "certificate status, but no status was received");
 
-  if (EQ (status_symbol, intern (":invalid-ocsp-status")))
+  if (EQ (status_symbol, QCinvalid_ocsp_status))
     return build_string ("the received OCSP certificate status is invalid");
 
   return Qnil;
 }
 
 DEFUN ("gnutls-peer-status", Fgnutls_peer_status, Sgnutls_peer_status, 1, 1, 0,
-       doc: /* Describe a GnuTLS PROC peer certificate and any warnings about it.
+       doc: /* Describe GnuTLS peer certificate of PROC and any warnings about it.
 
 The return value is a property list with top-level keys :warnings and
 :certificates.
 
-The :warnings entry is a list of symbols you can get a description of
-with `gnutls-peer-status-warning-describe', and :certificates is the
-certificate chain for the connection, with the host certificate
-first, and intermediary certificates (if any) following it.
+The :warnings entry is a list of symbols whose descriptions can be
+obtained with `gnutls-peer-status-warning-describe'.
 
-In addition, for backwards compatibility, the host certificate is also
-returned as the :certificate entry.  */)
+The :certificates entry is the certificate chain for the connection,
+with the host certificate first and intermediary certificates (if any)
+following it.  In addition, for backwards compatibility, the host
+certificate is also returned as the :certificate entry.
+
+The list in :certificates entry can also include one or more of the
+properties of the TLS connection, when applicable, using the following
+keys:
+
+  :cipher              a string naming the cipher algorithm, or "NULL"
+
+  :compression         a string naming the compression algorithm, or "NULL"
+
+  :diffie-hellman-prime-bits
+		       the number if bits used in Diffie-Hellman key exchange,
+			 an integer
+
+  :encrypt-then-mac    t if encrypt-then-mac negotiation was successful,
+                         nil otherwise
+
+  :key-exchange        key exchange algorithm, a string
+
+  :mac                 a string naming the MAC algorithm, or "NULL"
+
+  :protocol            TLS protocol version as a string
+
+  :safe-renegotiation  t if safe renegotiation is used, otherwise nil
+
+*/)
   (Lisp_Object proc)
 {
   Lisp_Object warnings = Qnil, result = Qnil;
@@ -1378,50 +1435,50 @@ returned as the :certificate entry.  */)
   verification = XPROCESS (proc)->gnutls_peer_verification;
 
   if (verification & GNUTLS_CERT_INVALID)
-    warnings = Fcons (intern (":invalid"), warnings);
+    warnings = Fcons (QCinvalid, warnings);
 
   if (verification & GNUTLS_CERT_REVOKED)
-    warnings = Fcons (intern (":revoked"), warnings);
+    warnings = Fcons (QCrevoked, warnings);
 
   if (verification & GNUTLS_CERT_SIGNER_NOT_FOUND)
-    warnings = Fcons (intern (":unknown-ca"), warnings);
+    warnings = Fcons (QCunknown_ca, warnings);
 
   if (verification & GNUTLS_CERT_SIGNER_NOT_CA)
-    warnings = Fcons (intern (":not-ca"), warnings);
+    warnings = Fcons (QCnot_ca, warnings);
 
   if (verification & GNUTLS_CERT_INSECURE_ALGORITHM)
-    warnings = Fcons (intern (":insecure"), warnings);
+    warnings = Fcons (QCinsecure, warnings);
 
   if (verification & GNUTLS_CERT_NOT_ACTIVATED)
-    warnings = Fcons (intern (":not-activated"), warnings);
+    warnings = Fcons (QCnot_activated, warnings);
 
   if (verification & GNUTLS_CERT_EXPIRED)
-    warnings = Fcons (intern (":expired"), warnings);
+    warnings = Fcons (QCexpired, warnings);
 
 # if GNUTLS_VERSION_NUMBER >= 0x030100
   if (verification & GNUTLS_CERT_SIGNATURE_FAILURE)
-    warnings = Fcons (intern (":signature-failure"), warnings);
+    warnings = Fcons (QCsignature_failure, warnings);
 
 #  if GNUTLS_VERSION_NUMBER >= 0x030114
   if (verification & GNUTLS_CERT_REVOCATION_DATA_SUPERSEDED)
-    warnings = Fcons (intern (":revocation-data-superseded"), warnings);
+    warnings = Fcons (QCrevocation_data_superseded, warnings);
 
   if (verification & GNUTLS_CERT_REVOCATION_DATA_ISSUED_IN_FUTURE)
-    warnings = Fcons (intern (":revocation-data-issued-in-future"), warnings);
+    warnings = Fcons (QCrevocation_data_issued_in_future, warnings);
 
   if (verification & GNUTLS_CERT_SIGNER_CONSTRAINTS_FAILURE)
-    warnings = Fcons (intern (":signer-constraints-failure"), warnings);
+    warnings = Fcons (QCsigner_constraints_failure, warnings);
 
 #   if GNUTLS_VERSION_NUMBER >= 0x030400
   if (verification & GNUTLS_CERT_PURPOSE_MISMATCH)
-    warnings = Fcons (intern (":purpose-mismatch"), warnings);
+    warnings = Fcons (QCpurpose_mismatch, warnings);
 
 #    if GNUTLS_VERSION_NUMBER >= 0x030501
   if (verification & GNUTLS_CERT_MISSING_OCSP_STATUS)
-    warnings = Fcons (intern (":missing-ocsp-status"), warnings);
+    warnings = Fcons (QCmissing_ocsp_status, warnings);
 
   if (verification & GNUTLS_CERT_INVALID_OCSP_STATUS)
-    warnings = Fcons (intern (":invalid-ocsp-status"), warnings);
+    warnings = Fcons (QCinvalid_ocsp_status, warnings);
 #    endif
 #   endif
 #  endif
@@ -1429,17 +1486,17 @@ returned as the :certificate entry.  */)
 
   if (XPROCESS (proc)->gnutls_extra_peer_verification &
       CERTIFICATE_NOT_MATCHING)
-    warnings = Fcons (intern (":no-host-match"), warnings);
+    warnings = Fcons (QCno_host_match, warnings);
 
   /* This could get called in the INIT stage, when the certificate is
      not yet set. */
   if (XPROCESS (proc)->gnutls_certificates != NULL &&
       gnutls_x509_crt_check_issuer(XPROCESS (proc)->gnutls_certificates[0],
                                    XPROCESS (proc)->gnutls_certificates[0]))
-    warnings = Fcons (intern (":self-signed"), warnings);
+    warnings = Fcons (QCself_signed, warnings);
 
   if (!NILP (warnings))
-    result = list2 (intern (":warnings"), warnings);
+    result = list2 (QCwarnings, warnings);
 
   /* This could get called in the INIT stage, when the certificate is
      not yet set. */
@@ -1452,11 +1509,11 @@ returned as the :certificate entry.  */)
 	certs = nconc2 (certs, list1 (emacs_gnutls_certificate_details
 				      (XPROCESS (proc)->gnutls_certificates[i])));
 
-      result = nconc2 (result, list2 (intern (":certificates"), certs));
+      result = nconc2 (result, list2 (QCcertificates, certs));
 
       /* Return the host certificate in its own element for
 	 compatibility reasons. */
-      result = nconc2 (result, list2 (intern (":certificate"), Fcar (certs)));
+      result = nconc2 (result, list2 (QCcertificate, Fcar (certs)));
     }
 
   state = XPROCESS (proc)->gnutls_state;
@@ -1466,38 +1523,38 @@ returned as the :certificate entry.  */)
     int bits = gnutls_dh_get_prime_bits (state);
     check_memory_full (bits);
     if (bits > 0)
-      result = nconc2 (result, list2 (intern (":diffie-hellman-prime-bits"),
+      result = nconc2 (result, list2 (QCdiffie_hellman_prime_bits,
 				      make_fixnum (bits)));
   }
 
   /* Key exchange. */
   result = nconc2
-    (result, list2 (intern (":key-exchange"),
+    (result, list2 (QCkey_exchange,
 		    build_string (gnutls_kx_get_name
 				  (gnutls_kx_get (state)))));
 
   /* Protocol name. */
   gnutls_protocol_t proto = gnutls_protocol_get_version (state);
   result = nconc2
-    (result, list2 (intern (":protocol"),
+    (result, list2 (QCprotocol,
 		    build_string (gnutls_protocol_get_name (proto))));
 
   /* Cipher name. */
   result = nconc2
-    (result, list2 (intern (":cipher"),
+    (result, list2 (QCcipher,
 		    build_string (gnutls_cipher_get_name
 				  (gnutls_cipher_get (state)))));
 
   /* MAC name. */
   result = nconc2
-    (result, list2 (intern (":mac"),
+    (result, list2 (QCmac,
 		    build_string (gnutls_mac_get_name
 				  (gnutls_mac_get (state)))));
 
   /* Compression name. */
 # ifdef HAVE_GNUTLS_COMPRESSION_GET
   result = nconc2
-    (result, list2 (intern (":compression"),
+    (result, list2 (QCcompression,
 		    build_string (gnutls_compression_get_name
 				  (gnutls_compression_get (state)))));
 # endif
@@ -1505,14 +1562,14 @@ returned as the :certificate entry.  */)
   /* Encrypt-then-MAC. */
 # ifdef HAVE_GNUTLS_ETM_STATUS
   result = nconc2
-    (result, list2 (intern (":encrypt-then-mac"),
+    (result, list2 (QCencrypt_then_mac,
 		    gnutls_session_etm_status (state) ? Qt : Qnil));
 # endif
 
   /* Renegotiation Indication */
   if (proto <= GNUTLS_TLS1_2)
     result = nconc2
-      (result, list2 (intern (":safe-renegotiation"),
+      (result, list2 (QCsafe_renegotiation,
 		      gnutls_safe_renegotiation_status (state) ? Qt : Qnil));
 
   return result;
@@ -1613,8 +1670,7 @@ string representation.  */)
 	     emacs_gnutls_strerror (err));
     }
 
-  Lisp_Object result = make_string_from_bytes ((char *) out.data, out.size,
-					       out.size);
+  Lisp_Object result = make_unibyte_string ((char *) out.data, out.size);
   gnutls_free (out.data);
   gnutls_x509_crt_deinit (crt);
 
@@ -1668,7 +1724,7 @@ gnutls_verify_boot (Lisp_Object proc, Lisp_Object proplist)
 
   p->gnutls_peer_verification = peer_verification;
 
-  warnings = plist_get (Fgnutls_peer_status (proc), intern (":warnings"));
+  warnings = plist_get (Fgnutls_peer_status (proc), QCwarnings);
   if (!NILP (warnings))
     {
       for (Lisp_Object tail = warnings; CONSP (tail); tail = XCDR (tail))
@@ -1774,6 +1830,88 @@ gnutls_verify_boot (Lisp_Object proc, Lisp_Object proplist)
   return gnutls_make_error (ret);
 }
 
+#ifdef HAVE_GNUTLS_CERTIFICATE_SET_X509_KEY_FILE2
+
+/* Helper function for gnutls-boot.
+
+   The key :flags receives a list of symbols, each of which
+   corresponds to a GnuTLS C flag, the ORed result is to be passed to
+   the function `gnutls_certificate_set_x509_key_file2' as its last
+   argument.  */
+static unsigned int
+key_file2_aux (Lisp_Object flags)
+{
+  unsigned int rv = 0;
+  Lisp_Object tail = flags;
+  FOR_EACH_TAIL_SAFE (tail)
+    {
+      Lisp_Object flag = XCAR (tail);
+      if (EQ (flag, Qgnutls_pkcs_plain))
+	rv |= GNUTLS_PKCS_PLAIN;
+#ifdef GNUTLS_PKCS_PKCS12_3DES
+      else if (EQ (flag, Qgnutls_pkcs_pkcs12_3des))
+	rv |= GNUTLS_PKCS_PKCS12_3DES;
+#endif
+#ifdef GNUTLS_PKCS_PKCS12_ARCFOUR
+      else if (EQ (flag, Qgnutls_pkcs_pkcs12_arcfour))
+	rv |= GNUTLS_PKCS_PKCS12_ARCFOUR;
+#endif
+#ifdef GNUTLS_PKCS_PKCS12_RC2_40
+      else if (EQ (flag, Qgnutls_pkcs_pkcs12_rc2_40))
+	rv |= GNUTLS_PKCS_PKCS12_RC2_40;
+#endif
+#ifdef GNUTLS_PKCS_PBES2_3DES
+      else if (EQ (flag, Qgnutls_pkcs_pbes2_3des))
+	rv |= GNUTLS_PKCS_PBES2_3DES;
+#endif
+#ifdef GNUTLS_PKCS_PBES2_AES_128
+      else if (EQ (flag, Qgnutls_pkcs_pbes2_aes_128))
+	rv |= GNUTLS_PKCS_PBES2_AES_128;
+#endif
+#ifdef GNUTLS_PKCS_PBES2_AES_192
+      else if (EQ (flag, Qgnutls_pkcs_pbes2_aes_192))
+	rv |= GNUTLS_PKCS_PBES2_AES_192;
+#endif
+#ifdef GNUTLS_PKCS_PBES2_AES_256
+      else if (EQ (flag, Qgnutls_pkcs_pbes2_aes_256))
+	rv |= GNUTLS_PKCS_PBES2_AES_256;
+#endif
+      else if (EQ (flag, Qgnutls_pkcs_null_password))
+	rv |= GNUTLS_PKCS_NULL_PASSWORD;
+#ifdef GNUTLS_PKCS_PBES2_DES
+      else if (EQ (flag, Qgnutls_pkcs_pbes2_des))
+	rv |= GNUTLS_PKCS_PBES2_DES;
+#endif
+#ifdef GNUTLS_PKCS_PBES1_DES_MD5
+      else if (EQ (flag, Qgnutls_pkcs_pbes1_des_md5))
+	rv |= GNUTLS_PKCS_PBES1_DES_MD5;
+#endif
+#ifdef GNUTLS_PKCS_PBES2_GOST_TC26Z
+      else if (EQ (flag, Qgnutls_pkcs_pbes2_gost_tc26z))
+	rv |= GNUTLS_PKCS_PBES2_GOST_TC26Z;
+#endif
+#ifdef GNUTLS_PKCS_PBES2_GOST_CPA
+      else if (EQ (flag, Qgnutls_pkcs_pbes2_gost_cpa))
+	rv |= GNUTLS_PKCS_PBES2_GOST_CPA;
+#endif
+#ifdef GNUTLS_PKCS_PBES2_GOST_CPB
+      else if (EQ (flag, Qgnutls_pkcs_pbes2_gost_cpb))
+	rv |= GNUTLS_PKCS_PBES2_GOST_CPB;
+#endif
+#ifdef GNUTLS_PKCS_PBES2_GOST_CPC
+      else if (EQ (flag, Qgnutls_pkcs_pbes2_gost_cpc))
+	rv |= GNUTLS_PKCS_PBES2_GOST_CPC;
+#endif
+#ifdef GNUTLS_PKCS_PBES2_GOST_CPD
+      else if (EQ (flag, Qgnutls_pkcs_pbes2_gost_cpd))
+	rv |= GNUTLS_PKCS_PBES2_GOST_CPD;
+#endif
+    }
+  return rv;
+}
+
+#endif /* HAVE_GNUTLS_CERTIFICATE_SET_X509_KEY_FILE2 */
+
 DEFUN ("gnutls-boot", Fgnutls_boot, Sgnutls_boot, 3, 3, 0,
        doc: /* Initialize GnuTLS client for process PROC with TYPE+PROPLIST.
 Currently only client mode is supported.  Return a success/failure
@@ -1813,6 +1951,22 @@ accept in Diffie-Hellman key exchange.
 :complete-negotiation, if non-nil, will make negotiation complete
 before returning even on non-blocking sockets.
 
+:pass, the password of the private key as per GnuTLS'
+gnutls_certificate_set_x509_key_file2.  Specify as nil to have a NULL
+password.
+
+:flags, a list of symbols relating to :pass, each specifying a flag:
+GNUTLS_PKCS_PLAIN, GNUTLS_PKCS_PKCS12_3DES,
+GNUTLS_PKCS_PKCS12_ARCFOUR, GNUTLS_PKCS_PKCS12_RC2_40,
+GNUTLS_PKCS_PBES2_3DES, GNUTLS_PKCS_PBES2_AES_128,
+GNUTLS_PKCS_PBES2_AES_192, GNUTLS_PKCS_PBES2_AES_256,
+GNUTLS_PKCS_NULL_PASSWORD, GNUTLS_PKCS_PBES2_DES,
+GNUTLS_PKCS_PBES2_DES_MD5, GNUTLS_PKCS_PBES2_GOST_TC26Z,
+GNUTLS_PKCS_PBES2_GOST_CPA, GNUTLS_PKCS_PBES2_GOST_CPB,
+GNUTLS_PKCS_PBES2_GOST_CPC, GNUTLS_PKCS_PBES2_GOST_CPD.  If not
+specified, or if nil, the bitflag with value 0 is used.
+Note that some of these are only supported since GnuTLS 3.6.3.
+
 The debug level will be set for this process AND globally for GnuTLS.
 So if you set it higher or lower at any point, it affects global
 debugging.
@@ -1824,6 +1978,9 @@ specified.
 Processes must be initialized with this function before other GnuTLS
 functions are used.  This function allocates resources which can only
 be deallocated by calling `gnutls-deinit' or by calling it again.
+
+The :pass and :flags keys are ignored with old versions of GnuTLS, and
+:flags is ignored if :pass is not specified.
 
 The callbacks alist can have a `verify' key, associated with a
 verification function (UNUSED).
@@ -1842,16 +1999,22 @@ one trustfile (usually a CA bundle).  */)
   Lisp_Object global_init;
   char const *priority_string_ptr = "NORMAL"; /* default priority string.  */
   char *c_hostname;
+  const char *c_pass;
 
   /* Placeholders for the property list elements.  */
   Lisp_Object priority_string;
   Lisp_Object trustfiles;
   Lisp_Object crlfiles;
   Lisp_Object keylist;
+  Lisp_Object pass;
+  Lisp_Object flags;
   /* Lisp_Object callbacks; */
   Lisp_Object loglevel;
   Lisp_Object hostname;
   Lisp_Object prime_bits;
+#ifdef HAVE_GNUTLS_CERTIFICATE_SET_X509_KEY_FILE2
+  unsigned int aux_key_file;
+#endif
   struct Lisp_Process *p = XPROCESS (proc);
 
   CHECK_PROCESS (proc);
@@ -1877,6 +2040,13 @@ one trustfile (usually a CA bundle).  */)
   crlfiles              = plist_get (proplist, QCcrlfiles);
   loglevel              = plist_get (proplist, QCloglevel);
   prime_bits            = plist_get (proplist, QCmin_prime_bits);
+  pass                  = plist_get (proplist, QCpass);
+  flags                 = plist_get (proplist, QCflags);
+
+  if (STRINGP (pass))
+    c_pass = SSDATA (pass);
+  else
+    c_pass = NULL;
 
   if (!STRINGP (hostname))
     {
@@ -2037,6 +2207,20 @@ one trustfile (usually a CA bundle).  */)
 # ifdef WINDOWSNT
 	      keyfile = ansi_encode_filename (keyfile);
 	      certfile = ansi_encode_filename (certfile);
+# endif
+# ifdef HAVE_GNUTLS_CERTIFICATE_SET_X509_KEY_FILE2
+	      if (!NILP (plist_member (proplist, QCpass)))
+		{
+		  aux_key_file = key_file2_aux (flags);
+		  ret
+		    = gnutls_certificate_set_x509_key_file2 (x509_cred,
+							     SSDATA (certfile),
+							     SSDATA (keyfile),
+							     file_format,
+							     c_pass,
+							     aux_key_file);
+		}
+	      else
 # endif
 	      ret = gnutls_certificate_set_x509_key_file
 		(x509_cred, SSDATA (certfile), SSDATA (keyfile), file_format);
@@ -2238,7 +2422,7 @@ gnutls_symmetric_aead (bool encrypting, gnutls_cipher_algorithm_t gca,
 
   ptrdiff_t cipher_tag_size = gnutls_cipher_get_tag_size (gca);
   ptrdiff_t tagged_size;
-  if (INT_ADD_WRAPV (isize, cipher_tag_size, &tagged_size)
+  if (ckd_add (&tagged_size, isize, cipher_tag_size)
       || SIZE_MAX < tagged_size)
     memory_full (SIZE_MAX);
   size_t storage_length = tagged_size;
@@ -2265,6 +2449,9 @@ gnutls_symmetric_aead (bool encrypting, gnutls_cipher_algorithm_t gca,
       aead_auth_size = aend_byte - astart_byte;
     }
 
+  /* Only block ciphers require that ISIZE be a multiple of the block
+     size, and AEAD ciphers are not block ciphers.  */
+#if 0
   ptrdiff_t expected_remainder = encrypting ? 0 : cipher_tag_size;
   ptrdiff_t cipher_block_size = gnutls_cipher_get_block_size (gca);
 
@@ -2274,6 +2461,7 @@ gnutls_symmetric_aead (bool encrypting, gnutls_cipher_algorithm_t gca,
 	    "is not %"pD"d greater than a multiple of the required %"pD"d"),
            gnutls_cipher_get_name (gca), desc,
 	   isize, expected_remainder, cipher_block_size);
+#endif
 
   ret = ((encrypting ? gnutls_aead_cipher_encrypt : gnutls_aead_cipher_decrypt)
 	 (acipher, vdata, vsize, aead_auth_data, aead_auth_size,
@@ -2282,7 +2470,7 @@ gnutls_symmetric_aead (bool encrypting, gnutls_cipher_algorithm_t gca,
   Lisp_Object output;
   if (GNUTLS_E_SUCCESS <= ret)
     output = make_unibyte_string (storage, storage_length);
-  explicit_bzero (storage, storage_length);
+  memset_explicit (storage, 0, storage_length);
   gnutls_aead_cipher_deinit (acipher);
 
   if (ret < GNUTLS_E_SUCCESS)
@@ -2788,22 +2976,22 @@ Any GnuTLS extension with ID up to 100
     return Qnil;
 # endif /* WINDOWSNT */
 
-  capabilities = Fcons (intern("gnutls"), capabilities);
+  capabilities = Fcons (Qgnutls, capabilities);
 
 #  ifdef HAVE_GNUTLS_EXT__DUMBFW
-  capabilities = Fcons (intern("ClientHello Padding"), capabilities);
+  capabilities = Fcons (QClientHello_Padding, capabilities);
 #  endif
 
 # ifdef HAVE_GNUTLS3
-  capabilities = Fcons (intern("gnutls3"), capabilities);
-  capabilities = Fcons (intern("digests"), capabilities);
-  capabilities = Fcons (intern("ciphers"), capabilities);
+  capabilities = Fcons (Qgnutls3, capabilities);
+  capabilities = Fcons (Qdigests, capabilities);
+  capabilities = Fcons (Qciphers, capabilities);
 
 #  ifdef HAVE_GNUTLS_AEAD
-  capabilities = Fcons (intern("AEAD-ciphers"), capabilities);
+  capabilities = Fcons (QAEAD_ciphers, capabilities);
 #  endif
 
-  capabilities = Fcons (intern("macs"), capabilities);
+  capabilities = Fcons (Qmacs, capabilities);
 
 #  ifdef HAVE_GNUTLS_EXT_GET_NAME
   for (unsigned int ext=0; ext < 100; ext++)
@@ -2862,8 +3050,26 @@ level in the ones.  For builds without libgnutls, the value is -1.  */);
   DEFSYM (QCmin_prime_bits, ":min-prime-bits");
   DEFSYM (QCloglevel, ":loglevel");
   DEFSYM (QCcomplete_negotiation, ":complete-negotiation");
+  DEFSYM (QCpass, ":pass");
+  DEFSYM (QCflags, ":flags");
   DEFSYM (QCverify_flags, ":verify-flags");
   DEFSYM (QCverify_error, ":verify-error");
+  DEFSYM (Qgnutls_pkcs_plain, "GNUTLS_PKCS_PLAIN");
+  DEFSYM (Qgnutls_pkcs_pkcs12_3des, "GNUTLS_PKCS_PKCS12_3DES");
+  DEFSYM (Qgnutls_pkcs_pkcs12_arcfour, "GNUTLS_PKCS_PKCS12_ARCFOUR");
+  DEFSYM (Qgnutls_pkcs_pkcs12_rc2_40, "GNUTLS_PKCS_PKCS12_RC2_40");
+  DEFSYM (Qgnutls_pkcs_pbes2_3des, "GNUTLS_PKCS_PBES2_3DES");
+  DEFSYM (Qgnutls_pkcs_pbes2_aes_128, "GNUTLS_PKCS_PBES2_AES_128");
+  DEFSYM (Qgnutls_pkcs_pbes2_aes_192, "GNUTLS_PKCS_PBES2_AES_192");
+  DEFSYM (Qgnutls_pkcs_pbes2_aes_256, "GNUTLS_PKCS_PBES2_AES_256");
+  DEFSYM (Qgnutls_pkcs_null_password, "GNUTLS_PKCS_NULL_PASSWORD");
+  DEFSYM (Qgnutls_pkcs_pbes2_des, "GNUTLS_PKCS_PBES2_DES");
+  DEFSYM (Qgnutls_pkcs_pbes1_des_md5, "GNUTLS_PKCS_PBES1_DES_MD5");
+  DEFSYM (Qgnutls_pkcs_pbes2_gost_tc26z, "GNUTLS_PKCS_PBES2_GOST_TC26Z");
+  DEFSYM (Qgnutls_pkcs_pbes2_gost_cpa, "GNUTLS_PKCS_PBES2_GOST_CPA");
+  DEFSYM (Qgnutls_pkcs_pbes2_gost_cpb, "GNUTLS_PKCS_PBES2_GOST_CPB");
+  DEFSYM (Qgnutls_pkcs_pbes2_gost_cpc, "GNUTLS_PKCS_PBES2_GOST_CPC");
+  DEFSYM (Qgnutls_pkcs_pbes2_gost_cpd, "GNUTLS_PKCS_PBES2_GOST_CPD");
 
   DEFSYM (QCcipher_id, ":cipher-id");
   DEFSYM (QCcipher_aead_capable, ":cipher-aead-capable");
@@ -2936,4 +3142,55 @@ are as per the GnuTLS logging conventions.  */);
 #endif	/* HAVE_GNUTLS */
 
   defsubr (&Sgnutls_available_p);
+
+  DEFSYM (QAEAD_ciphers, "AEAD-ciphers");
+  DEFSYM (QCcertificate, ":certificate");
+  DEFSYM (QCcertificate_id, ":certificate-id");
+  DEFSYM (QCcertificate_security_level, ":certificate-security-level");
+  DEFSYM (QCcertificates, ":certificates");
+  DEFSYM (QCcipher, ":cipher");
+  DEFSYM (QCcompression, ":compression");
+  DEFSYM (QCdiffie_hellman_prime_bits, ":diffie-hellman-prime-bits");
+  DEFSYM (QCencrypt_then_mac, ":encrypt-then-mac");
+  DEFSYM (QCexpired, ":expired");
+  DEFSYM (QCinsecure, ":insecure");
+  DEFSYM (QCinvalid, ":invalid");
+  DEFSYM (QCinvalid_ocsp_status, ":invalid-ocsp-status");
+  DEFSYM (QCissuer, ":issuer");
+  DEFSYM (QCissuer_unique_id, ":issuer-unique-id");
+  DEFSYM (QCkey_exchange, ":key-exchange");
+  DEFSYM (QClientHello_Padding, "ClientHello Padding");
+  DEFSYM (QCmac, ":mac");
+  DEFSYM (QCmissing_ocsp_status, ":missing-ocsp-status");
+  DEFSYM (QCno_host_match, ":no-host-match");
+  DEFSYM (QCnot_activated, ":not-activated");
+  DEFSYM (QCnot_ca, ":not-ca");
+  DEFSYM (QCpem, ":pem");
+  DEFSYM (QCprotocol, ":protocol");
+  DEFSYM (QCpublic_key_algorithm, ":public-key-algorithm");
+  DEFSYM (QCpublic_key_id, ":public-key-id");
+  DEFSYM (QCpublic_key_id_sha256, ":public-key-id-sha256");
+  DEFSYM (QCpurpose_mismatch, ":purpose-mismatch");
+  DEFSYM (QCrevocation_data_issued_in_future,
+	  ":revocation-data-issued-in-future");
+  DEFSYM (QCrevocation_data_superseded, ":revocation-data-superseded");
+  DEFSYM (QCrevoked, ":revoked");
+  DEFSYM (QCsafe_renegotiation, ":safe-renegotiation");
+  DEFSYM (QCself_signed, ":self-signed");
+  DEFSYM (QCserial_number, ":serial-number");
+  DEFSYM (QCsignature_algorithm, ":signature-algorithm");
+  DEFSYM (QCsignature_failure, ":signature-failure");
+  DEFSYM (QCsigner_constraints_failure, ":signer-constraints-failure");
+  DEFSYM (QCsubject, ":subject");
+  DEFSYM (QCsubject_unique_id, ":subject-unique-id");
+  DEFSYM (QCunknown_ca, ":unknown-ca");
+  DEFSYM (QCvalid_from, ":valid-from");
+  DEFSYM (QCvalid_to, ":valid-to");
+  DEFSYM (QCversion, ":version");
+  DEFSYM (QCwarnings, ":warnings");
+  DEFSYM (Qciphers, "ciphers");
+  DEFSYM (Qdigests, "digests");
+  DEFSYM (Qgnutls, "gnutls");
+  DEFSYM (Qgnutls3, "gnutls3");
+  DEFSYM (Qmacs, "macs");
 }

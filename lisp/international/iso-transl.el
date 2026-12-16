@@ -1,6 +1,6 @@
 ;;; iso-transl.el --- keyboard input for ISO 10646 chars -*- coding: utf-8; lexical-binding: t; -*-
 
-;; Copyright (C) 1987, 1993-1999, 2001-2024 Free Software Foundation,
+;; Copyright (C) 1987, 1993-1999, 2001-2026 Free Software Foundation,
 ;; Inc.
 
 ;; Author: Howard Gayle
@@ -122,6 +122,8 @@
     ("*+"   . [?±])
     ("+"    . [?±])
     (",,"   . [?¸])
+    (",\""  . [?„])
+    (",'"   . [?‚])
     (",A"   . [?Ą])
     (",C"   . [?Ç])
     (",N"   . [?Ņ])
@@ -135,6 +137,8 @@
     ("*."   . [?·])
     (".."   . [?·])
     (".z"   . [?ż])
+    (".i"   . [?ı])
+    (".I"   . [?İ])
     ("//"   . [?÷])
     ("/A"   . [?Å])
     ("/L"   . [?Ł])
@@ -173,6 +177,8 @@
     ("?"    . [?¿])
     ("*C"   . [?©])
     ("C"    . [?©])
+    ("*E"   . [?€])
+    ("E"    . [?€])
     ("*L"   . [?£])
     ("L"    . [?£])
     ("*P"   . [?¶])
@@ -247,6 +253,22 @@
     ("^^s"  . [?š])
     ("^^u"  . [?ǔ])
     ("^^z"  . [?ž])
+    ;; The backslashes in front of the parens below are useless/ineffective
+    ;; in terms of the code's semantics, but we keep them just to stop
+    ;; show-paren from trying to find their matching opener and highlighting
+    ;; them in meaningless way.
+    ("\)A"  . [?Ă])
+    ("\)E"  . [?Ĕ])
+    ("\)G"  . [?Ğ])
+    ("\)I"  . [?Ĭ])
+    ("\)O"  . [?Ŏ])
+    ("\)U"  . [?Ŭ])
+    ("\)a"  . [?ă])
+    ("\)e"  . [?ĕ])
+    ("\)g"  . [?ğ])
+    ("\)i"  . [?ĭ])
+    ("\)o"  . [?ŏ])
+    ("\)u"  . [?ŭ])
     ("_a"   . [?ª])
     ("_o"   . [?º])
     ("`A"   . [?À])
@@ -299,11 +321,14 @@
     ("**"   . [?•])
     ("*'"   . [?′])
     ("*\""  . [?″])
-    ("*E"   . [?€])
     ("No"   . [?№])
     ("a<"   . [?←])
     ("a>"   . [?→])
     ("a="   . [?↔])
+    ("a^"   . [?↑])
+    ("av"   . [?↓])
+    ("ae"   . [?æ])
+    ("AE"   . [?Æ])
     ("_-"   . [?−])
     ("~="   . [?≈])
     ("/="   . [?≠])
@@ -336,7 +361,9 @@ sequence VECTOR.  (VECTOR is normally one character long.)")
      ("u"  . [?ŭ]))
     ("French"
      ("C"  . [?Ç])
-     ("c"  . [?ç]))
+     ("c"  . [?ç])
+     ("~<" . [?‹])
+     ("~>" . [?›]))
     ("German"
      ("A"  . [?Ä])
      ("O"  . [?Ö])
@@ -345,6 +372,12 @@ sequence VECTOR.  (VECTOR is normally one character long.)")
      ("a"  . [?ä])
      ("o"  . [?ö])
      ("s"  . [?ß])
+     ("v"  . [?„])
+     ("b"  . [?“])
+     ("n"  . [?”])
+     ("V"  . [?‚])
+     ("B"  . [?‘])
+     ("N"  . [?’])
      ("u"  . [?ü]))
     ("Portuguese"
      ("C"  . [?Ç])

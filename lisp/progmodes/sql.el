@@ -1,6 +1,6 @@
 ;;; sql.el --- specialized comint.el for SQL interpreters  -*- lexical-binding: t -*-
 
-;; Copyright (C) 1998-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1998-2026 Free Software Foundation, Inc.
 
 ;; Author: Alex Schroeder <alex@gnu.org>
 ;; Maintainer: Michael Mauger <michael@mauger.com>
@@ -234,10 +234,6 @@
 (require 'thingatpt)
 (require 'view)
 (eval-when-compile (require 'subr-x))   ; string-empty-p
-
-(defvar font-lock-keyword-face)
-(defvar font-lock-set-defaults)
-(defvar font-lock-string-face)
 
 ;;; Allow customization
 
@@ -873,7 +869,13 @@ current input in the SQLi buffer to the process."
   :type '(choice (const :tag "Nothing" nil)
 		 (const :tag "The semicolon `;'" semicolon)
 		 (const :tag "The string `go' by itself" go))
-  :version "20.8")
+  :initialize #'custom-initialize-default
+  :set (lambda (symbol value)
+         (custom-set-default symbol value)
+         (if (eq value 'go)
+             (add-hook 'post-self-insert-hook 'sql-magic-go)
+           (remove-hook 'post-self-insert-hook 'sql-magic-go)))
+  :version "31.1")
 
 (defcustom sql-send-terminator nil
   "When non-nil, add a terminator to text sent to the SQL interpreter.
@@ -1191,12 +1193,11 @@ Starts `sql-interactive-mode' after doing some setup."
 
 (defcustom sql-postgres-options '("-P" "pager=off")
   "List of additional options for `sql-postgres-program'.
-The default setting includes the -P option which breaks older versions
-of the psql client (such as version 6.5.3).  The -P option is equivalent
-to the --pset option.  If you want the psql to prompt you for a user
-name, add the string \"-u\" to the list of options.  If you want to
-provide a user name on the command line (newer versions such as 7.1),
-add your name with a \"-U\" prefix (such as \"-Umark\") to the list."
+The default -P option is equivalent to the --pset option.  If you
+want psql to prompt you for a user name, add the string \"-u\" to
+the list of options.  If you want to provide a user name on the
+command line, add your name with a \"-U\" prefix (such as
+\"-Umark\") to the list."
   :type '(repeat string)
   :version "20.8")
 
@@ -1364,8 +1365,6 @@ Based on `comint-mode-map'."
   :parent comint-mode-map
   "C-j"       #'sql-accumulate-and-indent
   "C-c C-w"   #'sql-copy-column
-  "O"         #'sql-magic-go
-  "o"         #'sql-magic-go
   ";"         #'sql-magic-semicolon
   "C-c C-l a" #'sql-list-all
   "C-c C-l t" #'sql-list-table)
@@ -2600,45 +2599,80 @@ you define your own `sql-mode-mysql-font-lock-keywords'.")
      '("^[.].*$" . font-lock-doc-face)
 
      ;; SQLite Keyword
+     ;; https://sqlite.org/lang_keywords.html
      (sql-font-lock-keywords-builder 'font-lock-keyword-face nil
-"abort" "action" "add" "after" "all" "alter" "analyze" "and" "as"
-"asc" "attach" "autoincrement" "before" "begin" "between" "by"
-"cascade" "case" "cast" "check" "collate" "column" "commit" "conflict"
-"constraint" "create" "cross" "database" "default" "deferrable"
-"deferred" "delete" "desc" "detach" "distinct" "drop" "each" "else"
-"end" "escape" "except" "exclusive" "exists" "explain" "fail" "for"
-"foreign" "from" "full" "glob" "group" "having" "if" "ignore"
-"immediate" "in" "index" "indexed" "initially" "inner" "insert"
-"instead" "intersect" "into" "is" "isnull" "join" "key" "left" "like"
-"limit" "match" "natural" "no" "not" "notnull" "null" "of" "offset"
-"on" "or" "order" "outer" "plan" "pragma" "primary" "query" "raise"
-"references" "regexp" "reindex" "release" "rename" "replace"
-"restrict" "right" "rollback" "row" "savepoint" "select" "set" "table"
-"temp" "temporary" "then" "to" "transaction" "trigger" "union"
-"unique" "update" "using" "vacuum" "values" "view" "virtual" "when"
-"where"
+"abort" "action" "add" "after" "all" "alter" "always" "analyze" "and" "as"
+"asc" "attach" "autoincrement" "before" "begin" "between" "by" "cascade" "case"
+"cast" "check" "collate" "column" "commit" "conflict" "constraint" "create"
+"cross" "current" "current_date" "current_time" "current_timestamp" "database"
+"default" "deferrable" "deferred" "delete" "desc" "detach" "distinct" "do"
+"drop" "each" "else" "end" "escape" "except" "exclude" "exclusive" "exists"
+"explain" "fail" "filter" "first" "following" "for" "foreign" "from" "full"
+"generated" "glob" "group" "groups" "having" "if" "ignore" "immediate" "in"
+"index" "indexed" "initially" "inner" "insert" "instead" "intersect" "into"
+"is" "isnull" "join" "key" "last" "left" "like" "limit" "match" "materialized"
+"natural" "no" "not" "nothing" "notnull" "null" "nulls" "of" "offset" "on" "or"
+"order" "others" "outer" "over" "partition" "plan" "pragma" "preceding"
+"primary" "query" "raise" "range" "recursive" "references" "regexp" "reindex"
+"release" "rename" "replace" "restrict" "returning" "right" "rollback" "row"
+"rows" "savepoint" "select" "set" "table" "temp" "temporary" "then" "ties" "to"
+"transaction" "trigger" "unbounded" "union" "unique" "update" "using" "vacuum"
+"values" "view" "virtual" "when" "where" "window" "with" "without"
 )
      ;; SQLite Data types
+     ;; https://sqlite.org/datatype3.html
      (sql-font-lock-keywords-builder 'font-lock-type-face nil
-"int" "integer" "tinyint" "smallint" "mediumint" "bigint" "unsigned"
-"big" "int2" "int8" "character" "varchar" "varying" "nchar" "native"
-"nvarchar" "text" "clob" "blob" "real" "double" "precision" "float"
-"numeric" "number" "decimal" "boolean" "date" "datetime"
+"int" "integer" "tinyint" "smallint" "mediumint" "bigint" "unsigned big int"
+"int2" "int8" "character" "varchar" "varying character" "nchar"
+"native character" "nvarchar" "text" "clob" "blob" "real" "double"
+"double precision" "float" "umeric" "decimal" "boolean" "date" "datetime"
+
 )
      ;; SQLite Functions
      (sql-font-lock-keywords-builder 'font-lock-builtin-face nil
+
 ;; Core functions
-"abs" "changes" "coalesce" "glob" "ifnull" "hex" "last_insert_rowid"
-"length" "like" "load_extension" "lower" "ltrim" "max" "min" "nullif"
-"quote" "random" "randomblob" "replace" "round" "rtrim" "soundex"
-"sqlite_compileoption_get" "sqlite_compileoption_used"
-"sqlite_source_id" "sqlite_version" "substr" "total_changes" "trim"
-"typeof" "upper" "zeroblob"
+;; https://sqlite.org/lang_corefunc.html
+"abs" "changes" "char" "coalesce" "concat" "concat_ws" "format" "glob" "hex"
+"if" "ifnull" "iif" "instr" "last_insert_rowid" "length" "like" "like"
+"likelihood" "likely" "load_extension" "load_extension" "lower" "ltrim" "ltrim"
+"max" "min" "nullif" "octet_length" "printf" "quote" "random" "randomblob"
+"replace" "round" "round" "rtrim" "rtrim" "sign" "soundex"
+"sqlite_compileoption_get" "sqlite_compileoption_used" "sqlite_offset"
+"sqlite_source_id" "sqlite_version" "substr" "substr" "substring" "substring"
+"total_changes" "trim" "trim" "typeof" "unhex" "unhex" "unicode" "unistr"
+"unistr_quote" "unlikely" "upper" "zeroblob"
+
 ;; Date/time functions
-"time" "julianday" "strftime"
-"current_date" "current_time" "current_timestamp"
+;; https://sqlite.org/lang_datefunc.html
+"date" "time" "datetime" "julianday" "unixepoch" "strftime" "timediff"
+
 ;; Aggregate functions
-"avg" "count" "group_concat" "max" "min" "sum" "total"
+;; https://sqlite.org/lang_aggfunc.html
+"avg" "count" "count" "group_concat" "group_concat" "max" "median" "min"
+"percentile" "percentile_cont" "percentile_disc" "string_agg" "sum" "total"
+
+;; Window functions
+;; https://sqlite.org/windowfunctions.html
+"row_number" "rank" "dense_rank" "percent_rank" "cume_dist" "ntile" "lag"
+"lead" "first_value" "last_value" "nth_value"
+
+;; Math functions
+;; https://sqlite.org/lang_mathfunc.html
+"acos" "acosh" "asin" "asinh" "atan" "atan2" "atanh" "ceil" "ceiling" "cos"
+"cosh" "degrees" "exp" "floor" "ln" "log" "log" "log10" "log2" "mod" "pi" "pow"
+"power" "radians" "sin" "sinh" "sqrt" "tan" "tanh" "trunc"
+
+;; JSON functions
+;; https://sqlite.org/json1.html
+"json" "jsonb" "json_array" "jsonb_array" "json_array_length"
+"json_error_position" "json_extract" "jsonb_extract" "->" "->>" "json_insert"
+"jsonb_insert" "json_object" "jsonb_object" "json_patch" "jsonb_patch"
+"json_pretty" "json_remove" "jsonb_remove" "json_replace" "jsonb_replace"
+"json_set" "jsonb_set" "json_type" "json_valid" "json_quote" "json_group_array"
+"jsonb_group_array" "json_group_object" "jsonb_group_object" "json_each"
+"json_tree" "jsonb_each" "jsonb_tree"
+
 )))
 
   "SQLite SQL keywords used by font-lock.
@@ -2671,11 +2705,11 @@ highlighting rules in SQL mode.")
   "Read a valid SQL product."
   (let ((init (or (and initial (symbol-name initial)) "ansi")))
     (intern (completing-read
-             prompt
+             (format-prompt prompt init)
              (mapcar (lambda (info) (symbol-name (car info)))
                      sql-product-alist)
              nil 'require-match
-             init 'sql-product-history init))))
+             nil 'sql-product-history init))))
 
 (defun sql-add-product (product display &rest plist)
   "Add support for a database product in `sql-mode'.
@@ -2917,7 +2951,7 @@ adds a fontification pattern to fontify identifiers ending in
 (defun sql-set-product (product)
   "Set `sql-product' to PRODUCT and enable appropriate highlighting."
   (interactive
-   (list (sql-read-product "SQL product: ")))
+   (list (sql-read-product "SQL product")))
   (if (stringp product) (setq product (intern product)))
   (when (not (assoc product sql-product-alist))
     (user-error "SQL product %s is not supported; treated as ANSI" product)
@@ -3072,16 +3106,16 @@ displayed."
 
 ;;; Small functions
 
-(defun sql-magic-go (arg)
+(defun sql-magic-go ()
   "Insert \"o\" and call `comint-send-input'.
 `sql-electric-stuff' must be the symbol `go'."
-  (interactive "P")
-  (self-insert-command (prefix-numeric-value arg))
-  (if (and (equal sql-electric-stuff 'go)
-	   (save-excursion
-	     (comint-bol nil)
-	     (looking-at "go\\b")))
-      (comint-send-input)))
+  (and (eq major-mode 'sql-interactive-mode)
+       (equal sql-electric-stuff 'go)
+       (or (eq last-command-event ?o) (eq last-command-event ?O))
+       (save-excursion
+	 (comint-bol nil)
+	 (looking-at "go\\b"))
+       (comint-send-input)))
 (put 'sql-magic-go 'delete-selection t)
 
 (defun sql-magic-semicolon (arg)
@@ -3096,9 +3130,7 @@ displayed."
 (defun sql-accumulate-and-indent ()
   "Continue SQL statement on the next line."
   (interactive)
-  (if (fboundp 'comint-accumulate)
-      (comint-accumulate)
-    (newline))
+  (comint-accumulate)
   (indent-according-to-mode))
 
 (defun sql-help-list-products (indent freep)
@@ -3728,6 +3760,8 @@ prompts (`sql-output-newline-count' is positive).  In this case:
 	  (save-excursion
 	    ;; Set product context
 	    (with-current-buffer sql-buffer
+              ;; Make sure point is at EOB before sending input to SQL.
+              (goto-char (point-max))
               (when sql-debug-send
                 (message ">>SQL> %S" s))
               (insert "\n")
@@ -4033,7 +4067,7 @@ The list is maintained in SQL interactive buffers.")
 (defun sql--completion-table (string pred action)
   (when sql-completion-sqlbuf
     (with-current-buffer sql-completion-sqlbuf
-      (let ((schema (and (string-match "\\`\\(\\sw\\(:?\\sw\\|\\s_\\)*\\)[.]" string)
+      (let ((schema (and (string-match "\\`\\(\\sw\\(?:\\sw\\|\\s_\\)*\\)[.]" string)
                          (downcase (match-string 1 string)))))
 
         ;; If we haven't loaded any object name yet, load local schema
@@ -4165,7 +4199,7 @@ must tell Emacs.  Here's how to do that in your init file:
               (eval
                '(syntax-propertize-rules
                  ;; Handle escaped apostrophes within strings.
-                 ((if (eq sql-product 'mysql)
+                 ((if (member sql-product '(mysql mariadb))
                       "\\\\'"
                     "''")
                   (0
@@ -4551,7 +4585,7 @@ the call to \\[sql-product-interactive] with
   (setq product
         (cond
          ((= (prefix-numeric-value product) 4) ; C-u, prompt for product
-          (sql-read-product "SQL product: " sql-product))
+          (sql-read-product "SQL product" sql-product))
          ((assoc product sql-product-alist) ; Product specified
           product)
          (t sql-product)))              ; Default to sql-product

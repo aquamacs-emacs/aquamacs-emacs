@@ -1,4 +1,4 @@
-;; Tabbar-window.el --- "Window Tabs" for tabbar-mode: Tab-set is
+;; Tabbar-window.el --- "Window Tabs" for tabbar-mode: Tab-set is  -*- lexical-binding: nil -*-
 ;;   specific to each window, and tabbar is hidden when only a
 ;;   single tab exists for that window.  Requires that tabbar.el and
 ;;   aquamacs-tabbar.el be loaded first.

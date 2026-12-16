@@ -1,6 +1,6 @@
 @c -*- coding: utf-8 -*-
 @c This is part of the Emacs manual.
-@c Copyright (C) 1985--1987, 1993--1995, 1997, 2000--2024 Free Software
+@c Copyright (C) 1985--1987, 1993--1995, 1997, 2000--2026 Free Software
 @c Foundation, Inc.
 @c See file emacs.texi for copying conditions.
 @node Search
@@ -160,8 +160,8 @@ matches that begin after it.
 @node Repeat Isearch
 @subsection Repeating Incremental Search
 
-@kindex C-s @r{(Incremental Search)}
-@kindex C-r @r{(Incremental Search)}
+@kindex C-s @r{(repeating incremental search)}
+@kindex C-r @r{(repeating incremental search)}
 @findex isearch-repeat-forward
 @findex isearch-repeat-backward
   Suppose you search forward for @samp{FOO} and find a match, but not
@@ -341,7 +341,7 @@ down-casing.
 @kindex M-s M-.
 @findex isearch-forward-thing-at-point
   To begin a new incremental search with the text near point yanked
-into the initial search string, type @kbd{M-s M-.} that runs the
+into the initial search string, type @kbd{M-s M-.}, which runs the
 command @code{isearch-forward-thing-at-point}.  If the region was
 active, then it yanks the text from the region into the search string.
 Otherwise, it tries to yank a URL, a symbol or an expression found
@@ -660,26 +660,31 @@ but it applies only for certain motion command that have the
 @node Isearch Minibuffer
 @subsection Searching the Minibuffer
 @cindex minibuffer history, searching
+@cindex incremental search in minibuffer history
 
-If you start an incremental search while the minibuffer is active,
-Emacs searches the contents of the minibuffer.  Unlike searching an
-ordinary buffer, the search string is not shown in the echo area,
-because that is used to display the minibuffer.
+@kindex C-s @r{in minibuffer}
+@kindex C-r @r{in minibuffer}
+If you start an incremental search while the minibuffer is active, Emacs
+searches the contents of the minibuffer, as in any other buffer.  Unlike
+searching an ordinary buffer, the search string is not shown in the echo
+area, because that is used to display the minibuffer.
 
-If an incremental search fails in the minibuffer, it tries searching
-the minibuffer history.  @xref{Minibuffer History}.  You can visualize
-the minibuffer and its history as a series of pages, with the
-earliest history element on the first page and the current minibuffer
-on the last page.  A forward search, @kbd{C-s}, searches forward to
-later pages; a reverse search, @kbd{C-r}, searches backwards to
-earlier pages.  Like in ordinary buffer search, a failing search can
-wrap around, going from the last page to the first page or vice versa.
+If an incremental search in the minibuffer fails to find a match, it
+tries searching the minibuffer history.  @xref{Minibuffer History}.
+Emacs pretends that the minibuffer and its history are a series of
+pages, with the earliest history element on the first page and the
+current minibuffer on the last page.  A forward search, @kbd{C-s},
+searches forward to later pages; a reverse search, @kbd{C-r}, searches
+backwards to earlier pages.  Like in ordinary buffer search, a failing
+search can wrap around, going from the last page to the first page or
+vice versa.
 
-When the current match is on a history element, that history element
-is pulled into the minibuffer.  If you exit the incremental search
-normally (e.g., by typing @key{RET}), it remains in the minibuffer
-afterwards.  Canceling the search, with @kbd{C-g}, restores the
-contents of the minibuffer when you began the search.
+When an incremental search in the minibuffer finds a match that is part
+of a history element, that history element is pulled into the minibuffer
+and displayed.  If you exit the incremental search normally (e.g., by
+typing @key{RET}), it remains in the minibuffer afterwards.  Canceling
+the search, with @kbd{C-g}, restores the contents of the minibuffer to
+what it was when you began the search.
 
 @node Nonincremental Search
 @section Nonincremental Search
@@ -792,6 +797,46 @@ search engine whose @acronym{URL} is specified by the variable
 Wowser Manual}).  If the region is not active, or doesn't contain any
 words, this command prompts the user for a URL or keywords to search.
 
+@findex dictionary-search
+@findex dictionary
+@findex dictionary-tooltip-mode
+@cindex dictionary server protocol (DICT)
+@cindex word definition search
+@vindex dictionary-server
+  You can also search for definitions of a word by querying dictionary
+servers via the @sc{dict} protocol defined by @acronym{RFC} 2229.  Emacs
+includes a client for this protocol.  Type @w{@kbd{M-x dictionary-search
+@key{RET}}} to connect to a @sc{dict} server and ask it to provide the
+available definitions of a word.  This command prompts for the word to
+look up, using the word at point as the default, then asks the @sc{dict}
+server to provide the definitions of that word in one or more
+dictionaries.  By default, the command first tries to connect to the
+@sc{dict} server installed on the local host, and if that fails, it
+tries @file{dict.org} after asking for confirmation; customize the variable
+@code{dictionary-server} to specify, as a string, the URL of a single
+server to use (use @samp{localhost} if you want to query only the local
+server).  Normally, @code{dictionary-search} tells the server to look up
+the word in all the dictionaries available to the server, but if you
+invoke the command with a prefix argument, it will prompt for a single
+dictionary to use.  The list of dictionaries available to a server can
+be displayed by pressing the @samp{Select dictionary} button shown in
+the @file{*Dictionary*} buffer, described below.
+
+  The first time you use @code{dictionary-search}, it creates a new
+@file{*Dictionary*} buffer and turns on a special mode in it.  The
+buffer shows buttons for selecting a dictionary, searching a definition
+of another word, etc.  Subsequent @code{dictionary-search} commands
+reuse this buffer.  To create another such buffer (e.g., to look up
+other words, perhaps in another dictionary), type @w{@kbd{M-x dictionary
+@key{RET}}}.
+
+  If you turn on @code{dictionary-tooltip-mode} in a buffer, Emacs will
+look up the definitions of the word at mouse pointer and show those
+definitions in a tool tip.  This is handy when you are reading text with
+many words about whose meaning you are unsure.
+
+  For other options of dictionary-search, see the @code{dictionary}
+customization group (@pxref{Specific Customization}).
 
 @node Symbol Search
 @section Symbol Search
@@ -954,8 +999,8 @@ features used mainly in Lisp programs.
 @dfn{special constructs} and the rest are @dfn{ordinary}.  An ordinary
 character matches that same character and nothing else.  The special
 characters are @samp{$^.*+?[\}.  The character @samp{]} is special if
-it ends a character alternative (see below).  The character @samp{-}
-is special inside a character alternative.  Any other character
+it ends a bracket expression (see below).  The character @samp{-}
+is special inside a bracket expression.  Any other character
 appearing in a regular expression is ordinary, unless a @samp{\}
 precedes it.  (When you use regular expressions in a Lisp program,
 each @samp{\} must be doubled, see the example near the end of this
@@ -1037,11 +1082,12 @@ you search for @samp{a.*?$} against the text @samp{abbab} followed by
 a newline, it matches the whole string.  Since it @emph{can} match
 starting at the first @samp{a}, it does.
 
+@cindex bracket expression
 @cindex set of alternative characters, in regular expressions
 @cindex character set, in regular expressions
 @item @kbd{[ @dots{} ]}
-is a @dfn{set of alternative characters}, or a @dfn{character set},
-beginning with @samp{[} and terminated by @samp{]}.
+is a @dfn{bracket expression} (a.k.a.@: @dfn{set of alternative
+characters}), which matches one of a set of characters.
 
 In the simplest case, the characters between the two brackets are what
 this set can match.  Thus, @samp{[ad]} matches either one @samp{a} or
@@ -1061,7 +1107,7 @@ Greek letters.
 @cindex character classes, in regular expressions
 You can also include certain special @dfn{character classes} in a
 character set.  A @samp{[:} and balancing @samp{:]} enclose a
-character class inside a set of alternative characters.  For instance,
+character class inside a bracket expression.  For instance,
 @samp{[[:alnum:]]} matches any letter or digit.  @xref{Char Classes,,,
 elisp, The Emacs Lisp Reference Manual}, for a list of character
 classes.
@@ -1078,6 +1124,18 @@ When you use a range in case-insensitive search, you should write both
 ends of the range in upper case, or both in lower case, or both should
 be non-letters.  The behavior of a mixed-case range such as @samp{A-z}
 is somewhat ill-defined, and it may change in future Emacs versions.
+
+To search for raw bytes (@pxref{International Chars}) using regular
+expressions, specify their codepoints in the bracket expression, as in
+@w{@kbd{C-M-s [ C-x 8 @key{RET} 3fff80 @key{RET} - C-x 8 @key{RET}
+3fffff @key{RET} ]}}.  Emacs will show the equivalent
+
+@example
+Regexp I-search: [\200-\377]
+@end example
+
+@noindent
+in the echo area.
 
 @item @kbd{[^ @dots{} ]}
 @samp{[^} begins a @dfn{complemented character set}, which matches any
@@ -1129,7 +1187,7 @@ no preceding expression on which the @samp{*} can act.  It is poor practice
 to depend on this behavior; it is better to quote the special character anyway,
 regardless of where it appears.
 
-As a @samp{\} is not special inside a set of alternative characters, it can
+As a @samp{\} is not special inside a bracket expression, it can
 never remove the special meaning of @samp{-}, @samp{^} or @samp{]}.
 You should not quote these characters when they have no special
 meaning.  This would not clarify anything, since backslashes
@@ -1850,6 +1908,10 @@ made.
 to undo all the replacements and go back to where the first
 replacement was made.
 
+@item d
+to show the diff buffer that changes all occurrences to their
+replacements.
+
 @item C-r
 to enter a recursive editing level, in case the occurrence needs to be
 edited rather than just replaced with @var{newstring}.  When you are
@@ -1874,6 +1936,10 @@ case.  I.e., if you have a @code{query-replace} from @samp{foo} to
 @samp{bar}, a text like @samp{Foo} will be normally be replaced with
 @samp{Bar}.  Use this command to do the current replacement with exact
 case.
+
+@item d
+to show the replacement of the current match as a buffer of diffs
+between the original text and text with the match replaced.
 
 @item C-l
 to redisplay the screen.  Then you must type another character to
@@ -2140,24 +2206,20 @@ variable @code{isearch-lazy-highlight} to @code{nil} disables this
 highlighting.  Here are some other variables that customize the lazy
 highlighting:
 
-@table @code
+@vtable @code
 @item lazy-highlight-initial-delay
-@vindex lazy-highlight-initial-delay
 Time in seconds to wait before highlighting visible matches.
 Applies only if the search string is less than
 @code{lazy-highlight-no-delay-length} characters long.
 
 @item lazy-highlight-no-delay-length
-@vindex lazy-highlight-no-delay-length
 For search strings at least as long as the value of this variable,
 lazy highlighting of matches starts immediately.
 
 @item lazy-highlight-interval
-@vindex lazy-highlight-interval
 Time in seconds between highlighting successive matches.
 
 @item lazy-highlight-max-at-a-time
-@vindex lazy-highlight-max-at-a-time
 The maximum number of matches to highlight before checking for input.
 A large number can take some time to highlight, so if you want to
 continue searching and type @kbd{C-s} or @kbd{C-r} during that time,
@@ -2165,17 +2227,28 @@ Emacs will not respond until it finishes highlighting all those
 matches.  Thus, smaller values make Emacs more responsive.
 
 @item isearch-lazy-count
-@vindex isearch-lazy-count
 Show the current match number and the total number of matches in the
 search prompt.
 
 @item lazy-count-prefix-format
 @itemx lazy-count-suffix-format
-@vindex lazy-count-prefix-format
-@vindex lazy-count-suffix-format
 These two variables determine the format of showing the current and
 the total number of matches for @code{isearch-lazy-count}.
-@end table
+
+@item lazy-highlight-buffer
+If non-@code{nil}, lazy highlighting highlights the matches in the
+entire buffer, not only those visible on display of the current window
+(so, for example, they will also become visible in other windows showing
+the same buffer).
+
+@item lazy-highlight-buffer-max-at-a-time
+Like @code{lazy-highlight-max-at-a-time}, but used for highlighting
+matches not currently visible in the window when
+@code{lazy-highlight-buffer} is non-@code{nil}.  It defaults to 200; set
+to @code{nil} to highlight all the matches in a buffer without checking
+for input.  @strong{Warning:} this could make Emacs not responsive when
+searching large buffers.
+@end vtable
 
 @vindex search-nonincremental-instead
   Normally, entering @key{RET} within incremental search when the

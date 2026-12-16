@@ -1,6 +1,6 @@
 ;;; erc-sasl-tests.el --- Tests for erc-sasl.  -*- lexical-binding:t -*-
 
-;; Copyright (C) 2022-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2022-2026 Free Software Foundation, Inc.
 ;;
 ;; This file is part of GNU Emacs.
 ;;
@@ -44,6 +44,7 @@
 
   (ert-info ("Prompt when no authfn and :password resolves to nil")
     (let ((erc-session-password nil)
+          (inhibit-message noninteractive)
           (erc-sasl--options
            '((password . :password) (user . :user) (authfn))))
       (should (string= (ert-simulate-keys "bar\r"
@@ -52,7 +53,8 @@
 
   (ert-info ("Prompt when auth-source fails and `erc-session-password' null")
     (should-not erc-session-password)
-    (let ((erc-sasl--options '((password) (authfn . ignore))))
+    (let ((inhibit-message noninteractive)
+          (erc-sasl--options '((password) (authfn . ignore))))
       (should (string= (ert-simulate-keys "baz\r"
                          (erc-sasl--read-password "pwd:"))
                        "baz")))))
@@ -319,16 +321,27 @@ IRX9cyi2wdYg9mUUYyh9GKdBCYHGUJAiCA==
   :tags '(:unstable)
   ;; This is currently useless because it just roundtrips shelling out
   ;; to pkeyutl.
-  (ert-skip "Placeholder")
+  (ert-skip "Placeholder for manual debugging")
   (unless (executable-find "openssl")
     (ert-skip "System lacks openssl"))
+
   (ert-with-temp-file keyfile
     :prefix "ecdsa_key"
     :suffix ".pem"
     :text erc-sasl-tests-ecdsa-key-file
-    (let* ((erc-server-current-nick "jilles")
-           (erc-sasl--options `((password . ,keyfile)))
-           (client (erc-sasl--create-client 'ecdsa-nist256p-challenge))
+
+    (erc-mode)
+    (erc--initialize-markers (point) nil)
+    (setq erc-server-process (make-process :name "sleep"
+                                           :buffer (current-buffer)
+                                           :command '("sleep" "1")
+                                           :noquery t)
+          erc-session-username "jilles")
+    (let ((erc-sasl-mechanism 'ecdsa-nist256p-challenge)
+          (erc-sasl-password keyfile))
+      (erc-sasl-mode +1))
+
+    (let* ((client (erc-sasl--state-client erc-sasl--state))
            (step (sasl-next-step client nil)))
       (ert-info ("Client's initial request")
         (should (equal (format "%S" [erc-sasl--ecdsa-first "jilles"])

@@ -1,6 +1,6 @@
 ;;; doctor.el --- psychological help for frustrated users  -*- lexical-binding: t -*-
 
-;; Copyright (C) 1985-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1985-2026 Free Software Foundation, Inc.
 
 ;; Maintainer: emacs-devel@gnu.org
 ;; Keywords: games
@@ -129,6 +129,9 @@
   "C-j" #'doctor-read-print
   "RET" #'doctor-ret-or-read)
 
+;; Actually defined in textconv.c.
+(defvar text-conversion-style)
+
 (define-derived-mode doctor-mode text-mode "Doctor"
   "Major mode for running the Doctor (Eliza) program.
 Like Text mode with Auto Fill mode
@@ -137,6 +140,8 @@ reads the sentence before point, and prints the Doctor's answer."
   :interactive nil
   (doctor-make-variables)
   (turn-on-auto-fill)
+  ;; Make sure RET is processed by Emacs.
+  (setq text-conversion-style 'action)
   (doctor-type '(i am the psychotherapist \.
 		 (doc$ doctor--please) (doc$ doctor--describe) your (doc$ doctor--problems) \.
 		 each time you are finished talking\, type \R\E\T twice \.))
@@ -582,6 +587,9 @@ reads the sentence before point, and prints the Doctor's answer."
 (doctor-put-meaning vms 'mach)
 (doctor-put-meaning ibm 'mach)
 (doctor-put-meaning pc 'mach)
+(doctor-put-meaning gnu 'mach)
+(doctor-put-meaning linux 'mach)
+(doctor-put-meaning llm 'mach)
 (doctor-put-meaning bitching 'foul)
 (doctor-put-meaning shit 'foul)
 (doctor-put-meaning bastard 'foul)
@@ -619,6 +627,8 @@ reads the sentence before point, and prints the Doctor's answer."
 (doctor-put-meaning cocaine 'drug)
 (doctor-put-meaning uppers 'drug)
 (doctor-put-meaning downers 'drug)
+(doctor-put-meaning opium 'drug)
+(doctor-put-meaning valium 'drug)
 (doctor-put-meaning loves 'loves)
 (doctor-put-meaning love 'love)
 (doctor-put-meaning loved 'love)
@@ -648,6 +658,8 @@ reads the sentence before point, and prints the Doctor's answer."
 (doctor-put-meaning likes 'desire)
 (doctor-put-meaning needs 'desire)
 (doctor-put-meaning need 'desire)
+(doctor-put-meaning crave 'desire)
+(doctor-put-meaning craves 'desires)
 (doctor-put-meaning frustrated 'mood)
 (doctor-put-meaning depressed 'mood)
 (doctor-put-meaning annoyed 'mood)
@@ -665,6 +677,9 @@ reads the sentence before point, and prints the Doctor's answer."
 (doctor-put-meaning fear 'fear)
 (doctor-put-meaning scared 'fear)
 (doctor-put-meaning frightened 'fear)
+(doctor-put-meaning panic 'fear)
+(doctor-put-meaning phobia 'fear)
+(doctor-put-meaning phobias 'fear)
 (doctor-put-meaning virginity 'sexnoun)
 (doctor-put-meaning virgins 'sexnoun)
 (doctor-put-meaning virgin 'sexnoun)
@@ -694,6 +709,11 @@ reads the sentence before point, and prints the Doctor's answer."
 (doctor-put-meaning grandfather 'family)
 (doctor-put-meaning maternal 'family)
 (doctor-put-meaning paternal 'family)
+(doctor-put-meaning cousin 'family)
+(doctor-put-meaning aunt 'family)
+(doctor-put-meaning uncle 'family)
+(doctor-put-meaning niece 'family)
+(doctor-put-meaning nephew 'family)
 (doctor-put-meaning stab 'death)
 (doctor-put-meaning murder 'death)
 (doctor-put-meaning murders 'death)
@@ -723,6 +743,8 @@ reads the sentence before point, and prints the Doctor's answer."
 (doctor-put-meaning barf 'symptoms)
 (doctor-put-meaning toothache 'symptoms)
 (doctor-put-meaning hurt 'symptoms)
+(doctor-put-meaning nausea 'symptoms)
+(doctor-put-meaning cough 'symptoms)
 (doctor-put-meaning rum 'alcohol)
 (doctor-put-meaning gin 'alcohol)
 (doctor-put-meaning vodka 'alcohol)
@@ -732,6 +754,8 @@ reads the sentence before point, and prints the Doctor's answer."
 (doctor-put-meaning wine 'alcohol)
 (doctor-put-meaning whiskey 'alcohol)
 (doctor-put-meaning scotch 'alcohol)
+(doctor-put-meaning tequila 'alcohol)
+(doctor-put-meaning martini 'alcohol)
 (doctor-put-meaning fuck 'sexverb)
 (doctor-put-meaning fucked 'sexverb)
 (doctor-put-meaning screw 'sexverb)
@@ -773,6 +797,9 @@ reads the sentence before point, and prints the Doctor's answer."
 (doctor-put-meaning profs 'school)
 (doctor-put-meaning professors 'school)
 (doctor-put-meaning mit 'school)
+(doctor-put-meaning university 'school)
+(doctor-put-meaning college 'school)
+(doctor-put-meaning homework 'school)
 (doctor-put-meaning emacs 'eliza)
 (doctor-put-meaning eliza 'eliza)
 (doctor-put-meaning liza 'eliza)
@@ -810,6 +837,7 @@ reads the sentence before point, and prints the Doctor's answer."
 (doctor-put-meaning geometric 'math)
 (doctor-put-meaning calculus 'math)
 (doctor-put-meaning arithmetic 'math)
+(doctor-put-meaning topology 'math)
 (doctor-put-meaning zippy 'zippy)
 (doctor-put-meaning zippy 'zippy)
 (doctor-put-meaning pinhead 'zippy)
@@ -1517,7 +1545,7 @@ Hack on previous word, setting global variable DOCTOR-OWNER to correct result."
 
 (defun doctor-symptoms ()
   (doctor-type '((doc$ doctor--maybe) you should consult a medical doctor\;
-		 i am a psychotherapist. \.)))
+                 i am a psychotherapist \.)))
 
 (defun doctor-hates ()
   (doctor-svo doctor-sent doctor-found 1 t)
@@ -1578,7 +1606,7 @@ Hack on previous word, setting global variable DOCTOR-OWNER to correct result."
 	 (setq doctor--suicide-flag t)
          (doctor-type '( If you are really suicidal\, you might
                          want to contact the Samaritans via
-                         e-mail: jo@samaritans.org \.
+                         https://www.samaritans.org/how-we-can-help/contact-samaritan/ \.
                          or find a Befrienders crisis center at
                          https://www.befrienders.org/\ \.
                          you can also find other suicide crisis lines at

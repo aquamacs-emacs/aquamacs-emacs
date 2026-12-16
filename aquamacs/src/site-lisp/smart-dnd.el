@@ -1,4 +1,4 @@
-;;; smart-dnd.el --- user-configurable drag-n-drop feature
+;;; smart-dnd.el --- user-configurable drag-n-drop feature  -*- lexical-binding: nil -*-
 
 ;; Copyright (C) 2003-2008, 2012, 2014, 2017, 2020  by Seiji Zenitani
 

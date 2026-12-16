@@ -1,6 +1,6 @@
 ;;; windmove.el --- directional window-selection routines  -*- lexical-binding:t -*-
 
-;; Copyright (C) 1998-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1998-2026 Free Software Foundation, Inc.
 
 ;; Author: Hovav Shacham <hovav@cs.stanford.edu>
 ;; Created: 17 October 1998
@@ -170,9 +170,22 @@ placement bugs in old versions of Emacs."
   "Whether the windmove commands are allowed to target all type of windows.
 If this variable is set to non-nil, all windmove commands will
 ignore the `no-other-window' parameter applied by `display-buffer-alist'
-or `set-window-parameter'."
+or `set-window-parameter'.
+
+Another way to move into windows with the no-other-window property is
+by invoking the same movement command twice in succession when
+`windmove-allow-repeated-command-override' is true."
   :type 'boolean
   :version "28.1")
+
+(defcustom windmove-allow-repeated-command-override t
+  "If non-nil, using windmove commands twice overrides `no-other-window'.
+Normally, the `no-other-window' window property prevents windmove
+commands from moving to that window.  When this variable is non-nil,
+invoking the command twice means the second invocation ignores the
+property."
+  :type 'boolean
+  :version "31.1")
 
 
 ;; Note:
@@ -359,27 +372,60 @@ use the left or top edge of WINDOW as reference point."
 
 ;; Selects the window that's hopefully at the location returned by
 ;; `windmove-find-other-window', or screams if there's no window there.
-(defun windmove-do-window-select (dir &optional arg window)
+(defun windmove-do-window-select (dir &optional arg window calling-command)
   "Move to the window at direction DIR as seen from WINDOW.
 DIR, ARG, and WINDOW are handled as by `windmove-find-other-window'.
 If no window is at direction DIR, an error is signaled.
 If `windmove-create-window' is a function, call that function with
 DIR, ARG and WINDOW.  If it is non-nil, try to create a new window
-in direction DIR instead."
-  (let ((other-window (windmove-find-other-window dir arg window)))
+in direction DIR instead.
+
+When the same windmove command is invoked twice in succession,
+the second invocation will override the `no-other-window' property.
+CALLING-COMMAND is the command that called this function, used to detect
+repeated commands."
+  (let* ((repeated-command
+          (and calling-command
+               windmove-allow-repeated-command-override
+               (eq last-command
+                   (intern (format "%s-override" calling-command)))))
+         (other-window (windmove-find-other-window dir arg window)))
+
+    (when (and (null other-window) repeated-command)
+      (setf other-window (window-in-direction dir window t arg windmove-wrap-around t)))
+
+    ;; Create window if needed
     (when (and windmove-create-window
                (or (null other-window)
                    (and (window-minibuffer-p other-window)
                         (not (minibuffer-window-active-p other-window)))))
-      (setq other-window (if (functionp windmove-create-window)
-                             (funcall windmove-create-window dir arg window)
-                           (split-window window nil dir))))
+      (setf other-window
+            (if (functionp windmove-create-window)
+                (funcall windmove-create-window dir arg window)
+              (split-window window nil dir))))
+
+    ;; If we still don't have a window but could with allow-all-windows,
+    ;; fail with a helpful message.
+    (when (and (null other-window)
+               calling-command
+               (not windmove-allow-all-windows)
+               (not repeated-command)
+               windmove-allow-repeated-command-override)
+      (let ((test-window (window-in-direction dir window t arg windmove-wrap-around t)))
+        (when test-window
+          ;; Remember that we stopped at a boundary so we don't override
+          ;; a no-other-window before telling the user about it during a
+          ;; multi-command movement sequence.
+          (setf this-command
+                (intern (format "%s-override" calling-command)))
+          (user-error "No window %s (repeat to override)" dir))))
+
     (cond ((null other-window)
            (user-error "No window %s from selected window" dir))
+          ((eq other-window 'no-select))
           ((and (window-minibuffer-p other-window)
                 (not (minibuffer-window-active-p other-window)))
            (user-error "Minibuffer is inactive"))
-          ((eq other-window 'no-select))
           (t
            (select-window other-window)))))
 
@@ -389,52 +435,76 @@ in direction DIR instead."
 ;; `windmove-do-window-select', meant to be bound to keys.
 
 ;;;###autoload
-(defun windmove-left (&optional arg)
+(defun windmove-left (&optional arg is-interactive)
   "Select the window to the left of the current one.
 With no prefix argument, or with prefix argument equal to zero,
 \"left\" is relative to the position of point in the window; otherwise
 it is relative to the top edge (for positive ARG) or the bottom edge
 \(for negative ARG) of the current window.
 If no window is at the desired location, an error is signaled
-unless `windmove-create-window' is non-nil and a new window is created."
-  (interactive "P")
-  (windmove-do-window-select 'left (and arg (prefix-numeric-value arg))))
+unless `windmove-create-window' is non-nil and a new window is created.
+
+If `windmove-allow-repeated-command-override' is true and this command
+stopped because it wouldn't move into a window marked with
+`no-other-window', repeating the command will move into that window."
+  (interactive "P\np")
+  (windmove-do-window-select
+   'left (and arg (prefix-numeric-value arg)) nil
+   (and is-interactive this-command)))
 
 ;;;###autoload
-(defun windmove-up (&optional arg)
+(defun windmove-up (&optional arg is-interactive)
   "Select the window above the current one.
 With no prefix argument, or with prefix argument equal to zero, \"up\"
 is relative to the position of point in the window; otherwise it is
 relative to the left edge (for positive ARG) or the right edge (for
 negative ARG) of the current window.
 If no window is at the desired location, an error is signaled
-unless `windmove-create-window' is non-nil and a new window is created."
-  (interactive "P")
-  (windmove-do-window-select 'up (and arg (prefix-numeric-value arg))))
+unless `windmove-create-window' is non-nil and a new window is created.
+
+If `windmove-allow-repeated-command-override' is true and this command
+stopped because it wouldn't move into a window marked with
+`no-other-window', repeating the command will move into that window."
+  (interactive "P\np")
+  (windmove-do-window-select
+   'up (and arg (prefix-numeric-value arg)) nil
+   (and is-interactive this-command)))
 
 ;;;###autoload
-(defun windmove-right (&optional arg)
+(defun windmove-right (&optional arg is-interactive)
   "Select the window to the right of the current one.
 With no prefix argument, or with prefix argument equal to zero,
 \"right\" is relative to the position of point in the window;
 otherwise it is relative to the top edge (for positive ARG) or the
 bottom edge (for negative ARG) of the current window.
 If no window is at the desired location, an error is signaled
-unless `windmove-create-window' is non-nil and a new window is created."
-  (interactive "P")
-  (windmove-do-window-select 'right (and arg (prefix-numeric-value arg))))
+unless `windmove-create-window' is non-nil and a new window is created.
+
+If `windmove-allow-repeated-command-override' is true and this command
+stopped because it wouldn't move into a window marked with
+`no-other-window', repeating the command will move into that window."
+  (interactive "P\np")
+  (windmove-do-window-select
+   'right (and arg (prefix-numeric-value arg)) nil
+   (and is-interactive this-command)))
 
 ;;;###autoload
-(defun windmove-down (&optional arg)
+(defun windmove-down (&optional arg is-interactive)
   "Select the window below the current one.
 With no prefix argument, or with prefix argument equal to zero,
 \"down\" is relative to the position of point in the window; otherwise
 it is relative to the left edge (for positive ARG) or the right edge
 \(for negative ARG) of the current window.
 If no window is at the desired location, an error is signaled
-unless `windmove-create-window' is non-nil and a new window is created."
-  (interactive "P")
-  (windmove-do-window-select 'down (and arg (prefix-numeric-value arg))))
+unless `windmove-create-window' is non-nil and a new window is created.
+
+If `windmove-allow-repeated-command-override' is true and this command
+stopped because it wouldn't move into a window marked with
+`no-other-window', repeating the command will move into that window."
+  (interactive "P\np")
+  (windmove-do-window-select
+   'down (and arg (prefix-numeric-value arg)) nil
+   (and is-interactive this-command)))
 
 
 ;;; set up keybindings
@@ -485,7 +555,7 @@ Default value of MODIFIERS is `shift'."
   (interactive)
   (unless modifiers (setq modifiers 'shift))
   (when (eq modifiers 'none) (setq modifiers nil))
-  (unless (listp modifiers) (setq modifiers (list modifiers)))
+  (setq modifiers (ensure-list modifiers))
   (windmove-install-defaults nil modifiers
                              '((windmove-left left)
                                (windmove-right right)
@@ -516,6 +586,9 @@ When `switch-to-buffer-obey-display-actions' is non-nil,
   "Display the next buffer in the window at direction DIR.
 The next buffer is the buffer displayed by the next command invoked
 immediately after this command (ignoring reading from the minibuffer).
+In case of multiple consecutive mouse events such as <down-mouse-1>,
+a mouse release event <mouse-1>, <double-mouse-1>, <triple-mouse-1>
+all bound commands are handled until one of them displays a buffer.
 Create a new window if there is no window in that direction.
 
 By default, select the new window with a displayed buffer.
@@ -626,7 +699,7 @@ Default value of MODIFIERS is `shift-meta'."
   (interactive)
   (unless modifiers (setq modifiers '(shift meta)))
   (when (eq modifiers 'none) (setq modifiers nil))
-  (unless (listp modifiers) (setq modifiers (list modifiers)))
+  (setq modifiers (ensure-list modifiers))
   (windmove-install-defaults nil modifiers
                              '((windmove-display-left left)
                                (windmove-display-right right)
@@ -641,7 +714,7 @@ Default value of MODIFIERS is `shift-meta'."
 
 (defun windmove-delete-in-direction (dir &optional arg)
   "Delete the window at direction DIR.
-If prefix ARG is `\\[universal-argument]', also kill the buffer in that window.
+If prefix ARG is \\[universal-argument], also kill the buffer in that window.
 With \\`M-0' prefix, delete the selected window and
 select the window at direction DIR.
 When `windmove-wrap-around' is non-nil, takes the window
@@ -703,10 +776,10 @@ Default value of PREFIX is \\`C-x' and MODIFIERS is `shift'."
   (interactive)
   (unless prefix (setq prefix '(?\C-x)))
   (when (eq prefix 'none) (setq prefix nil))
-  (unless (listp prefix) (setq prefix (list prefix)))
+  (setq prefix (ensure-list prefix))
   (unless modifiers (setq modifiers '(shift)))
   (when (eq modifiers 'none) (setq modifiers nil))
-  (unless (listp modifiers) (setq modifiers (list modifiers)))
+  (setq modifiers (ensure-list modifiers))
   (windmove-install-defaults prefix modifiers
                              '((windmove-delete-left left)
                                (windmove-delete-right right)
@@ -724,6 +797,8 @@ from the opposite side of the frame."
                                            nil windmove-wrap-around 'nomini)))
     (cond ((or (null other-window) (window-minibuffer-p other-window))
            (user-error "No window %s from selected window" dir))
+          ((window-minibuffer-p (selected-window))
+           (user-error "Can't swap window with the minibuffer"))
           (t
            (window-swap-states nil other-window)))))
 
@@ -764,7 +839,7 @@ Default value of MODIFIERS is `shift-super'."
   (interactive)
   (unless modifiers (setq modifiers '(shift super)))
   (when (eq modifiers 'none) (setq modifiers nil))
-  (unless (listp modifiers) (setq modifiers (list modifiers)))
+  (setq modifiers (ensure-list modifiers))
   (windmove-install-defaults nil modifiers
                              '((windmove-swap-states-left left)
                                (windmove-swap-states-right right)

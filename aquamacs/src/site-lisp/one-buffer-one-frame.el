@@ -1,4 +1,4 @@
-;; one-buffer-one-frame.el
+;; one-buffer-one-frame.el  -*- lexical-binding: nil -*-
 ;; Frame/buffer/window management in Aquamacs including `one-buffer-one-frame-mode'
 ;;
 ;; Author: David Reitter, david.reitter@gmail.com

@@ -1,5 +1,5 @@
 @c This is part of the Emacs manual.
-@c Copyright (C) 1985--1987, 1993--1995, 1997, 2001--2024 Free Software
+@c Copyright (C) 1985--1987, 1993--1995, 1997, 2001--2026 Free Software
 @c Foundation, Inc.
 @c See file emacs.texi for copying conditions.
 @node Emacs Invocation
@@ -146,6 +146,13 @@ appends (rather than prepends) the remainder to @code{load-path}.
 (On MS Windows, use @samp{;} instead of @samp{:}; i.e., use
 the value of @code{path-separator}.)
 
+Note that the changes to @code{load-path} as result of using this option
+do @emph{not} affect the directories where Emacs looks for the site
+startup file and the Lisp packages loaded by the user's early-init and
+init files (@pxref{Init File}), because @code{load-path} is changed by
+the @samp{-L} option @emph{after} these files are loaded and
+interpreted.
+
 @item -f @var{function}
 @opindex -f
 @itemx --funcall=@var{function}
@@ -253,9 +260,14 @@ on.  To invoke a Lisp program, use the @samp{-batch} option in
 conjunction with one or more of @samp{-l}, @samp{-f} or @samp{--eval}
 (@pxref{Action Arguments}).  @xref{Command Example}, for an example.
 
+@vindex kill-emacs-on-sigint
 In batch mode, Emacs does not display the text being edited, and the
 standard terminal interrupt characters such as @kbd{C-z} and @kbd{C-c}
-have their usual effect.  Emacs functions that normally print a
+have their usual effect: for @kbd{C-c} that effect is either to
+exit Emacs or to signal @code{quit}, depending on the variable
+@code{kill-emacs-on-sigint}.
+
+Emacs functions that normally print a
 message in the echo area will print to either the standard output
 stream (@code{stdout}) or the standard error stream (@code{stderr})
 instead.  (To be precise, functions like @code{prin1}, @code{princ}
@@ -351,6 +363,16 @@ Do not include the @file{site-lisp} directories in @code{load-path}
 @item --init-directory
 @opindex --init-directory
 Specify the directory to use when looking for the Emacs init files.
+Note that this merely overrides the value of
+@file{user-emacs-directory}, the directory which Emacs usually
+determines as side effect of searching for your init file (@pxref{Find
+Init}), but does not change the search for the @file{~/.emacs} init
+file.  In particular, if there's no @file{init.el} file in the directory
+named by this option, Emacs will find and use @file{init.el} it would
+have used without this option (but will search for your other per-user
+Emacs files in the directory specified by this option).  If you want to
+force Emacs to use @file{init.el} file in this directory, make sure it
+exists there before starting Emacs with this option.
 
 @item --no-splash
 @opindex --no-splash
@@ -557,7 +579,7 @@ whenever we say ``colon-separated list of directories'', it pertains
 to Unix and GNU/Linux systems.  On MS-DOS and MS-Windows, the
 directories are separated by semi-colons instead, since DOS/Windows
 file names might include a colon after a drive letter.} to search for
-Emacs Lisp files.  If set, it modifies the usual initial value of the
+Emacs Lisp files.  If set, it replaces the usual initial value of the
 @code{load-path} variable (@pxref{Lisp Libraries}).  An empty element
 stands for the default value of @code{load-path}; e.g., using
 @samp{EMACSLOADPATH="/tmp:"} adds @file{/tmp} to the front of
@@ -640,6 +662,11 @@ set this in the ``Regional Settings'' Control Panel on some versions
 of MS-Windows, and in the ``Language and Region'' System Preference on
 macOS.
 
+When running a GUI session on Android, @env{LANG} is set to a fixed
+value, but the language and locale environment is derived from the
+system's ``Languages & Input'' preferences.  @xref{Android
+Environment}.
+
 The value of the @env{LC_CTYPE} category is
 matched against entries in @code{locale-language-names},
 @code{locale-charset-language-names}, and
@@ -673,6 +700,7 @@ The name of the organization to which you belong.  Used for setting the
 A colon-separated list of directories containing executable files.
 This is used to initialize the variable @code{exec-path}
 (@pxref{Shell}).
+If unset or empty, an implementation-dependent default is used.
 @item PWD
 @vindex PWD@r{, environment variable}
 If set, this should be the default directory when Emacs was started.
@@ -1001,18 +1029,39 @@ colored display.
 @itemx ansi8
 Turn on the color support unconditionally, and use color commands
 specified by the ANSI escape sequences for the 8 standard colors.
+@item 8bit
+Turn on support for 8-bit (256 color) display if available.
+Currently this option is effective on MS-Windows (10+) only.
+On other systems, maximal color support is enabled automatically.
+@item 24bit
+Turn on support for 24-bit (true color) display if available.
+Currently this option is effective on MS-Windows (10+) only.
+On other systems, 24-bit color is enabled automatically if supported.
 @item @var{num}
 Use color mode for @var{num} colors.  If @var{num} is @minus{}1, turn off
 color support (equivalent to @samp{never}); if it is 0, use the
 default color support for this terminal (equivalent to @samp{auto});
 otherwise use an appropriate standard mode for @var{num} colors.
 Depending on your terminal's capabilities, Emacs might be able to turn
-on a color mode for 8, 16, 88, or 256 as the value of @var{num}.  If
-there is no mode that supports @var{num} colors, Emacs acts as if
-@var{num} were 0, i.e., it uses the terminal's default color support
-mode.
+on a color mode for 8, 16, 88, 256, or 16777216 as the value of @var{num}.
+If there is no mode that supports @var{num} colors, Emacs acts as if
+@var{num} were 0, i.e., it uses the terminal's default color support mode.
 @end table
+
+This option has no effect on MS-DOS, nor MS-Windows prior to Windows 10.
+
+@cindex colors on character terminal, changing during session
+@cindex character terminal, change color mode
+@vindex tty-color-mode@r{, frame parameter}
 If @var{mode} is omitted, it defaults to @var{ansi8}.
+
+The color mode can be changed dynamically during a running Emacs
+session: the current mode is available via the @code{tty-color-mode}
+frame parameter, and it can be changed by modifying that frame
+parameter.@footnote{
+This does not work on MS-Windows and MS-DOS text-mode terminals.
+}  This means you can also specify the initial value via
+@code{default-frame-alist} instead of the command-line option.
 @end table
 
   For example, to use a coral mouse cursor and a slate blue text cursor,

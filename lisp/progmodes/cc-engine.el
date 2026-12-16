@@ -1,6 +1,6 @@
 ;;; cc-engine.el --- core syntax guessing engine for CC mode -*- lexical-binding:t; coding: utf-8 -*-
 
-;; Copyright (C) 1985, 1987, 1992-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1985, 1987, 1992-2026 Free Software Foundation, Inc.
 
 ;; Authors:    2001- Alan Mackenzie
 ;;             1998- Martin Stjernholm
@@ -84,8 +84,9 @@
 ;; 'syntax-table
 ;;   Used to modify the syntax of some characters.  It is used to
 ;;   mark the "<" and ">" of angle bracket parens with paren syntax, to
-;;   "hide" obtrusive characters in preprocessor lines, and to mark C++
-;;   raw strings to enable their fontification.
+;;   "hide" obtrusive characters in preprocessor lines, to mark C++ raw
+;;   strings to enable their fontification, and to mark syntactically
+;;   wrong single quotes, again for their fontification.
 ;;
 ;;   This property is used on single characters and is therefore
 ;;   always treated as front and rear nonsticky (or start and end open
@@ -142,14 +143,14 @@
 ;;       Put on the brace which introduces a brace list and on the commas
 ;;       which separate the elements within it.
 ;;
-;; 'c-typedef This property is applied to the first character of a
-;;   "typedef" keyword.  It's value is a list of the identifiers that
-;;   the "typedef" declares as types.
+;; 'c-digit-separator
+;;   Used for digit separators in numeric literals, where it gets set
+;;   with the value t.
 ;;
-;; 'c-<>-c-types-set
-;;   This property is set on an opening angle bracket, and indicates that
-;;   any "," separators within the template/generic expression have been
-;;   marked with a 'c-type property value 'c-<>-arg-sep (see above).
+;; 'c-typedef
+;;   This property is applied to the first character of a "typedef"
+;;   keyword.  It's value is a list of the identifiers that the "typedef"
+;;   declares as types.
 ;;
 ;; 'c-awk-NL-prop
 ;;   Used in AWK mode to mark the various kinds of newlines.  See
@@ -169,6 +170,7 @@
 (cc-require-when-compile 'cc-langs)
 (cc-require 'cc-vars)
 
+(defvar c-state-cache-invalid-pos)
 (defvar c-doc-line-join-re)
 (defvar c-doc-bright-comment-start-re)
 (defvar c-doc-line-join-end-ch)
@@ -717,11 +719,11 @@ comment at the start of cc-engine.el for more info."
 
 
 (defmacro c-looking-at-c++-attribute ()
-  ;; If we're in C++ Mode, and point is at the [[ introducing an attribute,
-  ;; return the position of the end of the attribute, otherwise return nil.
-  ;; The match data are NOT preserved over this macro.
+  ;; If we're in C or C++ Mode, and point is at the [[ introducing an
+  ;; attribute, return the position of the end of the attribute, otherwise
+  ;; return nil.  The match data are NOT preserved over this macro.
   `(and
-    (c-major-mode-is 'c++-mode)
+    (c-major-mode-is '(c-mode c++-mode))
     (looking-at "\\[\\[")
     (save-excursion
       (and
@@ -981,10 +983,10 @@ comment at the start of cc-engine.el for more info."
 		  (point-min)))
       (widen)
 
-      (if (save-excursion
-	    (and (c-beginning-of-macro)
-		 (/= (point) start)))
-	  (setq macro-start (point)))
+      (save-excursion
+	(if (and (c-beginning-of-macro)
+		 (/= (point) start))
+	    (setq macro-start (point))))
 
       ;; Try to skip back over unary operator characters, to register
       ;; that we've moved.
@@ -1010,12 +1012,12 @@ comment at the start of cc-engine.el for more info."
 	  (setq ret 'previous
 		pos saved)
 
-	;; Begin at start and not pos to detect macros if we stand
-	;; directly after the #.
-	(goto-char start)
-	(if (looking-at "\\<\\|\\W")
-	    ;; Record this as the first token if not starting inside it.
-	    (setq tok start))
+	 ;; Begin at start and not pos to detect macros if we stand
+	 ;; directly after the #.
+	 (goto-char start)
+	 (if (looking-at "\\_<\\|\\W")
+	     ;; Record this as the first token if not starting inside it.
+	     (setq tok start))
 
 	;; The following while loop goes back one sexp (balanced parens,
 	;; etc. with contents, or symbol or suchlike) each iteration.  This
@@ -1515,7 +1517,7 @@ comment at the start of cc-engine.el for more info."
 	     ;; In a string/comment?
 	     ((setq lit-range (c-literal-limits from))
 	      (goto-char (cdr lit-range)))
-	     ;; Skip over a C++ attribute?
+	     ;; Skip over a C or C++ attribute?
 	     ((eq (char-after) ?\[)
 	      (if (setq attr-end (c-looking-at-c++-attribute))
 		  (goto-char attr-end)
@@ -1651,30 +1653,34 @@ This function does not do any hidden buffer changes."
 	;; comment, but XEmacs doesn't.  We depend on the Emacs
 	;; behavior (which also is symmetric).
 	(if (and (eolp) (elt (parse-partial-sexp start (point)) 7))
-	    (condition-case nil (forward-char 1)))
+	    (forward-char 1))
 
 	t))))
 
-(defsubst c-forward-comments ()
+(defsubst c-forward-comments (&optional lim)
   "Move forward past all following whitespace and comments.
-Line continuations, i.e. a backslashes followed by line breaks, are
-treated as whitespace.
+Line continuations, i.e. backslashes followed by line breaks, are
+treated as whitespace.  LIM, if non-nil, is a forward search limit.
+If LIM is inside a comment, point may be left at LIM.
 
 Note that this function might do hidden buffer changes.  See the
 comment at the start of cc-engine.el for more info."
 
-  (while (or
-	  ;; If forward-comment in at least XEmacs 21 is given a large
-	  ;; positive value, it'll loop all the way through if it hits
-	  ;; eob.
-	  (and (forward-comment 5)
-	       ;; Some emacsen (e.g. XEmacs 21) return t when moving
-	       ;; forwards at eob.
-	       (not (eobp)))
+  (save-restriction
+    (if lim
+	(narrow-to-region (point-min) lim))
+    (while (or
+	    ;; If forward-comment in at least XEmacs 21 is given a large
+	    ;; positive value, it'll loop all the way through if it hits
+	    ;; eob.
+	    (and (forward-comment 5)
+		 ;; Some emacsen (e.g. XEmacs 21) return t when moving
+		 ;; forwards at eob.
+		 (not (eobp)))
 
-	  (when (looking-at "\\\\[\n\r]")
-	    (forward-char 2)
-	    t))))
+	    (when (looking-at "\\\\[\n\r]")
+	      (forward-char 2)
+	      t)))))
 
 (defmacro c-forward-comment-minus-1 ()
   "Call (forward-comment -1), taking care of escaped newlines.
@@ -1946,11 +1952,11 @@ comment at the start of cc-engine.el for more info."
 (defvar c-sws-lit-limits nil)
 
 (defun c-enclosing-c++-attribute ()
-  ;; If we're in C++ Mode, and point is within a correctly balanced [[ ... ]]
-  ;; attribute structure, return a cons of its starting and ending positions.
-  ;; Otherwise, return nil.
+  ;; If we're in C or C++ Mode, and point is within a correctly balanced [[
+  ;; ... ]] attribute structure, return a cons of its starting and ending
+  ;; positions.  Otherwise, return nil.
   (and
-   (c-major-mode-is 'c++-mode)
+   (c-major-mode-is '(c-mode c++-mode))
    (save-excursion
      (let ((lim (max (- (point) 200) (point-min)))
 	   cand)
@@ -2027,11 +2033,11 @@ comment at the start of cc-engine.el for more info."
 						  ; comment delimiters are 2
 						  ; chars long.
 	     (or (get-text-property end 'c-in-sws)
-		 (next-single-property-change end 'c-in-sws nil
-					      (cdr c-sws-lit-limits))
+		 (c-next-single-property-change end 'c-in-sws nil
+						(cdr c-sws-lit-limits))
 		 (get-text-property end 'c-is-sws)
-		 (next-single-property-change end 'c-is-sws nil
-					      (cdr c-sws-lit-limits))))
+		 (c-next-single-property-change end 'c-is-sws nil
+						(cdr c-sws-lit-limits))))
 	(cdr c-sws-lit-limits))))
 
 (defun c-invalidate-sws-region-after-ins (end)
@@ -2049,10 +2055,10 @@ comment at the start of cc-engine.el for more info."
 	      limits (cons (point)
 			   (progn (c-end-of-macro) (point)))))
       (when (memq lit-type '(c c++ pound))
-	(let ((next-in (next-single-property-change (car limits) 'c-in-sws
-						    nil (cdr limits)))
-	      (next-is (next-single-property-change (car limits) 'c-is-sws
-						    nil (cdr limits))))
+	(let ((next-in (c-next-single-property-change (car limits) 'c-in-sws
+						      nil (cdr limits)))
+	      (next-is (c-next-single-property-change (car limits) 'c-is-sws
+						      nil (cdr limits))))
 	  (and (or next-in next-is)
 	       (cdr limits)))))))
 
@@ -2135,11 +2141,11 @@ comment at the start of cc-engine.el for more info."
     ;; Skip simple ws and do a quick check on the following character to see
     ;; if it's anything that can't start syntactic ws, so we can bail out
     ;; early in the majority of cases when there just are a few ws chars.
-    (skip-chars-forward " \t\n\r\f\v")
+    (c-skip-ws-chars-forward " \t\n\r\f\v ")
     (when (or (looking-at c-syntactic-ws-start)
 	      (and c-opt-cpp-prefix
 		   (looking-at c-noise-macro-name-re))
-	      (and (c-major-mode-is 'c++-mode)
+	      (and (c-major-mode-is '(c-mode c++-mode))
 		   (looking-at "\\[\\["))
 	      (looking-at c-doc-line-join-re))
 
@@ -2148,7 +2154,7 @@ comment at the start of cc-engine.el for more info."
 						  'c-is-sws t))
 	  ;; Find the last rung position to avoid setting properties in all
 	  ;; the cases when the marked rung is complete.
-	  ;; (`next-single-property-change' is certain to move at least one
+	  ;; (`c-next-single-property-change' is certain to move at least one
 	  ;; step forward.)
 	  (setq rung-pos (1- (c-next-single-property-change
 			      rung-is-marked 'c-is-sws nil rung-end-pos)))
@@ -2176,7 +2182,7 @@ comment at the start of cc-engine.el for more info."
 		    ;; If the `c-in-sws' region extended past the last
 		    ;; `c-is-sws' char we have to go back a bit.
 		    (or (get-text-property (1- (point)) 'c-is-sws)
-			(goto-char (previous-single-property-change
+			(goto-char (c-previous-single-property-change
 				    (point) 'c-is-sws)))
 		    (backward-char))
 
@@ -2185,7 +2191,7 @@ comment at the start of cc-engine.el for more info."
 		   rung-pos (point) (point-max))
 
 		  (setq rung-pos (point))
-		  (and (> (skip-chars-forward " \t\n\r\f\v") 0)
+		  (and (> (c-skip-ws-chars-forward " \t\n\r\f\v ") 0)
 		       (not (eobp))))
 
 	      ;; We'll loop here if there is simple ws after the last rung.
@@ -2204,8 +2210,9 @@ comment at the start of cc-engine.el for more info."
 	      (c-put-is-sws (1+ rung-pos)
 			    (1+ (point)))
 	      (c-put-in-sws rung-pos
-			    (setq rung-pos (point)
-				  last-put-in-sws-pos rung-pos)))
+			    (point))
+	      (setq rung-pos (point)
+		    last-put-in-sws-pos rung-pos))
 
 	    ;; Now move over any comments (x)or a CPP construct.
 	    (setq simple-ws-end (point))
@@ -2251,7 +2258,7 @@ comment at the start of cc-engine.el for more info."
 		(and c-opt-cpp-prefix
 		     (looking-at c-opt-cpp-start)
 		     (setq macro-start (point))
-		     (progn (skip-chars-backward " \t")
+		     (progn (c-skip-ws-chars-backward " \t ")
 			    (bolp))
 		     (or (bobp)
 			 (progn (backward-char)
@@ -2291,7 +2298,7 @@ comment at the start of cc-engine.el for more info."
 	;; We've searched over a piece of non-white syntactic ws.  See if this
 	;; can be cached.
 	(setq next-rung-pos (point))
-	(skip-chars-forward " \t\n\r\f\v")
+	(c-skip-ws-chars-forward " \t\n\r\f\v ")
 	(setq rung-end-pos (min (1+ (point)) (point-max)))
 
 	(if (or
@@ -2388,7 +2395,7 @@ comment at the start of cc-engine.el for more info."
     ;; bail out early in the majority of cases when there just are a few ws
     ;; chars.  Newlines are complicated in the backward direction, so we can't
     ;; skip over them.
-    (skip-chars-backward " \t\f")
+    (c-skip-ws-chars-backward " \t\f ")
     (when (and (not (bobp))
 	       (save-excursion
 		 (or (and
@@ -2396,7 +2403,7 @@ comment at the start of cc-engine.el for more info."
 		      (re-search-backward doc-line-join-here
 					  (c-point 'bopl) t))
 		     (and
-		      (c-major-mode-is 'c++-mode)
+		      (c-major-mode-is '(c-mode c++-mode))
 		      (eq (char-before) ?\])
 		      (eq (char-before (1- (point))) ?\])
 		      (save-excursion
@@ -2416,7 +2423,7 @@ comment at the start of cc-engine.el for more info."
       (setq simple-ws-beg (or attr-end	      ; After attribute.
 			      (match-end 1) ; Noise macro, etc.
 			      (match-end 0))) ; c-syntactic-ws-end
-      (skip-chars-backward " \t\n\r\f\v")
+      (c-skip-ws-chars-backward " \t\n\r\f\v ")
       (if (setq rung-is-marked (text-property-any
 				(point) (min (1+ rung-pos) (point-max))
 				'c-is-sws t))
@@ -2440,7 +2447,7 @@ comment at the start of cc-engine.el for more info."
 
 		  ;; The following search is the main reason that `c-in-sws'
 		  ;; and `c-is-sws' aren't combined to one property.
-		  (goto-char (previous-single-property-change
+		  (goto-char (c-previous-single-property-change
 			      (point) 'c-in-sws nil (point-min)))
 		  (unless (get-text-property (point) 'c-is-sws)
 		    ;; If the `c-in-sws' region extended past the first
@@ -2453,10 +2460,10 @@ comment at the start of cc-engine.el for more info."
 		   (point) rung-pos (point-min))
 
 		  (setq rung-pos (point))
-		  (if (and (< (min (skip-chars-backward " \t\f\v")
+		  (if (and (< (min (c-skip-ws-chars-backward " \t\f\v ")
 				   (progn
 				     (setq simple-ws-beg (point))
-				     (skip-chars-backward " \t\n\r\f\v")))
+				     (c-skip-ws-chars-backward " \t\n\r\f\v ")))
 			      0)
 			   (setq rung-is-marked
 				 (text-property-any (point) rung-pos
@@ -2536,7 +2543,7 @@ comment at the start of cc-engine.el for more info."
 		  ;; the macro, and then `simple-ws-beg' must be kept on the
 		  ;; same side of those comments.
 		  (goto-char simple-ws-beg)
-		  (skip-chars-backward " \t\n\r\f\v")
+		  (c-skip-ws-chars-backward " \t\n\r\f\v ")
 		  (if (eq (char-before) ?\\)
 		      (forward-char))
 		  (forward-line 1)
@@ -2549,7 +2556,7 @@ comment at the start of cc-engine.el for more info."
 		  t)))
 
 	     ((/= (save-excursion
-		    (skip-chars-forward " \t\n\r\f\v" simple-ws-beg)
+		    (c-skip-ws-chars-forward " \t\n\r\f\v " simple-ws-beg)
 		    (setq next-rung-pos (point)))
 		  simple-ws-beg)
 	      ;; Skipped over comments.  Must put point at the end of
@@ -2569,7 +2576,7 @@ comment at the start of cc-engine.el for more info."
 	      (goto-char next-rung-pos)
 	      t)
 
-	     ((and (c-major-mode-is 'c++-mode)
+	     ((and (c-major-mode-is '(c-mode c++-mode))
 		   (eq (char-before) ?\])
 		   (eq (char-before (1- (point))) ?\])
 		   (save-excursion
@@ -2586,7 +2593,7 @@ comment at the start of cc-engine.el for more info."
 	;; We've searched over a piece of non-white syntactic ws.  See if this
 	;; can be cached.
 	(setq next-rung-pos (point))
-	(skip-chars-backward " \t\f\v")
+	(c-skip-ws-chars-backward " \t\f\v ")
 
 	(if (or
 	     ;; Cache if we started either from a marked rung or from a
@@ -2596,7 +2603,7 @@ comment at the start of cc-engine.el for more info."
 
 	     ;; Cache if there's a marked rung in the encountered simple ws.
 	     (save-excursion
-	       (skip-chars-backward " \t\n\r\f\v")
+	       (c-skip-ws-chars-backward " \t\n\r\f\v ")
 	       (text-property-any (point) (min (1+ next-rung-pos) (point-max))
 				  'c-is-sws t)))
 
@@ -2677,6 +2684,7 @@ comment at the start of cc-engine.el for more info."
 	  (progn (goto-char beg)
 		 (c-skip-ws-forward end+1)
 		 (eq (point) end+1))))))
+
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; We maintain a sopisticated cache of positions which are in a literal,
@@ -3214,12 +3222,19 @@ comment at the start of cc-engine.el for more info."
 	      (c-full-put-near-cache-entry here s nil))
 	    (list s))))))))
 
+
 (defsubst c-truncate-lit-pos-cache (pos)
   ;; Truncate the upper bound of each of the three caches to POS, if it is
   ;; higher than that position.
   (setq c-lit-pos-cache-limit (min c-lit-pos-cache-limit pos)
 	c-semi-near-cache-limit (min c-semi-near-cache-limit pos)
 	c-full-near-cache-limit (min c-full-near-cache-limit pos)))
+
+(defsubst c-truncate-lit-pos/state-cache (pos)
+  ;; Truncate the upper bound of each of the four caches to POS, if it is
+  ;; higher than that position.
+  (c-truncate-lit-pos-cache pos)
+  (setq c-state-cache-invalid-pos (min c-state-cache-invalid-pos pos)))
 
 (defun c-foreign-truncate-lit-pos-cache (beg _end)
   "Truncate CC Mode's literal cache.
@@ -3228,7 +3243,7 @@ This function should be added to the `before-change-functions'
 hook by major modes that use CC Mode's filling functionality
 without initializing CC Mode.  Currently (2020-06) these are
 `js-mode' and `mhtml-mode'."
-  (c-truncate-lit-pos-cache beg))
+  (c-truncate-lit-pos/state-cache beg))
 
 (defun c-foreign-init-lit-pos-cache ()
   "Initialize CC Mode's literal cache.
@@ -3237,7 +3252,7 @@ This function should be called from the mode functions of major
 modes which use CC Mode's filling functionality without
 initializing CC Mode.  Currently (2020-06) these are `js-mode' and
 `mhtml-mode'."
-  (c-truncate-lit-pos-cache 1))
+  (c-truncate-lit-pos/state-cache 1))
 
 
 ;; A system for finding noteworthy parens before the point.
@@ -3270,7 +3285,7 @@ initializing CC Mode.  Currently (2020-06) these are `js-mode' and
 ;; subparen that is closed before the last recorded position.
 ;;
 ;; The exact position is chosen to try to be close to yet earlier than
-;; the position where `c-state-cache' will be called next.  Right now
+;; the position where `c-parse-state' will be called next.  Right now
 ;; the heuristic is to set it to the position after the last found
 ;; closing paren (of any type) before the line on which
 ;; `c-parse-state' was called.  That is chosen primarily to work well
@@ -3285,6 +3300,19 @@ initializing CC Mode.  Currently (2020-06) these are `js-mode' and
 ;; 2009-06-12: In a brace desert, c-state-cache-good-pos may also be in
 ;; the middle of the desert, as long as it is not within a brace pair
 ;; recorded in `c-state-cache' or a paren/bracket pair.
+
+(defvar c-state-cache-invalid-pos 1)
+(make-variable-buffer-local 'c-state-cache-invalid-pos)
+;; This variable is always a number, and is typically eq to
+;; `c-state-cache-good-pos'.
+;;
+;; Its purpose is to record the position that `c-invalidate-state-cache' needs
+;; to trim `c-state-cache' to.
+;;
+;; When a `syntax-table' text property has been
+;; modified at a position before `c-state-cache-good-pos', it gets set to
+;; the lowest such position.  When that variable is nil,
+;; `c-state-cache-invalid-pos' is set to `c-state-point-min-literal'.
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; We maintain a simple cache of positions which aren't in a literal, so as to
@@ -3751,6 +3779,7 @@ initializing CC Mode.  Currently (2020-06) these are `js-mode' and
 	(c-state-mark-point-min-literal)
 	(setq c-state-cache nil
 	      c-state-cache-good-pos c-state-min-scan-pos
+	      c-state-cache-invalid-pos c-state-cache-good-pos
 	      c-state-brace-pair-desert nil))
 
     ;; point-min has MOVED FORWARD.
@@ -3774,7 +3803,8 @@ initializing CC Mode.  Currently (2020-06) these are `js-mode' and
 							; inside a recorded
 							; brace pair.
 	    (setq c-state-cache nil
-		  c-state-cache-good-pos c-state-min-scan-pos)
+		  c-state-cache-good-pos c-state-min-scan-pos
+		  c-state-cache-invalid-pos c-state-cache-good-pos)
 	  ;; Do not alter the original `c-state-cache' structure, since there
 	  ;; may be a loop suspended which is looping through that structure.
 	  ;; This may have been the cause of bug #37910.
@@ -3782,7 +3812,8 @@ initializing CC Mode.  Currently (2020-06) these are `js-mode' and
 	    (setcdr ptr nil)
 	    (setq c-state-cache (copy-sequence c-state-cache))
 	    (setcdr ptr cdr-ptr))
-	  (setq c-state-cache-good-pos (1+ (c-state-cache-top-lparen))))
+	  (setq c-state-cache-good-pos (1+ (c-state-cache-top-lparen))
+		c-state-cache-invalid-pos c-state-cache-good-pos))
 	)))
 
   (setq c-state-point-min (point-min)))
@@ -4306,6 +4337,7 @@ initializing CC Mode.  Currently (2020-06) these are `js-mode' and
 (defun c-state-cache-init ()
   (setq c-state-cache nil
 	c-state-cache-good-pos 1
+	c-state-cache-invalid-pos 1
 	c-state-nonlit-pos-cache nil
 	c-state-nonlit-pos-cache-limit 1
 	c-state-brace-pair-desert nil
@@ -4342,8 +4374,9 @@ initializing CC Mode.  Currently (2020-06) these are `js-mode' and
 
 (defun c-invalidate-state-cache-1 (here)
   ;; Invalidate all info on `c-state-cache' that applies to the buffer at HERE
-  ;; or higher and set `c-state-cache-good-pos' accordingly.  The cache is
-  ;; left in a consistent state.
+  ;; or higher and set `c-state-cache-good-pos' and
+  ;; `c-state-cache-invalid-pos' accordingly.  The cache is left in a
+  ;; consistent state.
   ;;
   ;; This is much like `c-whack-state-after', but it never changes a paren
   ;; pair element into an open paren element.  Doing that would mean that the
@@ -4357,7 +4390,6 @@ initializing CC Mode.  Currently (2020-06) these are `js-mode' and
   ;; HERE.
   (if (<= here c-state-nonlit-pos-cache-limit)
       (setq c-state-nonlit-pos-cache-limit (1- here)))
-  (c-truncate-lit-pos-cache here)
 
   (cond
    ;; `c-state-cache':
@@ -4367,6 +4399,7 @@ initializing CC Mode.  Currently (2020-06) these are `js-mode' and
 	(< here (c-state-get-min-scan-pos)))
     (setq c-state-cache nil
 	  c-state-cache-good-pos nil
+	  c-state-cache-invalid-pos (c-state-get-min-scan-pos)
 	  c-state-min-scan-pos nil))
 
    ;; Case 2: `here' is below `c-state-cache-good-pos', so we need to amend
@@ -4381,7 +4414,9 @@ initializing CC Mode.  Currently (2020-06) these are `js-mode' and
       (setq c-state-cache-good-pos
 	    (if scan-forward-p
 		(c-append-to-state-cache good-pos here)
-	      good-pos)))))
+	      good-pos)
+	    c-state-cache-invalid-pos
+	    (or c-state-cache-good-pos (c-state-get-min-scan-pos))))))
 
   ;; The brace-pair desert marker:
   (when (car c-state-brace-pair-desert)
@@ -4478,7 +4513,8 @@ initializing CC Mode.  Currently (2020-06) these are `js-mode' and
 	    (if (and bopl-state
 		     (< good-pos (- here c-state-cache-too-far)))
 		(c-state-cache-lower-good-pos here here-bopl bopl-state)
-	      good-pos)))
+	      good-pos)
+	    c-state-cache-invalid-pos c-state-cache-good-pos))
 
      ((eq strategy 'backward)
       (setq res (c-remove-stale-state-cache-backwards here)
@@ -4490,7 +4526,8 @@ initializing CC Mode.  Currently (2020-06) these are `js-mode' and
       (setq c-state-cache-good-pos
 	    (if scan-forward-p
 		(c-append-to-state-cache good-pos here)
-	      good-pos)))
+	      good-pos)
+	    c-state-cache-invalid-pos c-state-cache-good-pos))
 
      (t					; (eq strategy 'IN-LIT)
       (setq c-state-cache nil
@@ -4498,7 +4535,7 @@ initializing CC Mode.  Currently (2020-06) these are `js-mode' and
 
   c-state-cache)
 
-(defun c-invalidate-state-cache (here)
+(defun c-invalidate-state-cache ()
   ;; This is a wrapper over `c-invalidate-state-cache-1'.
   ;;
   ;; It suppresses the syntactic effect of the < and > (template) brackets and
@@ -4508,9 +4545,9 @@ initializing CC Mode.  Currently (2020-06) these are `js-mode' and
   (if (eval-when-compile (memq 'category-properties c-emacs-features))
       ;; Emacs
       (c-with-<->-as-parens-suppressed
-       (c-invalidate-state-cache-1 here))
+       (c-invalidate-state-cache-1 c-state-cache-invalid-pos))
     ;; XEmacs
-    (c-invalidate-state-cache-1 here)))
+    (c-invalidate-state-cache-1 c-state-cache-invalid-pos)))
 
 (defmacro c-state-maybe-marker (place marker)
   ;; If PLACE is non-nil, return a marker marking it, otherwise nil.
@@ -4543,8 +4580,14 @@ initializing CC Mode.  Currently (2020-06) these are `js-mode' and
 	(if (eval-when-compile (memq 'category-properties c-emacs-features))
 	    ;; Emacs
 	    (c-with-<->-as-parens-suppressed
+	     (when (< c-state-cache-invalid-pos
+		      (or c-state-cache-good-pos (c-state-get-min-scan-pos)))
+	       (c-invalidate-state-cache-1 c-state-cache-invalid-pos))
 	     (c-parse-state-1))
 	  ;; XEmacs
+	  (when (< c-state-cache-invalid-pos
+		   (or c-state-cache-good-pos (c-state-get-min-scan-pos)))
+	    (c-invalidate-state-cache-1 c-state-cache-invalid-pos))
 	  (c-parse-state-1))
       (setq c-state-old-cpp-beg
 	    (c-state-maybe-marker here-cpp-beg c-state-old-cpp-beg-marker)
@@ -4576,6 +4619,7 @@ initializing CC Mode.  Currently (2020-06) these are `js-mode' and
 			 (t val)))))
 	 '(c-state-cache
 	   c-state-cache-good-pos
+	   c-state-cache-invalid-pos
 	   c-state-nonlit-pos-cache
 	   c-state-nonlit-pos-cache-limit
 	   c-state-brace-pair-desert
@@ -4613,6 +4657,7 @@ initializing CC Mode.  Currently (2020-06) these are `js-mode' and
   (let ((here (point)) (min-point (point-min)) (res1 (c-real-parse-state)) res2)
     (let ((c-state-cache nil)
 	  (c-state-cache-good-pos 1)
+	  (c-state-cache-invalid-pos 1)
 	  (c-state-nonlit-pos-cache nil)
 	  (c-state-nonlit-pos-cache-limit 1)
 	  (c-state-brace-pair-desert nil)
@@ -5915,19 +5960,21 @@ comment at the start of cc-engine.el for more info."
 	(cond
 	 ((> pos start)			; Nothing but literals
 	  base)
-	 ((> base (point-min))
+	 ((and
+	   (> base (point-min))
+	   (> (- base try-size) (point-min))) ; prevent infinite recursion.
 	  (c-determine-limit how-far-back base (* 2 try-size) org-start))
 	 (t base)))
        ((>= count how-far-back)
 	(c-determine-limit-no-macro
-	(+ (car elt) (- count how-far-back))
-	org-start))
+	 (+ (car elt) (- count how-far-back))
+	 org-start))
        ((eq base (point-min))
 	(point-min))
        ((> base (- start try-size)) ; Can only happen if we hit point-min.
 	(c-determine-limit-no-macro
-	(car elt)
-	org-start))
+	 (car elt)
+	 org-start))
        (t
 	(c-determine-limit (- how-far-back count) base (* 2 try-size)
 			   org-start))))))
@@ -6170,12 +6217,18 @@ comment at the start of cc-engine.el for more info."
       (cons (point)
 	    (cons bound-<> s)))))
 
+(defvar c-record-type-identifiers)	; Specially for `c-brace-stack-at'.
+
 (defun c-brace-stack-at (here)
   ;; Given a buffer position HERE, Return the value of the brace stack there.
   (save-excursion
     (save-restriction
       (widen)
-      (let ((c c-bs-cache)
+      (let (c-record-type-identifiers 	; In case `c-forward-<>-arglist' would
+					; otherwise record identifiers outside
+					; of the restriction in force before
+					; this function.
+	    (c c-bs-cache)
 	    (can-use-prev (<= c-bs-prev-pos c-bs-cache-limit))
 	    elt stack pos npos high-elt)
 	;; Trim the cache to take account of buffer changes.
@@ -6240,6 +6293,9 @@ comment at the start of cc-engine.el for more info."
   ;; or cfd-limit.  This decl start is the next token after a "declaration
   ;; prefix".  The declaration prefix is the earlier of `cfd-prop-match' and
   ;; `cfd-re-match'.  `cfd-match-pos' is set to the decl prefix.
+  ;;
+  ;; The variables which this macro should set for `c-find-decl-spots' are
+  ;; `cfd-match-pos' and `cfd-continue-pos'.
   ;;
   ;; This macro might do hidden buffer changes.
 
@@ -6492,7 +6548,7 @@ comment at the start of cc-engine.el for more info."
 	   ;; inside a comment?
 	   (while (and (not (bobp))
 		       (c-got-face-at (1- (point)) c-literal-faces))
-	     (goto-char (previous-single-property-change
+	     (goto-char (c-previous-single-property-change
 			 (point) 'face nil (point-min)))) ; No limit.  FIXME, perhaps?  2020-12-07.
 
 	   ;; XEmacs doesn't fontify the quotes surrounding string
@@ -6572,8 +6628,7 @@ comment at the start of cc-engine.el for more info."
 	  ;; we're just some syntactic whitespace further down we can
 	  ;; still use the cache to limit the skipping.
 	  (c-backward-syntactic-ws
-	   (max (or c-find-decl-syntactic-pos (point-min))
-		(- (point) 10000) (point-min))))
+	   (max (or c-find-decl-syntactic-pos (point-min)) (point-min))))
 
 	;; If we hit `c-find-decl-syntactic-pos' and
 	;; `c-find-decl-match-pos' is set then we install the cached
@@ -6583,11 +6638,17 @@ comment at the start of cc-engine.el for more info."
 	;; and so we can continue the search from this point.  If we
 	;; didn't hit `c-find-decl-syntactic-pos' then we're now in
 	;; the right spot to begin searching anyway.
-	(if (and (eq (point) c-find-decl-syntactic-pos)
-		 c-find-decl-match-pos)
-	    (setq cfd-match-pos c-find-decl-match-pos
-		  cfd-continue-pos syntactic-pos)
-
+	(cond
+	 ((and (eq (point) c-find-decl-syntactic-pos)
+	       c-find-decl-match-pos)
+	  (setq cfd-match-pos c-find-decl-match-pos
+		cfd-continue-pos syntactic-pos))
+	 ((save-excursion (c-beginning-of-macro))
+	  ;; The `c-backward-syntactic-ws' ~40 lines up failed to find non
+	  ;; syntactic-ws and hit its limit, leaving us in a macro.
+	  (setq cfd-match-pos cfd-start-pos
+		cfd-continue-pos cfd-start-pos))
+	 (t
 	  (setq c-find-decl-syntactic-pos syntactic-pos)
 
 	  (when (if (bobp)
@@ -6605,7 +6666,7 @@ comment at the start of cc-engine.el for more info."
 	    (c-find-decl-prefix-search)) ; sets cfd-continue-pos
 
 	  (setq c-find-decl-match-pos (and (< cfd-match-pos cfd-start-pos)
-					   cfd-match-pos))))) ; end of `cond'
+					   cfd-match-pos)))))) ; end of `cond'
 
       ;; Advance `cfd-continue-pos' if it's before the start position.
       ;; The closest continue position that might have effect at or
@@ -6657,7 +6718,7 @@ comment at the start of cc-engine.el for more info."
 	      (goto-char start-in-literal)
 	    (goto-char cfd-start-pos)
 	    (while (progn
-		     (goto-char (previous-single-property-change
+		     (goto-char (c-previous-single-property-change
 				 (point) 'c-type nil start-in-literal))
 		     (and (> (point) start-in-literal)
 			  (not (eq (c-get-char-property (point) 'c-type)
@@ -6986,10 +7047,10 @@ comment at the start of cc-engine.el for more info."
 	(c-go-list-forward))
       (when (equal (c-get-char-property (1- (point)) 'syntax-table)
 		   c->-as-paren-syntax) ; should always be true.
-	(c-unmark-<->-as-paren (1- (point)))
-	(c-truncate-lit-pos-cache (1- (point))))
-      (c-unmark-<->-as-paren pos)
-      (c-truncate-lit-pos-cache pos))))
+	(c-unmark-<-or->-as-paren (1- (point)))
+	(c-truncate-lit-pos/state-cache (1- (point))))
+      (c-unmark-<-or->-as-paren pos)
+      (c-truncate-lit-pos/state-cache pos))))
 
 (defun c-clear->-pair-props (&optional pos)
   ;; POS (default point) is at a > character.  If it is marked with
@@ -7005,10 +7066,10 @@ comment at the start of cc-engine.el for more info."
 	(c-go-up-list-backward))
       (when (equal (c-get-char-property (point) 'syntax-table)
 			c-<-as-paren-syntax) ; should always be true.
-	(c-unmark-<->-as-paren (point))
-	(c-truncate-lit-pos-cache (point)))
-      (c-unmark-<->-as-paren pos)
-      (c-truncate-lit-pos-cache pos))))
+	(c-unmark-<-or->-as-paren (point))
+	(c-truncate-lit-pos/state-cache (point)))
+      (c-unmark-<-or->-as-paren pos)
+      (c-truncate-lit-pos/state-cache pos))))
 
 (defun c-clear-<>-pair-props (&optional pos)
   ;; POS (default point) is at a < or > character.  If it has an
@@ -7027,8 +7088,8 @@ comment at the start of cc-engine.el for more info."
   ;; POS (default point) is at a < character.  If it is both marked
   ;; with open/close paren syntax-table property, and has a matching >
   ;; (also marked) which is after LIM, remove the property both from
-  ;; the current > and its partner.  Return t when this happens, nil
-  ;; when it doesn't.
+  ;; the current > and its partner.  Return the position after the >
+  ;; when this happens, nil when it doesn't.
   (save-excursion
     (if pos
 	(goto-char pos)
@@ -7040,17 +7101,17 @@ comment at the start of cc-engine.el for more info."
       (when (and (>= (point) lim)
 		 (equal (c-get-char-property (1- (point)) 'syntax-table)
 			c->-as-paren-syntax)) ; should always be true.
-	(c-unmark-<->-as-paren (1- (point)))
-	(c-unmark-<->-as-paren pos)
-	(c-truncate-lit-pos-cache pos))
-      t)))
+	(c-unmark-<-or->-as-paren (1- (point)))
+	(c-unmark-<-or->-as-paren pos)
+	(c-truncate-lit-pos/state-cache pos)
+	(point)))))
 
 (defun c-clear->-pair-props-if-match-before (lim &optional pos)
   ;; POS (default point) is at a > character.  If it is both marked
   ;; with open/close paren syntax-table property, and has a matching <
   ;; (also marked) which is before LIM, remove the property both from
-  ;; the current < and its partner.  Return t when this happens, nil
-  ;; when it doesn't.
+  ;; the current < and its partner.  Return the position of the < when
+  ;; this happens, nil when it doesn't.
   (save-excursion
     (if pos
 	(goto-char pos)
@@ -7062,10 +7123,10 @@ comment at the start of cc-engine.el for more info."
       (when (and (<= (point) lim)
 		 (equal (c-get-char-property (point) 'syntax-table)
 			c-<-as-paren-syntax)) ; should always be true.
-	(c-unmark-<->-as-paren (point))
-	(c-truncate-lit-pos-cache (point))
-	(c-unmark-<->-as-paren pos))
-      t)))
+	(c-unmark-<-or->-as-paren (point))
+	(c-truncate-lit-pos/state-cache (point))
+	(c-unmark-<-or->-as-paren pos)
+	(point)))))
 
 ;; Set by c-common-init in cc-mode.el.
 (defvar c-new-BEG)
@@ -7073,7 +7134,48 @@ comment at the start of cc-engine.el for more info."
 ;; Set by c-before-change-check-raw-strings.
 (defvar c-old-END-literality)
 
-(defun c-before-change-check-<>-operators (beg end)
+(defun c-end-of-literal (pt-s pt-search)
+  ;; If a literal is open in the `c-semi-pp-to-literal' state PT-S, return the
+  ;; end point of this literal (or point-max) assuming PT-S is valid at
+  ;; PT-SEARCH.  Otherwise, return nil.
+  (when (car (cddr pt-s))		; Literal start
+    (let ((lit-type (cadr pt-s))
+	  (lit-beg (car (cddr pt-s)))
+	  ml-end-re
+	  )
+      (save-excursion
+	(cond
+	 ((eq lit-type 'string)
+	  (if (and c-ml-string-opener-re
+		   (c-ml-string-opener-at-or-around-point lit-beg))
+	      (progn
+		(setq ml-end-re
+		      (funcall c-make-ml-string-closer-re-function
+			       (match-string 1)))
+		(goto-char (max (- pt-search (1- (length ml-end-re)))
+				(point-min)))
+		(re-search-forward ml-end-re nil 'stay))
+	    ;; For an ordinary string, we can't use `parse-partial-sexp' since
+	    ;; not all syntax-table properties have yet been set.
+	    (goto-char pt-search)
+	    (re-search-forward
+	       "\\(?:\\\\\\(?:.\\|\n\\)\\|[^\"\n\\]\\)*[\"\n]" nil 'stay)))
+	 ((memq lit-type '(c c++))
+	  ;; To work around a bug in parse-partial-sexp, where effect is given
+	  ;; to the syntax of a backslash, even the scan starts with point
+	  ;; just after it.
+	  (if (and (eq (char-before pt-search) ?\\)
+		   (eq (char-after pt-search) ?\n))
+	      (progn
+		(c-put-char-property (1- pt-search) 'syntax-table '(1))
+		(parse-partial-sexp pt-search (point-max) nil nil (car pt-s)
+				    'syntax-table)
+		(c-clear-char-property (1- pt-search) 'syntax-table))
+	  (parse-partial-sexp pt-search (point-max) nil nil (car pt-s)
+			      'syntax-table))))
+	(point)))))
+
+(defun c-unmark-<>-around-region (beg end &optional old-len)
   ;; Unmark certain pairs of "< .... >" which are currently marked as
   ;; template/generic delimiters.  (This marking is via syntax-table text
   ;; properties), and expand the (c-new-BEG c-new-END) region to include all
@@ -7087,66 +7189,198 @@ comment at the start of cc-engine.el for more info."
   ;; enclose a brace or semicolon, so we use these as bounds on the
   ;; region we must work on.
   ;;
+  ;; The buffer is widened, and point is undefined, both at entry and exit.
+  ;;
+  ;; FIXME!!!  This routine ignores the possibility of macros entirely.
+  ;; 2010-01-29.
+
+  (when (or old-len (> end beg))
+    ;; Extend the region (BEG END) to deal with any complicating literals.
+    (let* ((lit-search-beg (if (memq (char-before beg) '(?/ ?*))
+			       (1- beg) beg))
+	   (lit-search-end (if (memq (char-after end) '(?/ ?*))
+			       (1+ end) end))
+	   ;; Note we can't use c-full-pp-to-literal here, since we haven't
+	   ;; yet applied syntax-table properties to ends of lines, etc.
+	   (lit-search-beg-s (c-semi-pp-to-literal lit-search-beg))
+	   (beg-literal-beg (car (cddr lit-search-beg-s)))
+	   (lit-search-end-s (c-semi-pp-to-literal lit-search-end))
+	   (end-literal-beg (car (cddr lit-search-end-s)))
+	   (beg-literal-end (c-end-of-literal lit-search-beg-s lit-search-beg))
+	   (end-literal-end (c-end-of-literal lit-search-end-s lit-search-end))
+	   new-beg new-end search-region)
+
+      ;; Determine any new end of literal resulting from the insertion/deletion.
+      (setq search-region
+	    (if (and (eq beg-literal-beg end-literal-beg)
+		     (eq beg-literal-end end-literal-end))
+		(if beg-literal-beg
+		    nil
+		  (cons beg
+			(max end
+			     (or beg-literal-end (point-min))
+			     (or end-literal-end (point-min)))))
+	      (cons (or beg-literal-beg beg)
+		    (max end
+			 (or beg-literal-end (point-min))
+			 (or end-literal-end (point-min))))))
+
+      (when search-region
+	;; If we've just inserted text, mask its syntaxes temporarily so that
+	;; they won't interfere with the undoing of the properties on the <s
+	;; and >s.
+	(c-save-buffer-state (syn-tab-settings syn-tab-value
+					       swap-open-string-ends)
+	  (unwind-protect
+	      (progn
+		(when old-len
+		  ;; Special case: If a \ has just been inserted into a
+		  ;; string, escaping or unescaping a LF, temporarily swap
+		  ;; the LF's syntax-table text property with that of the
+		  ;; former end of the open string.
+		  (goto-char end)
+		  (when (and (eq (cadr lit-search-beg-s) 'string)
+			     (not (eq beg-literal-end end-literal-end))
+			     (skip-chars-forward "\\\\")
+			     (eq (char-after) ?\n)
+			     (not (zerop (skip-chars-backward "\\\\")))
+			     (< (point) end))
+		    (setq swap-open-string-ends t)
+		    (if (c-get-char-property (1- beg-literal-end)
+					     'syntax-table)
+			(progn
+			  (c-clear-char-property (1- beg-literal-end)
+						 'syntax-table)
+			  (c-put-string-fence (1- end-literal-end)))
+		      (c-put-string-fence (1- beg-literal-end))
+		      (c-clear-char-property (1- end-literal-end)
+					     'syntax-table)))
+
+		  ;; Save current settings of the 'syntax-table property in
+		  ;; (BEG END), then splat these with the punctuation value.
+		  (goto-char beg)
+		  (while (setq syn-tab-value
+			       (c-search-forward-non-nil-char-property
+				'syntax-table end))
+		    (when (not (c-get-char-property (1- (point)) 'category))
+		      (push (cons (1- (point)) syn-tab-value)
+			    syn-tab-settings)))
+
+		  (c-put-char-properties beg end 'syntax-table '(1))
+		  ;; If an open string's opener has just been neutralized,
+		  ;; do the same to the terminating LF.
+		  (when (and (> end beg)
+			     end-literal-end
+			     (eq (char-before end-literal-end) ?\n)
+			     (equal (c-get-char-property
+				     (1- end-literal-end) 'syntax-table)
+				    '(15)))
+		    (push (cons (1- end-literal-end) '(15)) syn-tab-settings)
+		    (c-put-char-property (1- end-literal-end) 'syntax-table
+					 '(1))))
+
+		(let
+		    ((beg-lit-start (progn (goto-char beg) (c-literal-start)))
+		     beg-limit end-limit <>-pos)
+		  ;; Locate the earliest < after the barrier before the
+		  ;; changed region, which isn't already marked as a paren.
+		  (goto-char (or beg-lit-start beg))
+		  (setq beg-limit (c-determine-limit 5000))
+
+		  ;; Remove the syntax-table/category properties from each pertinent <...>
+		  ;; pair.  Firstly, the ones with the < before beg and > after beg....
+		  (goto-char (cdr search-region))
+		  (while (progn (c-syntactic-skip-backward "^;{}<" beg-limit)
+				(eq (char-before) ?<))
+		    (c-backward-token-2)
+		    (when (eq (char-after) ?<)
+		      (when (setq <>-pos (c-clear-<-pair-props-if-match-after
+					  (car search-region)))
+			(setq new-end <>-pos))
+		      (setq new-beg (point))))
+
+		  ;; ...Then the ones with < before end and > after end.
+		  (goto-char (car search-region))
+		  (setq end-limit (c-determine-+ve-limit 5000))
+		  (while (and (c-syntactic-re-search-forward "[;{}>]" end-limit 'end)
+			      (eq (char-before) ?>))
+		    (when (eq (char-before) ?>)
+		      (if (and (looking-at c->-op-cont-regexp)
+			       (not (eq (char-after) ?>)))
+			  (goto-char (match-end 0))
+			(when
+			    (and (setq <>-pos
+				       (c-clear->-pair-props-if-match-before
+					(cdr search-region)
+					(1- (point))))
+				 (or (not new-beg)
+				     (< <>-pos new-beg)))
+			  (setq new-beg <>-pos))
+			(when (or (not new-end) (> (point) new-end))
+			  (setq new-end (point))))))))
+
+	    (when old-len
+	      (c-clear-char-properties beg end 'syntax-table)
+	      (dolist (elt syn-tab-settings)
+		(if (cdr elt)
+		    (c-put-char-property (car elt) 'syntax-table (cdr elt)))))
+	    ;; Swap the '(15) syntax-table property on open string LFs back
+	    ;; again.
+	    (when swap-open-string-ends
+	      (if (c-get-char-property (1- beg-literal-end)
+				       'syntax-table)
+		  (progn
+		    (c-clear-char-property (1- beg-literal-end)
+					   'syntax-table)
+		    (c-put-string-fence (1- end-literal-end)))
+		(c-put-string-fence (1- beg-literal-end))
+		(c-clear-char-property (1- end-literal-end)
+				       'syntax-table)))))
+	  ;; Extend the fontification region, if needed.
+	  (and new-beg
+	       (< new-beg c-new-BEG)
+	       (setq c-new-BEG new-beg))
+	  (and new-end
+	       (> new-end c-new-END)
+	       (setq c-new-END new-end))))))
+
+(defun c-before-change-check-<>-operators (beg end)
+  ;; When we're deleting text, unmark certain pairs of "< .... >" which are
+  ;; currently marked as template/generic delimiters.  (This marking is via
+  ;; syntax-table text properties), and expand the (c-new-BEG c-new-END)
+  ;; region to include all unmarked < and > operators within the certain
+  ;; bounds (see below).
+  ;;
+  ;; These pairs are those which are in the current "statement" (i.e.,
+  ;; the region between the {, }, or ; before BEG and the one after
+  ;; END), and which enclose any part of the interval (BEG END).
+  ;; Also unmark a < or > which is about to become part of a multi-character
+  ;; operator, e.g. <=.
+  ;;
+  ;; Note that in C++ (?and Java), template/generic parens cannot
+  ;; enclose a brace or semicolon, so we use these as bounds on the
+  ;; region we must work on.
+  ;;
   ;; This function is called from before-change-functions (via
   ;; c-get-state-before-change-functions).  Thus the buffer is widened,
   ;; and point is undefined, both at entry and exit.
   ;;
   ;; FIXME!!!  This routine ignores the possibility of macros entirely.
   ;; 2010-01-29.
-  (when (and (or (> end beg)
-		 (and (> c-<-pseudo-digraph-cont-len 0)
-		      (goto-char beg)
-		      (progn
-			(skip-chars-backward
-			 "^<" (max (- (point) c-<-pseudo-digraph-cont-len)
-				   (point-min)))
-			(eq (char-before) ?<))
-		      (looking-at c-<-pseudo-digraph-cont-regexp)))
-	     (or
-	      (progn
-		(goto-char beg)
-		(search-backward "<" (max (- (point) 1024) (point-min)) t))
-	      (progn
-		(goto-char end)
-		(search-forward ">" (min (+ (point) 1024) (point-max)) t))))
-    (save-excursion
-      (c-save-buffer-state
-	  ((beg-lit-start (progn (goto-char beg) (c-literal-start)))
-	   (end-lit-limits (progn (goto-char end) (c-literal-limits)))
-	   new-beg new-end beg-limit end-limit)
-	;; Locate the earliest < after the barrier before the changed region,
-	;; which isn't already marked as a paren.
-	(goto-char (or beg-lit-start beg))
-	(setq beg-limit (c-determine-limit 512))
-
-	;; Remove the syntax-table/category properties from each pertinent <...>
-	;; pair.  Firstly, the ones with the < before beg and > after beg....
-	(while (progn (c-syntactic-skip-backward "^;{}<" beg-limit)
-		      (eq (char-before) ?<))
-	  (c-backward-token-2)
-	  (when (eq (char-after) ?<)
-	    (c-clear-<-pair-props-if-match-after beg)
-	    (setq new-beg (point))))
-	(c-forward-syntactic-ws)
-
-	;; ...Then the ones with < before end and > after end.
-	(goto-char (if end-lit-limits (cdr end-lit-limits) end))
-	(setq end-limit (c-determine-+ve-limit 512))
-	(while (and (c-syntactic-re-search-forward "[;{}>]" end-limit 'end)
-		    (eq (char-before) ?>))
-	  (c-end-of-current-token)
-	  (when (eq (char-before) ?>)
-	    (c-clear->-pair-props-if-match-before end (1- (point)))
-	    (setq new-end (point))))
-	(c-backward-syntactic-ws)
-
-	;; Extend the fontification region, if needed.
-	(and new-beg
-	     (< new-beg c-new-BEG)
-	     (setq c-new-BEG new-beg))
-	(and new-end
-	     (> new-end c-new-END)
-	     (setq c-new-END new-end))))))
+  (when (> end beg)
+  ;; Cope with removing (beg end) coalescing a < or > with, say, an = sign.
+    (goto-char beg)
+    (let ((ch (char-before)))
+      (if (and (memq ch '(?< ?>))
+	       (c-get-char-property (1- (point)) 'syntax-table)
+	       (progn
+		 (goto-char end)
+		 (looking-at (if (eq ch ?<)
+				 c-<-op-cont-regexp
+			       c->-op-cont-regexp)))
+	       (or (eq ch ?<)
+		   (not (eq (char-after) ?>))))
+	  (c-unmark-<>-around-region (1- beg) beg)))))
 
 (defun c-after-change-check-<>-operators (beg end)
   ;; This is called from `after-change-functions' when
@@ -7186,29 +7420,38 @@ comment at the start of cc-engine.el for more info."
 	    (c-clear-<>-pair-props)
 	    (forward-char)))))))
 
+(defun c-<>-get-restricted ()
+  ;; With point at the < at the start of the purported <>-arglist, determine
+  ;; the value of `c-restricted-<>-arglists' to use for the call of
+  ;; `c-forward-<>-arglist' starting there.
+  (save-excursion
+    (c-backward-token-2)
+    (and (not (looking-at c-opt-<>-sexp-key))
+	 (progn (c-backward-syntactic-ws)		  ; to ( or ,
+		(and (memq (char-before) '(?\( ?,))	  ; what about <?
+		     (not (eq (c-get-char-property (point) 'c-type)
+			      'c-decl-arg-start)))))))
+
 (defun c-restore-<>-properties (_beg _end _old-len)
   ;; This function is called as an after-change function.  It restores the
   ;; category/syntax-table properties on template/generic <..> pairs between
   ;; c-new-BEG and c-new-END.  It may do hidden buffer changes.
-  (c-save-buffer-state ((c-parse-and-markup-<>-arglists t)
-			c-restricted-<>-arglists lit-limits)
+  (c-save-buffer-state ((c-parse-and-markup-<>-arglists t) lit-limits)
     (goto-char c-new-BEG)
     (if (setq lit-limits (c-literal-limits))
 	(goto-char (cdr lit-limits)))
     (while (and (< (point) c-new-END)
-		(c-syntactic-re-search-forward "<" c-new-END 'bound))
-      (backward-char)
-      (save-excursion
-	(c-backward-token-2)
-	(setq c-restricted-<>-arglists
-	     (and (not (looking-at c-opt-<>-sexp-key))
-		  (progn (c-backward-syntactic-ws) ; to ( or ,
-			 (and (memq (char-before) '(?\( ?,)) ; what about <?
-			      (not (eq (c-get-char-property (point) 'c-type)
-				       'c-decl-arg-start)))))))
-      (or (c-forward-<>-arglist nil)
-	  (c-forward-over-token-and-ws)
-	  (goto-char c-new-END)))))
+		(c-syntactic-re-search-forward "[<>]" c-new-END 'bound))
+      (if (eq (char-before) ?<)
+	  (progn
+	    (backward-char)
+	    (let ((c-restricted-<>-arglists (c-<>-get-restricted)))
+	      (or (c-forward-<>-arglist nil)
+		  (c-forward-over-token-and-ws)
+		  (goto-char c-new-END))))
+	(save-excursion
+	  (when (c-backward-<>-arglist nil nil #'c-<>-get-restricted)
+	    (setq c-new-BEG (min c-new-BEG (point)))))))))
 
 
 ;; Handling of CC Mode multi-line strings.
@@ -7289,7 +7532,7 @@ multi-line strings (but not C++, for example)."
   "Construct a regexp for a C++ raw string opener matching CLOSER."
   (concat "\\(R\\(\"\\)" (regexp-quote (substring closer 1 -1)) "(\\)"))
 
-;; The positions of various components of mult-line strings surrounding BEG,
+;; The positions of various components of multi-line strings surrounding BEG,
 ;;  END and (1- BEG) (of before-change-functions) as returned by
 ;; `c-ml-string-delims-around-point'.
 (defvar c-old-beg-ml nil)
@@ -7307,16 +7550,11 @@ multi-line strings (but not C++, for example)."
   ;; Remove any syntax-table text properties from the multi-line string
   ;; delimiters specified by STRING-DELIMS, the output of
   ;; `c-ml-string-delims-around-point'.
-  (let (found)
-    (if (setq found (c-clear-char-properties (caar string-delims)
-					     (cadar string-delims)
-					     'syntax-table))
-	(c-truncate-lit-pos-cache found))
+    (c-clear-syntax-table-properties-trim-caches (caar string-delims)
+						 (cadar string-delims))
     (when (cdr string-delims)
-      (if (setq found (c-clear-char-properties (cadr string-delims)
-					       (caddr string-delims)
-					       'syntax-table))
-	  (c-truncate-lit-pos-cache found)))))
+      (c-clear-syntax-table-properties-trim-caches (cadr string-delims)
+						   (caddr string-delims))))
 
 (defun c-get-ml-closer (open-delim)
   ;; Return the closer, a three element dotted list of the closer's start, its
@@ -7360,13 +7598,13 @@ multi-line strings (but not C++, for example)."
 
 (defun c-ml-string-opener-intersects-region (&optional start finish)
   ;; If any part of the region [START FINISH] is inside an ml-string opener,
-  ;; return a dotted list of the start, end and double-quote position of that
-  ;; opener.  That list will not include any "context characters" before or
-  ;; after the opener.  If an opener is found, the match-data will indicate
-  ;; it, with (match-string 1) being the entire delimiter, and (match-string
-  ;; 2) the "main" double-quote.  Otherwise, the match-data is undefined.
-  ;; Both START and FINISH default to point.  FINISH may not be at an earlier
-  ;; buffer position than START.
+  ;; return a dotted list of the start, end and double-quote position of the
+  ;; first such opener.  That list will not include any "context characters"
+  ;; before or after the opener.  If an opener is found, the match-data will
+  ;; indicate it, with (match-string 1) being the entire delimiter, and
+  ;; (match-string 2) the "main" double-quote.  Otherwise, the match-data is
+  ;; undefined.  Both START and FINISH default to point.  FINISH may not be at
+  ;; an earlier buffer position than START.
   (let ((here (point)) found)
     (or finish (setq finish (point)))
     (or start (setq start (point)))
@@ -7390,7 +7628,10 @@ multi-line strings (but not C++, for example)."
   ;; If POSITION (default point) is at or inside an ml string opener, return a
   ;; dotted list of the start and end of that opener, and the position of the
   ;; double-quote in it.  That list will not include any "context characters"
-  ;; before or after the opener.
+  ;; before or after the opener.  If an opener is found, the match-data will
+  ;; indicate it, with (match-string 1) being the entire delimiter, and
+  ;; (match-string 2) the "main" double-quote.  Otherwise, the match-data is
+  ;; undefined.
   (let ((here (point))
 	found)
     (or position (setq position (point)))
@@ -7402,7 +7643,7 @@ multi-line strings (but not C++, for example)."
 		c-ml-string-opener-re
 		(min (+ position c-ml-string-max-opener-len) (point-max))
 		'bound))
-	 (<= (match-end 1) position)))
+	 (< (match-end 1) position)))
     (prog1
 	(and found
 	     (<= (match-beginning 1) position)
@@ -7746,8 +7987,8 @@ multi-line strings (but not C++, for example)."
 		(insert (nth 3 (car state))))
 	       ((eq (nth 3 (car state)) t)
 		(insert ?\")
-		(c-put-char-property end 'syntax-table '(15))))
-	      (c-truncate-lit-pos-cache end)
+		(c-put-string-fence end)))
+	      (c-truncate-lit-pos/state-cache end)
 	      ;; ....ensure c-new-END extends right to the end of the about
 	      ;; to be un-stringed raw string....
 	      (save-excursion
@@ -7767,7 +8008,7 @@ multi-line strings (but not C++, for example)."
 	  ;; Remove the temporary string delimiter.
 	  (goto-char end)
 	  (delete-char 1)
-	  (c-truncate-lit-pos-cache end))))
+	  (c-truncate-lit-pos/state-cache end))))
 
     ;; Have we just created a new starting id?
     (goto-char beg)
@@ -7817,7 +8058,7 @@ multi-line strings (but not C++, for example)."
 		 (> (point) beg)))
 	  (goto-char (caar c-old-1-beg-ml))
 	  (setq c-new-BEG (min c-new-BEG (point)))
-	  (c-truncate-lit-pos-cache (point))))
+	  (c-truncate-lit-pos/state-cache (point))))
 
       (when (looking-at c-ml-string-opener-re)
 	(goto-char (match-end 1))
@@ -7830,11 +8071,8 @@ multi-line strings (but not C++, for example)."
 	  (when (c-get-char-property (match-beginning 2) 'c-fl-syn-tab)
 	    (c-remove-string-fences (match-beginning 2)))
 	  (setq c-new-END (point-max))
-	  (c-clear-char-properties (caar (or c-old-beg-ml c-old-1-beg-ml))
-				   c-new-END
-				   'syntax-table)
-	  (c-truncate-lit-pos-cache
-	   (caar (or c-old-beg-ml c-old-1-beg-ml))))))
+	  (c-clear-syntax-table-properties-trim-caches
+	   (caar (or c-old-beg-ml c-old-1-beg-ml)) c-new-END))))
 
     ;; Have we disturbed the innards of an ml string, possibly by deleting "s?
     (when (and
@@ -7860,10 +8098,9 @@ multi-line strings (but not C++, for example)."
 		bound 'bound)
 	       (< (match-end 1) new-END-end-ml-string))
 	    (setq c-new-END (max new-END-end-ml-string c-new-END))
-	    (c-clear-char-properties (caar c-old-beg-ml) c-new-END
-				     'syntax-table)
-	    (setq c-new-BEG (min (caar c-old-beg-ml) c-new-BEG))
-	    (c-truncate-lit-pos-cache (caar c-old-beg-ml)))))
+	    (c-clear-syntax-table-properties-trim-caches
+	     (caar c-old-beg-ml) c-new-END)
+	    (setq c-new-BEG (min (caar c-old-beg-ml) c-new-BEG)))))
 
     ;; Have we terminated an existing raw string by inserting or removing
     ;; text?
@@ -7897,7 +8134,7 @@ multi-line strings (but not C++, for example)."
 	  (setq c-new-BEG (min (point) c-new-BEG)
 		c-new-END (point-max))
 	  (c-clear-syn-tab-properties (point) c-new-END)
-	  (c-truncate-lit-pos-cache (point)))))
+	  (c-truncate-lit-pos/state-cache (point)))))
 
     ;; Are there any raw strings in a newly created macro?
       (goto-char (c-point 'bol beg))
@@ -7951,8 +8188,7 @@ multi-line strings (but not C++, for example)."
 				    (cadr delim))
 		(< (point) (cadr delim)))
       (when (not (eq (point) (cddr delim)))
-	(c-put-char-property (point) 'syntax-table '(1))
-	(c-truncate-lit-pos-cache (point)))
+	(c-put-syntax-table-trim-caches (point) '(1)))
       (forward-char))))
 
 (defun c-propertize-ml-string-opener (delim bound)
@@ -7985,14 +8221,12 @@ multi-line strings (but not C++, for example)."
 	(while (progn (skip-syntax-forward c-ml-string-non-punc-skip-chars
 					   (car end-delim))
 		      (< (point) (car end-delim)))
-	      (c-put-char-property (point) 'syntax-table '(1)) ; punctuation
-	      (c-truncate-lit-pos-cache (point))
+	      (c-put-syntax-table-trim-caches (point) '(1)) ; punctuation
 	      (forward-char))
 	(goto-char (cadr end-delim))
 	t)
-    (c-put-char-property (cddr delim) 'syntax-table '(1))
-    (c-put-char-property (1- (cadr delim)) 'syntax-table '(15))
-    (c-truncate-lit-pos-cache (1- (cddr delim)))
+    (c-put-syntax-table-trim-caches (cddr delim) '(1))
+    (c-put-string-fence-trim-caches (1- (cadr delim)))
     (when bound
       ;; In a CPP construct, we try to apply a generic-string
       ;; `syntax-table' text property to the last possible character in
@@ -8020,12 +8254,9 @@ multi-line strings (but not C++, for example)."
 		       "\\(\\\\\n\\)*\\=")) ; 11
 	     (cadr delim) t))
 	  (if (match-beginning 10)
-	      (progn
-		(c-put-char-property (match-beginning 10) 'syntax-table '(15))
-		(c-truncate-lit-pos-cache (match-beginning 10)))
-	    (c-put-char-property (match-beginning 5) 'syntax-table '(1))
-	    (c-put-char-property (1+ (match-beginning 5)) 'syntax-table '(15))
-	    (c-truncate-lit-pos-cache (match-beginning 5))))
+	      (c-put-string-fence-trim-caches (match-beginning 10))
+	    (c-put-syntax-table-trim-caches (match-beginning 5) '(1))
+	    (c-put-string-fence (1+ (match-beginning 5)))))
       (goto-char bound))
     nil))
 
@@ -8065,20 +8296,18 @@ multi-line strings (but not C++, for example)."
 	      '(15)))
     (goto-char (cdddr string-delims))
     (when (c-safe (c-forward-sexp))	; To '(15) at EOL.
-      (c-clear-char-property (1- (point)) 'syntax-table)
-      (c-truncate-lit-pos-cache (1- (point)))))
+      (c-clear-syntax-table-trim-caches (1- (point)))))
     ;; The '(15) in the closing delimiter will be cleared by the following.
 
   (c-depropertize-ml-string-delims string-delims)
   (let ((bound1 (if (cdr string-delims)
 		    (caddr string-delims) ; end of closing delimiter.
 		  bound))
-	first s)
-    (if (and
-	 bound1
-	 (setq first (c-clear-char-properties (cadar string-delims) bound1
-					      'syntax-table)))
-	(c-truncate-lit-pos-cache first))
+	s)
+    (if bound1
+	(c-clear-syntax-table-properties-trim-caches
+	 (cadar string-delims) bound1))
+
     (setq s (parse-partial-sexp (or c-neutralize-pos (caar string-delims))
 				(or bound1 (point-max))))
     (cond
@@ -8087,15 +8316,13 @@ multi-line strings (but not C++, for example)."
       (setq c-neutralize-pos (nth 8 s))
       (setq c-neutralized-prop (c-get-char-property c-neutralize-pos
 						    'syntax-table))
-      (c-put-char-property c-neutralize-pos 'syntax-table '(1))
-      (c-truncate-lit-pos-cache c-neutralize-pos))
+      (c-put-syntax-table-trim-caches c-neutralize-pos '(1)))
      ((eq (nth 3 s) (char-after c-neutralize-pos))
       ;; New unbalanced quote balances old one.
       (if c-neutralized-prop
-	  (c-put-char-property c-neutralize-pos 'syntax-table
-			       c-neutralized-prop)
-	(c-clear-char-property c-neutralize-pos 'syntax-table))
-      (c-truncate-lit-pos-cache c-neutralize-pos)
+	  (c-put-syntax-table-trim-caches c-neutralize-pos
+					c-neutralized-prop)
+	(c-clear-syntax-table-trim-caches c-neutralize-pos))
       (setq c-neutralize-pos nil))
      ;; New unbalanced quote doesn't balance old one.  Nothing to do.
      )))
@@ -8154,10 +8381,8 @@ multi-line strings (but not C++, for example)."
 	       eom)))))))			; bound.
   (when c-neutralize-pos
     (if c-neutralized-prop
-	(c-put-char-property c-neutralize-pos 'syntax-table
-			     c-neutralized-prop)
-      (c-clear-char-property c-neutralize-pos 'syntax-table))
-    (c-truncate-lit-pos-cache c-neutralize-pos)))
+	(c-put-syntax-table-trim-caches c-neutralize-pos c-neutralized-prop)
+      (c-clear-syntax-table-trim-caches c-neutralize-pos))))
 
 
 (defun c-before-after-change-check-c++-modules (beg end &optional _old_len)
@@ -8288,10 +8513,17 @@ multi-line strings (but not C++, for example)."
 	   (setq c-record-ref-identifiers
 		 (cons range c-record-ref-identifiers))))))
 
-(defmacro c-forward-keyword-prefixed-id (type)
+(defmacro c-forward-keyword-prefixed-id (type &optional stop-at-end)
   ;; Used internally in `c-forward-keyword-clause' to move forward
   ;; over a type (if TYPE is 'type) or a name (otherwise) which
   ;; possibly is prefixed by keywords and their associated clauses.
+  ;; Point should be at the type/name or a preceding keyword at the start of
+  ;; the macro, and it is left at the first token following the type/name,
+  ;; or (when STOP-AT-END is non-nil) immediately after that type/name.
+  ;;
+  ;; Note that both parameters are evaluated at compile time, not run time,
+  ;; so they must be constants.
+  ;;
   ;; Try with a type/name first to not trip up on those that begin
   ;; with a keyword.  Return t if a known or found type is moved
   ;; over.  The point is clobbered if nil is returned.  If range
@@ -8300,51 +8532,84 @@ multi-line strings (but not C++, for example)."
   ;;
   ;; This macro might do hidden buffer changes.
   (declare (debug t))
-  `(let (res)
+  `(let (res pos)
      (setq c-last-identifier-range nil)
      (while (if (setq res ,(if (eq type 'type)
-			       '(c-forward-type)
-			     '(c-forward-name)))
-		nil
-	      (cond ((looking-at c-keywords-regexp)
-		     (c-forward-keyword-clause 1))
-		    ((and c-opt-cpp-prefix
-			  (looking-at c-noise-macro-with-parens-name-re))
-		     (c-forward-noise-clause)))))
+			       `(c-forward-type nil ,stop-at-end)
+			     `(c-forward-name ,stop-at-end)))
+		(progn
+		  (setq pos (point))
+		  nil)
+	      (and
+	       (cond ((looking-at c-keywords-regexp)
+		      (c-forward-keyword-clause 1 t))
+		     ((and c-opt-cpp-prefix
+			   (looking-at c-noise-macro-with-parens-name-re))
+		      (c-forward-noise-clause t)))
+	       (progn
+		 (setq pos (point))
+		 (c-forward-syntactic-ws)
+		 t))))
      (when (memq res '(t known found prefix maybe))
        (when c-record-type-identifiers
-        ,(if (eq type 'type)
-             '(c-record-type-id c-last-identifier-range)
-           '(c-record-ref-id c-last-identifier-range)))
+	 ,(if (eq type 'type)
+	      '(c-record-type-id c-last-identifier-range)
+	    '(c-record-ref-id c-last-identifier-range)))
+       (when pos
+	 (goto-char pos)
+	 ,(unless stop-at-end
+	    `(c-forward-syntactic-ws)))
        t)))
 
-(defmacro c-forward-id-comma-list (type update-safe-pos)
+(defmacro c-forward-id-comma-list (type update-safe-pos &optional stop-at-end)
   ;; Used internally in `c-forward-keyword-clause' to move forward
   ;; over a comma separated list of types or names using
-  ;; `c-forward-keyword-prefixed-id'.
+  ;; `c-forward-keyword-prefixed-id'.  Point should start at the first token
+  ;; after the already scanned type/name, or (if STOP-AT-END is non-nil)
+  ;; immediately after that type/name.  Point is left either before or
+  ;; after the whitespace following the last type/name in the list, depending
+  ;; on whether STOP-AT-END is non-nil or nil.  The return value is without
+  ;; significance.
+  ;;
+  ;; Note that all three parameters are evaluated at compile time, not run
+  ;; time, so they must be constants.
   ;;
   ;; This macro might do hidden buffer changes.
   (declare (debug t))
-  `(while (and (progn
-		 ,(when update-safe-pos
-		    '(setq safe-pos (point)))
-		 (eq (char-after) ?,))
-	       (progn
-		 (forward-char)
-		 (c-forward-syntactic-ws)
-		 (c-forward-keyword-prefixed-id ,type)))))
+  `(let ((pos (point)))
+     (while (and (progn
+		   ,(when update-safe-pos
+		      `(setq safe-pos (point)))
+		   (setq pos (point))
+		   (c-forward-syntactic-ws)
+		   (eq (char-after) ?,))
+		 (progn
+		   (forward-char)
+		   (setq pos (point))
+		   (c-forward-syntactic-ws)
+		   (c-forward-keyword-prefixed-id ,type t))))
+     (goto-char pos)
+     ,(unless stop-at-end
+       `(c-forward-syntactic-ws))))
 
-(defun c-forward-noise-clause ()
+(defun c-forward-noise-clause (&optional stop-at-end)
   ;; Point is at a c-noise-macro-with-parens-names macro identifier.  Go
   ;; forward over this name, any parenthesis expression which follows it, and
-  ;; any syntactic WS, ending up at the next token or EOB.  If there is an
+  ;; any syntactic WS, ending up either at the next token or EOB or (when
+  ;; STOP-AT-END is non-nil) directly after the clause.  If there is an
   ;; unbalanced paren expression, leave point at it.  Always Return t.
-  (or (zerop (c-forward-token-2))
-      (goto-char (point-max)))
-  (if (and (eq (char-after) ?\()
-	   (c-go-list-forward))
+  (let (pos)
+    (or (c-forward-over-token)
+	(goto-char (point-max)))
+    (setq pos (point))
+    (c-forward-syntactic-ws)
+    (when (and (eq (char-after) ?\()
+	       (c-go-list-forward))
+      (setq pos (point)))
+    (goto-char pos)
+    (unless stop-at-end
       (c-forward-syntactic-ws))
-  t)
+    t))
 
 (defun c-forward-noise-clause-not-macro-decl (maybe-parens)
   ;; Point is at a noise macro identifier, which, when MAYBE-PARENS is
@@ -8378,14 +8643,35 @@ multi-line strings (but not C++, for example)."
       (goto-char here)
       nil)))
 
-(defun c-forward-keyword-clause (match)
-  ;; Submatch MATCH in the current match data is assumed to surround a
-  ;; token.  If it's a keyword, move over it and any immediately
-  ;; following clauses associated with it, stopping at the start of
-  ;; the next token.  t is returned in that case, otherwise the point
-  ;; stays and nil is returned.  The kind of clauses that are
-  ;; recognized are those specified by `c-type-list-kwds',
-  ;; `c-ref-list-kwds', `c-colon-type-list-kwds',
+(defmacro c-forward-align-clause-throw-if-invalid (throw-tag)
+  ;; If we are at a `c-type-modifier-with-parens-key' keyword, try to go
+  ;; forward over the clause it introduces, and return t.  If the clause is
+  ;; ill formed (or absent), move point to START, set RES to nil, and throw
+  ;; nil to the tag THROW-TAG.  Otherwise, return nil.  The match data are
+  ;; preserved.
+  ;; This macro is intended only for use withing `c-forward-type'.
+  `(if (save-match-data
+	 (looking-at c-type-modifier-with-parens-key))
+       (if (and (zerop (c-forward-token-2))
+		(eq (char-after) ?\()
+		(c-safe (c-go-list-forward))
+		(eq (char-before) ?\))
+		(setq pos (point))
+		(progn (c-forward-syntactic-ws) t))
+	   t
+	 (setq res nil)
+	 (goto-char start)
+	 (throw ,throw-tag nil))
+     nil))
+
+(defun c-forward-keyword-clause (match &optional stop-at-end)
+  ;; Submatch MATCH in the current match data is assumed to surround a token.
+  ;; If it's a keyword, move over it and, if present, over any immediately
+  ;; following clauses associated with it, stopping either at the start of the
+  ;; next token, or (when STOP-AT-END is non-nil) at the end of the clause.  t
+  ;; is returned in that case, otherwise the point stays and nil is returned.
+  ;; The kind of clauses that are recognized are those specified by
+  ;; `c-type-list-kwds', `c-ref-list-kwds', `c-colon-type-list-kwds',
   ;; `c-paren-nontype-kwds', `c-paren-type-kwds', `c-<>-type-kwds',
   ;; `c-<>-arglist-kwds', and `c-protection-kwds'.
   ;;
@@ -8412,21 +8698,25 @@ multi-line strings (but not C++, for example)."
 
     (when kwd-sym
       (goto-char (match-end match))
-      (c-forward-syntactic-ws)
       (setq safe-pos (point))
+      (c-forward-syntactic-ws)
 
       (cond
        ((and (c-keyword-member kwd-sym 'c-type-list-kwds)
-	     (c-forward-keyword-prefixed-id type))
+	     (c-forward-keyword-prefixed-id type t))
 	;; There's a type directly after a keyword in `c-type-list-kwds'.
-	(c-forward-id-comma-list type t))
+	(setq safe-pos (point))
+	(c-forward-syntactic-ws)
+	(c-forward-id-comma-list type t t))
 
        ((and (c-keyword-member kwd-sym 'c-ref-list-kwds)
-	     (c-forward-keyword-prefixed-id ref))
+	     (c-forward-keyword-prefixed-id ref t))
 	;; There's a name directly after a keyword in `c-ref-list-kwds'.
-	(c-forward-id-comma-list ref t))
+	(setq safe-pos (point))
+	(c-forward-syntactic-ws)
+	(c-forward-id-comma-list ref t t))
 
-       ((and (c-keyword-member kwd-sym 'c-paren-any-kwds)
+       ((and (c-keyword-member kwd-sym 'c-paren-type-kwds)
 	     (eq (char-after) ?\())
 	;; There's an open paren after a keyword in `c-paren-any-kwds'.
 
@@ -8444,20 +8734,26 @@ multi-line strings (but not C++, for example)."
 		(goto-char (match-end 0)))))
 
 	  (goto-char pos)
-	  (c-forward-syntactic-ws)
-	  (setq safe-pos (point))))
+	  (setq safe-pos (point)))
+	  (c-forward-syntactic-ws))
+
+       ((c-keyword-member kwd-sym 'c-paren-nontype-kwds)
+	(when (and (eq (char-after) ?\()
+		   (c-go-list-forward))
+	  (setq safe-pos (point))
+	  (c-forward-syntactic-ws)))
 
        ((and (c-keyword-member kwd-sym 'c-<>-sexp-kwds)
 	     (eq (char-after) ?<)
 	     (c-forward-<>-arglist (c-keyword-member kwd-sym 'c-<>-type-kwds)))
-	(c-forward-syntactic-ws)
-	(setq safe-pos (point)))
+	(setq safe-pos (point))
+	(c-forward-syntactic-ws))
 
        ((and (c-keyword-member kwd-sym 'c-nonsymbol-sexp-kwds)
 	     (not (looking-at c-symbol-start))
 	     (c-safe (c-forward-sexp) t))
-	(c-forward-syntactic-ws)
-	(setq safe-pos (point)))
+	(setq safe-pos (point))
+	(c-forward-syntactic-ws))
 
        ((and (c-keyword-member kwd-sym 'c-protection-kwds)
 	     (or (null c-post-protection-token)
@@ -8467,8 +8763,8 @@ multi-line strings (but not C++, for example)."
 			(not (c-end-of-current-token))))))
 	(if c-post-protection-token
 	    (goto-char (match-end 0)))
-	(c-forward-syntactic-ws)
-	(setq safe-pos (point))))
+	(setq safe-pos (point))
+	(c-forward-syntactic-ws)))
 
       (when (c-keyword-member kwd-sym 'c-colon-type-list-kwds)
 	(if (eq (char-after) ?:)
@@ -8477,8 +8773,10 @@ multi-line strings (but not C++, for example)."
 	    (progn
 	      (forward-char)
 	      (c-forward-syntactic-ws)
-	      (when (c-forward-keyword-prefixed-id type)
-		(c-forward-id-comma-list type t)))
+	      (when (c-forward-keyword-prefixed-id type t)
+		(setq safe-pos (point))
+		(c-forward-syntactic-ws)
+		(c-forward-id-comma-list type t t)))
 	  ;; Not at the colon, so stop here.  But the identifier
 	  ;; ranges in the type list later on should still be
 	  ;; recorded.
@@ -8488,15 +8786,18 @@ multi-line strings (but not C++, for example)."
 		 ;; this one, we move forward to the colon following the
 		 ;; clause matched above.
 		 (goto-char safe-pos)
+		 (c-forward-syntactic-ws)
 		 (c-forward-over-colon-type-list))
 	       (progn
 		 (c-forward-syntactic-ws)
-		 (c-forward-keyword-prefixed-id type))
+		 (c-forward-keyword-prefixed-id type t))
 	       ;; There's a type after the `c-colon-type-list-re' match
 	       ;; after a keyword in `c-colon-type-list-kwds'.
 	       (c-forward-id-comma-list type nil))))
 
       (goto-char safe-pos)
+      (unless stop-at-end
+	(c-forward-syntactic-ws))
       t)))
 
 ;; cc-mode requires cc-fonts.
@@ -8524,6 +8825,7 @@ multi-line strings (but not C++, for example)."
   ;; This function might do hidden buffer changes.
 
   (let ((start (point))
+	(old-record-type-identifiers c-record-type-identifiers)
 	(old-found-types (copy-hash-table c-found-types))
 	;; If `c-record-type-identifiers' is set then activate
 	;; recording of any found types that constitute an argument in
@@ -8533,14 +8835,14 @@ multi-line strings (but not C++, for example)."
     (if (and (c-major-mode-is 'c++-mode)
 	     (save-excursion
 	       (and (zerop (c-backward-token-2))
-		    (looking-at "import\\>\\(?:[^_$]\\|$\\)"))))
+		    (looking-at "import\\_>"))))
 	(when (looking-at "<\\(?:\\\\.\\|[^\\\n\r\t>]\\)*\\(>\\)?")
 	  (if (match-beginning 1)	; A terminated <..>
 	      (progn
 		(when c-parse-and-markup-<>-arglists
 		  (c-mark-<-as-paren (point))
 		  (c-mark->-as-paren (match-beginning 1))
-		  (c-truncate-lit-pos-cache (point)))
+		  (c-truncate-lit-pos/state-cache (point)))
 		(goto-char (match-end 1))
 		t)
 	    nil))
@@ -8560,7 +8862,8 @@ multi-line strings (but not C++, for example)."
 		    (nconc c-record-found-types c-record-type-identifiers)))
 	    t)
 
-	(setq c-found-types old-found-types)
+	(setq c-record-type-identifiers old-record-type-identifiers
+	      c-found-types old-found-types)
 	(goto-char start)
 	nil))))
 
@@ -8578,11 +8881,9 @@ multi-line strings (but not C++, for example)."
 	;; List that collects the positions after the argument
 	;; separating ',' in the arglist.
 	arg-start-pos)
-    ;; If the '<' has paren open syntax then we've marked it as an angle
-    ;; bracket arglist before, so skip to the end.
-    (if (and syntax-table-prop-on-<
-	     (or (not c-parse-and-markup-<>-arglists)
-		 (c-get-char-property (point) 'c-<>-c-types-set)))
+    (if (and (not c-parse-and-markup-<>-arglists)
+	     syntax-table-prop-on-<)
+
 	(progn
 	  (forward-char)
 	  (if (and (c-go-up-list-forward)
@@ -8675,12 +8976,11 @@ multi-line strings (but not C++, for example)."
 			(save-excursion
 			  (and (c-go-list-backward)
 			       (eq (char-after) ?<)
-			       (c-truncate-lit-pos-cache (point))
-			       (c-unmark-<->-as-paren (point)))))
+			       (c-truncate-lit-pos/state-cache (point))
+			       (c-unmark-<-or->-as-paren (point)))))
 		      (c-mark-<-as-paren start)
 		      (c-mark->-as-paren (1- (point)))
-		      (c-put-char-property start 'c-<>-c-types-set t)
-		      (c-truncate-lit-pos-cache start))
+		      (c-truncate-lit-pos/state-cache start))
 		    (setq res t)
 		    nil))		; Exit the loop.
 
@@ -8762,7 +9062,7 @@ multi-line strings (but not C++, for example)."
       (if res
 	  (or c-record-found-types t)))))
 
-(defun c-backward-<>-arglist (all-types &optional limit)
+(defun c-backward-<>-arglist (all-types &optional limit restricted-function)
   ;; The point is assumed to be directly after a ">".  Try to treat it
   ;; as the close paren of an angle bracket arglist and move back to
   ;; the corresponding "<".  If successful, the point is left at
@@ -8771,7 +9071,12 @@ multi-line strings (but not C++, for example)."
   ;; `c-forward-<>-arglist'.
   ;;
   ;; If the optional LIMIT is given, it bounds the backward search.
-  ;; It's then assumed to be at a syntactically relevant position.
+  ;; It's then assumed to be at a syntactically relevant position.  If
+  ;; RESTRICTED-FUNCTION is non-nil, it should be a function taking no
+  ;; arguments, called with point at a < at the start of a purported
+  ;; <>-arglist, which will return the value of
+  ;; `c-restricted-<>-arglists' to be used in the `c-forward-<>-arglist'
+  ;; call starting at that <.
   ;;
   ;; This is a wrapper around `c-forward-<>-arglist'.  See that
   ;; function for more details.
@@ -8807,7 +9112,11 @@ multi-line strings (but not C++, for example)."
 		   t
 
 		 (backward-char)
-		 (let ((beg-pos (point)))
+		 (let ((beg-pos (point))
+		       (c-restricted-<>-arglists
+			(if restricted-function
+			    (funcall restricted-function)
+			  c-restricted-<>-arglists)))
 		   (if (c-forward-<>-arglist all-types)
 		       (cond ((= (point) start)
 			      ;; Matched the arglist.  Break the while.
@@ -8827,11 +9136,12 @@ multi-line strings (but not C++, for example)."
 
       (/= (point) start))))
 
-(defun c-forward-name ()
-  ;; Move forward over a complete name if at the beginning of one,
-  ;; stopping at the next following token.  A keyword, as such,
-  ;; doesn't count as a name.  If the point is not at something that
-  ;; is recognized as a name then it stays put.
+(defun c-forward-name (&optional stop-at-end)
+  ;; Move forward over a complete name if at the beginning of one, stopping
+  ;; either at the next following token or (when STOP-AT-END is non-nil) at
+  ;; the end of the name.  A keyword, as such, doesn't count as a name.  If
+  ;; the point is not at something that is recognized as a name then it stays
+  ;; put.
   ;;
   ;; A name could be something as simple as "foo" in C or something as
   ;; complex as "X<Y<class A<int>::B, BIT_MAX >> b>, ::operator<> ::
@@ -8853,7 +9163,7 @@ multi-line strings (but not C++, for example)."
   ;;
   ;; This function might do hidden buffer changes.
 
-  (let ((pos (point)) (start (point)) res id-start id-end
+  (let ((pos (point)) pos2 pos3 (start (point)) res id-start id-end
 	;; Turn off `c-promote-possible-types' here since we might
 	;; call `c-forward-<>-arglist' and we don't want it to promote
 	;; every suspect thing in the arglist to a type.  We're
@@ -8895,7 +9205,7 @@ multi-line strings (but not C++, for example)."
 		 (c-forward-syntactic-ws lim+)
 		 (cond ((eq (char-before id-end) ?e)
 			;; Got "... ::template".
-			(let ((subres (c-forward-name)))
+			(let ((subres (c-forward-name t)))
 			  (when subres
 			    (setq pos (point)
 				  res subres))))
@@ -8907,7 +9217,7 @@ multi-line strings (but not C++, for example)."
 				   (and (eq (c-forward-token-2) 0)
 					(not (eq (char-after) ?\())))))
 			;; Got a cast operator.
-			(when (c-forward-type)
+			(when (c-forward-type nil t)
 			  (setq pos (point)
 				res 'operator)
 			  ;; Now we should match a sequence of either
@@ -8931,8 +9241,8 @@ multi-line strings (but not C++, for example)."
 					     (forward-char)
 					     t)))))
 			    (while (progn
-				     (c-forward-syntactic-ws lim+)
 				     (setq pos (point))
+				     (c-forward-syntactic-ws lim+)
 				     (and
 				      (<= (point) lim+)
 				      (looking-at c-opt-type-modifier-key)))
@@ -8947,30 +9257,34 @@ multi-line strings (but not C++, for example)."
 			    ;; operator"" has an (?)optional tag after it.
 			    (progn
 			      (goto-char (match-end 0))
+			      (setq pos2 (point))
 			      (c-forward-syntactic-ws lim+)
 			      (when (c-on-identifier)
-				(c-forward-token-2 1 nil lim+)))
-			(goto-char (match-end 0))
-			(c-forward-syntactic-ws lim+))
-			(setq pos (point)
+				(c-forward-over-token nil lim+)))
+			  (goto-char (match-end 0))
+			  (setq pos2 (point))
+			  (c-forward-syntactic-ws lim+))
+			(setq pos pos2
 			      res 'operator)))
 
 		 nil)
 
 	     ;; `id-start' is equal to `id-end' if we've jumped over
 	     ;; an identifier that doesn't end with a symbol token.
-	     ;; That can occur e.g. for Java import directives on the
+	     ;; That can occur e.g. for Java import directives of the
 	     ;; form "foo.bar.*".
 	     (when (and id-start (/= id-start id-end))
 	       (setq c-last-identifier-range
 		     (cons id-start id-end)))
 	     (goto-char id-end)
+	     (setq pos (point))
 	     (c-forward-syntactic-ws lim+)
-	     (setq pos (point)
-		   res t)))
+	     (setq res t)))
 
 	 (progn
 	   (goto-char pos)
+	   (c-forward-syntactic-ws lim+)
+	   (setq pos3 (point))
 	   (when (or c-opt-identifier-concat-key
 		     c-recognize-<>-arglists)
 
@@ -8981,7 +9295,6 @@ multi-line strings (but not C++, for example)."
 	       ;; cases with tricky syntactic whitespace that aren't
 	       ;; covered in `c-identifier-key'.
 	       (goto-char (match-end 0))
-	       (c-forward-syntactic-ws lim+)
 	       t)
 
 	      ((and c-recognize-<>-arglists
@@ -8993,11 +9306,12 @@ multi-line strings (but not C++, for example)."
 		 ;; `lim+'.
 		 (setq lim+ (c-determine-+ve-limit 500))
 
+		 (setq pos2 (point))
 		 (c-forward-syntactic-ws lim+)
 		 (unless (eq (char-after) ?\()
 		   (setq c-last-identifier-range nil)
-		   (c-add-type start (1+ pos)))
-		 (setq pos (point))
+		   (c-add-type start (1+ pos3)))
+		 (setq pos pos2)
 
 		 (if (and c-opt-identifier-concat-key
 			  (looking-at c-opt-identifier-concat-key))
@@ -9007,7 +9321,7 @@ multi-line strings (but not C++, for example)."
 		     (progn
 		       (when (and c-record-type-identifiers id-start)
 			 (c-record-ref-id (cons id-start id-end)))
-		       (forward-char 2)
+		       (goto-char (match-end 0))
 		       (c-forward-syntactic-ws lim+)
 		       t)
 
@@ -9019,11 +9333,14 @@ multi-line strings (but not C++, for example)."
 	      )))))
 
     (goto-char pos)
+    (unless stop-at-end
+      (c-forward-syntactic-ws lim+))
     res))
 
-(defun c-forward-type (&optional brace-block-too)
+(defun c-forward-type (&optional brace-block-too stop-at-end)
   ;; Move forward over a type spec if at the beginning of one,
-  ;; stopping at the next following token.  The keyword "typedef"
+  ;; stopping at the next following token (if STOP-AT-END is nil) or
+  ;; at the end of the type spec (otherwise).  The keyword "typedef"
   ;; isn't part of a type spec here.
   ;;
   ;; BRACE-BLOCK-TOO, when non-nil, means move over the brace block in
@@ -9041,7 +9358,7 @@ multi-line strings (but not C++, for example)."
   ;;   o - 'found if it's a type that matches one in `c-found-types';
   ;;   o - 'maybe if it's an identifier that might be a type;
   ;;   o - 'decltype if it's a decltype(variable) declaration; - or
-  ;;   o - 'no-id if "auto" precluded parsing a type identifier (C++)
+  ;;   o - 'no-id if "auto" precluded parsing a type identifier (C or C++)
   ;;      or the type int was implicit (C).
   ;;   o -  nil if it can't be a type (the point isn't moved then).
   ;;
@@ -9062,284 +9379,370 @@ multi-line strings (but not C++, for example)."
     (c-forward-syntactic-ws))
 
   (let ((start (point)) pos res name-res id-start id-end id-range
-	post-prefix-pos)
+	post-prefix-pos prefix-end-pos equals-makes-type)
 
     ;; Skip leading type modifiers.  If any are found we know it's a
     ;; prefix of a type.
-    (when c-maybe-typeless-specifier-re
-      (while (looking-at c-maybe-typeless-specifier-re)
-	(save-match-data
-	  (when (looking-at c-no-type-key)
-	    (setq res 'no-id)))
+    (catch 'type-error
+      (when c-maybe-typeless-specifier-re
+	(while (looking-at c-maybe-typeless-specifier-re)
+	  (save-match-data
+	    (when (looking-at c-no-type-key)
+	      (setq res 'no-id))
+	    (when (looking-at c-no-type-with-equals-key)
+	      (setq equals-makes-type t)))
+	  (if (c-forward-align-clause-throw-if-invalid 'type-error)
+	      (setq prefix-end-pos pos)
+	    (goto-char (match-end 1))
+	    (setq prefix-end-pos (point))
+	    (setq pos (point))
+	    (c-forward-syntactic-ws)
+	    (or (eq res 'no-id)
+		(setq res 'prefix)))))
+      (setq post-prefix-pos (point))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+      (cond
+       ((looking-at c-typeof-key)	; e.g. C++'s "decltype".
+	(goto-char (match-end 1))
+	(setq pos (point))
+	(c-forward-syntactic-ws)
+	(setq res (and (eq (char-after) ?\()
+		       (c-safe (c-forward-sexp))
+		       'decltype))
+	(if res
+	    (progn
+	      (setq pos (point))
+	      (c-forward-syntactic-ws))
+	  (goto-char start)))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+       ((looking-at c-type-prefix-key)	; e.g. "struct", "class", but NOT
+					; "typedef".
+	(goto-char (match-end 1))
+	(setq pos (point))
+	(c-forward-syntactic-ws)
+
+	(while (cond
+		((looking-at c-decl-hangon-key)
+		 (c-forward-keyword-clause 1 t)
+		 (setq pos (point))
+		 (c-forward-syntactic-ws))
+		((looking-at c-pack-key)
+		 (goto-char (match-end 1))
+		 (setq pos (point))
+		 (c-forward-syntactic-ws))
+		((and c-opt-cpp-prefix
+		      (looking-at c-noise-macro-with-parens-name-re))
+		 (c-forward-noise-clause t)
+		 (setq pos (point))
+		 (c-forward-syntactic-ws))))
+
+	(setq id-start (point))
+	(setq name-res (c-forward-name t))
+	(setq pos (point))
+	(setq res (not (null name-res)))
+	(when (eq name-res t)
+	  ;; With some keywords the name can be used without the prefix, so we
+	  ;; add the name to `c-found-types' when this is the case.
+	  (when (save-excursion
+		  (goto-char post-prefix-pos)
+		  (looking-at c-self-contained-typename-key))
+	    (c-add-type id-start
+			(point)))
+	  (when (and c-record-type-identifiers
+		     c-last-identifier-range)
+	    (c-record-type-id c-last-identifier-range)))
+	(c-forward-syntactic-ws)
+	(when (and brace-block-too
+		   (memq res '(t nil))
+		   (eq (char-after) ?\{)
+		   (save-excursion
+		     (c-safe
+		       (progn (c-forward-sexp)
+			      (setq pos (point))))))
+	  (goto-char pos)
+	  (c-forward-syntactic-ws)
+	  (setq res t))
+	(unless res (goto-char start)))	; invalid syntax
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+       ((looking-at c-type-with-paren-key) ; C's "_BitInt".
 	(goto-char (match-end 1))
 	(c-forward-syntactic-ws)
-	(or (eq res 'no-id)
-	    (setq res 'prefix))))
-    (setq post-prefix-pos (point))
+	(if (and (eq (char-after) ?\()
+		 (c-go-list-forward nil (min (+ (point) 500) (point-max)))
+		 (eq (char-before) ?\)))
+	    (progn
+	      (setq pos (point))
+	      (c-forward-syntactic-ws)
+	      (setq res t))
+	  (goto-char start)
+	  (setq res nil)))		; invalid syntax.
 
-    (cond
-     ((looking-at c-typeof-key) ; e.g. C++'s "decltype".
-      (goto-char (match-end 1))
-      (c-forward-syntactic-ws)
-      (setq res (and (eq (char-after) ?\()
-		     (c-safe (c-forward-sexp))
-		     'decltype))
-      (if res
-	  (c-forward-syntactic-ws)
-	(goto-char start)))
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-     ((looking-at c-type-prefix-key) ; e.g. "struct", "class", but NOT
-				     ; "typedef".
-      (goto-char (match-end 1))
-      (c-forward-syntactic-ws)
-
-      (while (cond
-	      ((looking-at c-decl-hangon-key)
-	       (c-forward-keyword-clause 1))
-	      ((looking-at c-pack-key)
-	       (goto-char (match-end 1))
-	       (c-forward-syntactic-ws))
-	      ((and c-opt-cpp-prefix
-		    (looking-at c-noise-macro-with-parens-name-re))
-	       (c-forward-noise-clause))))
-
-      (setq pos (point))
-
-      (setq name-res (c-forward-name))
-      (setq res (not (null name-res)))
-      (when (eq name-res t)
-	;; With some keywords the name can be used without the prefix, so we
-	;; add the name to `c-found-types' when this is the case.
-	(when (save-excursion
-		(goto-char post-prefix-pos)
-		(looking-at c-self-contained-typename-key))
-	  (c-add-type pos (save-excursion
-			    (c-backward-syntactic-ws)
-			    (point))))
-	(when (and c-record-type-identifiers
-		   c-last-identifier-range)
-	  (c-record-type-id c-last-identifier-range)))
-      (when (and brace-block-too
-		 (memq res '(t nil))
-		 (eq (char-after) ?\{)
-		 (save-excursion
-		   (c-safe
-		     (progn (c-forward-sexp)
+       ((and
+	 (not (eq res 'no-id))
+	 (not (and equals-makes-type
+		   (save-excursion
+		     (and (zerop (c-forward-token-2))
+			  (looking-at "=\\([^=]\\|$\\)")))
+		   (setq res 'no-id)))
+	 (progn
+	   (setq pos nil)
+	   (while (and c-opt-cpp-prefix
+		       (looking-at c-noise-macro-with-parens-name-re))
+	     (c-forward-noise-clause))
+	   (if (looking-at c-identifier-start)
+	       (save-excursion
+		 (setq id-start (point)
+		       name-res (c-forward-name t))
+		 (when name-res
+		   (setq id-end (point)
+			 id-range c-last-identifier-range))))
+	   (and (cond ((looking-at c-primitive-type-key)
+		       (setq res t))
+		      ((c-with-syntax-table c-identifier-syntax-table
+			 (looking-at c-known-type-key))
+		       (setq res 'known)))
+		(or (not id-end)
+		    (>= (save-excursion
+			  (save-match-data
+			    (goto-char (match-end 1))
+			    (setq pos (point))
 			    (c-forward-syntactic-ws)
-			    (setq pos (point))))))
-	(goto-char pos)
-	(setq res t))
-      (unless res (goto-char start)))	; invalid syntax
+			    pos))
+			id-end)
+		    (setq res nil)))))
+	;; Looking at a primitive or known type identifier.  We've
+	;; checked for a name first so that we don't go here if the
+	;; known type match only is a prefix of another name.
 
-     ((and
-       (not (eq res 'no-id))
-       (progn
-	 (setq pos nil)
-	 (while (and c-opt-cpp-prefix
-		     (looking-at c-noise-macro-with-parens-name-re))
-	   (c-forward-noise-clause))
-	 (if (looking-at c-identifier-start)
-	     (save-excursion
-	       (setq id-start (point)
-		     name-res (c-forward-name))
-	       (when name-res
-		 (setq id-end (point)
-		       id-range c-last-identifier-range))))
-	 (and (cond ((looking-at c-primitive-type-key)
-		     (setq res t))
-		    ((c-with-syntax-table c-identifier-syntax-table
-		       (looking-at c-known-type-key))
-		     (setq res 'known)))
-	      (or (not id-end)
-		  (>= (save-excursion
-			(save-match-data
-			  (goto-char (match-end 1))
-			  (c-forward-syntactic-ws)
-			  (setq pos (point))))
-		      id-end)
-		  (setq res nil)))))
-      ;; Looking at a primitive or known type identifier.  We've
-      ;; checked for a name first so that we don't go here if the
-      ;; known type match only is a prefix of another name.
+	(setq id-end (match-end 1))
 
-      (setq id-end (match-end 1))
+	(when (and c-record-type-identifiers
+		   (or c-promote-possible-types (eq res t)))
+	  (c-record-type-id (cons (match-beginning 1) (match-end 1))))
 
-      (when (and c-record-type-identifiers
-		 (or c-promote-possible-types (eq res t)))
-	(c-record-type-id (cons (match-beginning 1) (match-end 1))))
-
-      (if (and c-opt-type-component-key
+	(cond
+	 ((and c-opt-type-component-key
 	       (save-match-data
 		 (looking-at c-opt-type-component-key)))
 	  ;; There might be more keywords for the type.
 	  (let (safe-pos)
-	    (c-forward-keyword-clause 1)
+	    (c-forward-keyword-clause 1 t)
 	    (while (progn
 		     (setq safe-pos (point))
+		     (c-forward-syntactic-ws)
 		     (looking-at c-opt-type-component-key))
 	      (when (and c-record-type-identifiers
 			 (looking-at c-primitive-type-key))
 		(c-record-type-id (cons (match-beginning 1)
 					(match-end 1))))
-	      (c-forward-keyword-clause 1))
+	      (or (c-forward-align-clause-throw-if-invalid 'type-error)
+		  (c-forward-keyword-clause 1 t)))
 	    (if (looking-at c-primitive-type-key)
 		(progn
 		  (when c-record-type-identifiers
 		    (c-record-type-id (cons (match-beginning 1)
 					    (match-end 1))))
-		  (c-forward-keyword-clause 1)
-		  (setq res t))
+		  (c-forward-keyword-clause 1 t)
+		  (setq res t)
+		  (while (progn
+			   (setq safe-pos (point))
+			   (c-forward-syntactic-ws)
+			   (looking-at c-opt-type-component-key))
+		    (c-forward-keyword-clause 1 t)))
 	      (goto-char safe-pos)
-	      (setq res 'prefix)))
-	(unless (save-match-data (c-forward-keyword-clause 1))
-	  (if pos
-	      (goto-char pos)
-	    (goto-char (match-end 1))
-	    (c-forward-syntactic-ws)))))
+	      (setq res 'prefix))
+	    (setq pos (point))))
+	 ((save-match-data (c-forward-keyword-clause 1 t))
+	  (while (progn
+		   (setq pos (point))
+		   (c-forward-syntactic-ws)
+		   (and c-opt-type-component-key
+			(looking-at c-opt-type-component-key)))
+	    (or (c-forward-align-clause-throw-if-invalid 'type-error)
+		(c-forward-keyword-clause 1 t))))
+	 (pos (goto-char pos))
+	 (t (goto-char (match-end 1))
+	    (setq pos (point))))
+	(c-forward-syntactic-ws))
 
-     ((and (eq name-res t)
-	   (eq res 'prefix)
-	   (c-major-mode-is 'c-mode)
-	   (save-excursion
-	     (goto-char id-end)
-	     (and (not (looking-at c-symbol-start))
-		  (not (looking-at c-type-decl-prefix-key)))))
-      ;; A C specifier followed by an implicit int, e.g.
-      ;; "register count;"
-      (goto-char id-start)
-      (setq res 'no-id))
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-     (name-res
-      (cond ((eq name-res t)
-	     ;; A normal identifier.
-	     (goto-char id-end)
-	     (if (or res c-promote-possible-types)
-		 (progn
-		   (when (not (eq c-promote-possible-types 'just-one))
-		     (c-add-type id-start (save-excursion
-					    (goto-char id-end)
-					    (c-backward-syntactic-ws)
-					    (point))))
-		   (when (and c-record-type-identifiers id-range)
-		     (c-record-type-id id-range))
-		   (unless res
-		     (setq res 'found)))
-	       (setq res (if (c-check-qualified-type id-start)
+       ((and (eq name-res t)
+	     (eq res 'prefix)
+	     (c-major-mode-is 'c-mode)
+	     (save-excursion
+	       (goto-char id-end)
+	       (setq pos (point))
+	       (c-forward-syntactic-ws)
+	       (and (not (looking-at c-symbol-start))
+		    (or
+		     (not (looking-at c-type-decl-prefix-key))
+		     (and (eq (char-after) ?\()
+			  (not (save-excursion
+				 (c-forward-declarator))))))))
+	;; A C specifier followed by an implicit int, e.g.
+	;; "register count;"
+	(goto-char prefix-end-pos)
+	(setq pos (point))
+	(unless stop-at-end
+	  (c-forward-syntactic-ws))
+	(setq res 'no-id))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+       (name-res
+	(cond ((eq name-res t)
+	       ;; A normal identifier.
+	       (goto-char id-end)
+	       (setq pos (point))
+	       (c-forward-syntactic-ws)
+	       (if (or res c-promote-possible-types)
+		   (progn
+		     (when (not (eq c-promote-possible-types 'just-one))
+		       (c-add-type id-start id-end))
+		     (when (and c-record-type-identifiers id-range)
+		       (c-record-type-id id-range))
+		     (unless res
+		       (setq res 'found))
+		     (when (eq res 'prefix)
+		       (setq res t)))
+		 (setq res (if (c-check-qualified-type id-start)
+			       ;; It's an identifier that has been used as
+			       ;; a type somewhere else.
+			       'found
+			     ;; It's an identifier that might be a type.
+			     'maybe))))
+	      ((eq name-res 'template)
+	       ;; A template is sometimes a type.
+	       (goto-char id-end)
+	       (setq pos (point))
+	       (c-forward-syntactic-ws)
+	       (setq res
+		     (if (eq (char-after) ?\()
+			 (if (c-check-qualified-type id-start)
 			     ;; It's an identifier that has been used as
 			     ;; a type somewhere else.
 			     'found
 			   ;; It's an identifier that might be a type.
-			   'maybe))))
-	    ((eq name-res 'template)
-	     ;; A template is sometimes a type.
-	     (goto-char id-end)
-	     (c-forward-syntactic-ws)
-	     (setq res
-		   (if (eq (char-after) ?\()
-		       (if (c-check-qualified-type id-start)
-			   ;; It's an identifier that has been used as
-			   ;; a type somewhere else.
-			   'found
-			 ;; It's an identifier that might be a type.
-			 'maybe)
-		     t)))
-	    (t
-	     ;; Otherwise it's an operator identifier, which is not a type.
-	     (goto-char start)
-	     (setq res nil))))
+			   'maybe)
+		       t)))
+	      (t
+	       ;; Otherwise it's an operator identifier, which is not a type.
+	       (goto-char start)
+	       (setq res nil))))
 
-     ((eq res 'prefix)
-      ;; Deal with "extern "C" foo_t my_foo;"
-      (setq res nil)))
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-    (when (not (memq res '(nil no-id)))
-      ;; Skip trailing type modifiers.  If any are found we know it's
-      ;; a type.
-      (when c-opt-type-modifier-key
-	(while (looking-at c-opt-type-modifier-key) ; e.g. "const", "volatile"
+       ((eq res 'prefix)
+	;; Deal with "extern "C" foo_t my_foo;"
+	(setq res nil)))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+      (when (not (memq res '(nil no-id)))
+	;; Skip trailing type modifiers.  If any are found we know it's
+	;; a type.
+	(when c-opt-type-modifier-key
+	  (while (looking-at c-opt-type-modifier-key) ; e.g. "const", "volatile"
+	    (unless (c-forward-align-clause-throw-if-invalid 'type-error)
+	      (goto-char (match-end 1))
+	      (setq pos (point))
+	      (c-forward-syntactic-ws)
+	      (setq res t))))
+
+	;; Step over any type suffix operator.  Do not let the existence
+	;; of these alter the classification of the found type, since
+	;; these operators typically are allowed in normal expressions
+	;; too.
+	(when c-opt-type-suffix-key	; e.g. "..."
+	  (while (looking-at c-opt-type-suffix-key)
+	    (goto-char (match-end 1))
+	    (setq pos (point))
+	    (c-forward-syntactic-ws)))
+
+	;; Skip any "WS" identifiers (e.g. "final" or "override" in C++)
+	(while (looking-at c-type-decl-suffix-ws-ids-key)
 	  (goto-char (match-end 1))
+	  (setq pos (point))
 	  (c-forward-syntactic-ws)
-	  (setq res t)))
+	  (setq res t))
 
-      ;; Step over any type suffix operator.  Do not let the existence
-      ;; of these alter the classification of the found type, since
-      ;; these operators typically are allowed in normal expressions
-      ;; too.
-      (when c-opt-type-suffix-key	; e.g. "..."
-	(while (looking-at c-opt-type-suffix-key)
-	  (goto-char (match-end 1))
-	  (c-forward-syntactic-ws)))
+	(when c-opt-type-concat-key	; Only/mainly for pike.
+	  ;; Look for a trailing operator that concatenates the type
+	  ;; with a following one, and if so step past that one through
+	  ;; a recursive call.  Note that we don't record concatenated
+	  ;; types in `c-found-types' - it's the component types that
+	  ;; are recorded when appropriate.
+	  (setq pos (point))
+	  (let* ((c-promote-possible-types (or (memq res '(t known))
+					       c-promote-possible-types))
+		 ;; If we can't promote then set `c-record-found-types' so that
+		 ;; we can merge in the types from the second part afterwards if
+		 ;; it turns out to be a known type there.
+		 (c-record-found-types (and c-record-type-identifiers
+					    (not c-promote-possible-types)))
+		 subres)
+	    (if (and (looking-at c-opt-type-concat-key)
 
-      ;; Skip any "WS" identifiers (e.g. "final" or "override" in C++)
-      (while (looking-at c-type-decl-suffix-ws-ids-key)
-	(goto-char (match-end 1))
-	(c-forward-syntactic-ws)
-	(setq res t))
+		     (progn
+		       (goto-char (match-end 1))
+		       (c-forward-syntactic-ws)
+		       (setq subres (c-forward-type nil t))
+		       (setq pos (point))))
 
-      (when c-opt-type-concat-key	; Only/mainly for pike.
-	;; Look for a trailing operator that concatenates the type
-	;; with a following one, and if so step past that one through
-	;; a recursive call.  Note that we don't record concatenated
-	;; types in `c-found-types' - it's the component types that
-	;; are recorded when appropriate.
-	(setq pos (point))
-	(let* ((c-promote-possible-types (or (memq res '(t known))
-					     c-promote-possible-types))
-	       ;; If we can't promote then set `c-record-found-types' so that
-	       ;; we can merge in the types from the second part afterwards if
-	       ;; it turns out to be a known type there.
-	       (c-record-found-types (and c-record-type-identifiers
-					  (not c-promote-possible-types)))
-	       subres)
-	  (if (and (looking-at c-opt-type-concat-key)
+		(progn
+		  ;; If either operand certainly is a type then both are, but we
+		  ;; don't let the existence of the operator itself promote two
+		  ;; uncertain types to a certain one.
+		  (cond ((eq res t))
+			((eq subres t)
+			 (unless (eq name-res 'template)
+			   (c-add-type id-start id-end))
+			 (when (and c-record-type-identifiers id-range)
+			   (c-record-type-id id-range))
+			 (setq res t))
+			((eq res 'known))
+			((eq subres 'known)
+			 (setq res 'known))
+			((eq res 'found))
+			((eq subres 'found)
+			 (setq res 'found))
+			(t
+			 (setq res 'maybe)))
 
-		   (progn
-		     (goto-char (match-end 1))
-		     (c-forward-syntactic-ws)
-		     (setq subres (c-forward-type))))
+		  (when (and (eq res t)
+			     (consp c-record-found-types))
+		    ;; Cause the confirmed types to get fontified.
+		    (let ((cur c-record-found-types))
+		      (while (consp (car-safe cur))
+			(c-fontify-new-found-type
+			 (buffer-substring-no-properties (caar cur) (cdar cur)))
+			(setq cur (cdr cur))))
+		    ;; Merge in the ranges of any types found by the second
+		    ;; `c-forward-type'.
+		    (setq c-record-type-identifiers
+			  ;; `nconc' doesn't mind that the tail of
+			  ;; `c-record-found-types' is t.
+			  (nconc c-record-found-types
+				 c-record-type-identifiers)))))))
 
-	      (progn
-		;; If either operand certainly is a type then both are, but we
-		;; don't let the existence of the operator itself promote two
-		;; uncertain types to a certain one.
-		(cond ((eq res t))
-		      ((eq subres t)
-		       (unless (eq name-res 'template)
-			 (c-add-type id-start id-end))
-		       (when (and c-record-type-identifiers id-range)
-			 (c-record-type-id id-range))
-		       (setq res t))
-		      ((eq res 'known))
-		      ((eq subres 'known)
-		       (setq res 'known))
-		      ((eq res 'found))
-		      ((eq subres 'found)
-		       (setq res 'found))
-		      (t
-		       (setq res 'maybe)))
+	(goto-char pos)
+	(unless stop-at-end
+	  (c-forward-syntactic-ws))
 
-		(when (and (eq res t)
-			   (consp c-record-found-types))
-		  ;; Cause the confirmed types to get fontified.
-		  (let ((cur c-record-found-types))
-		    (while (consp (car-safe cur))
-		      (c-fontify-new-found-type
-		       (buffer-substring-no-properties (caar cur) (cdar cur)))
-		      (setq cur (cdr cur))))
-		  ;; Merge in the ranges of any types found by the second
-		  ;; `c-forward-type'.
-		  (setq c-record-type-identifiers
-			;; `nconc' doesn't mind that the tail of
-			;; `c-record-found-types' is t.
-			(nconc c-record-found-types
-			       c-record-type-identifiers))))
-
-	    (goto-char pos))))
-
-      (when (and c-record-found-types (memq res '(known found)) id-range)
-	(setq c-record-found-types
-	      (cons id-range c-record-found-types))))
-
+	(when (and c-record-found-types (memq res '(known found)) id-range)
+	  (setq c-record-found-types
+		(cons id-range c-record-found-types)))))
     ;;(message "c-forward-type %s -> %s: %s" start (point) res)
 
     res))
@@ -9373,19 +9776,24 @@ multi-line strings (but not C++, for example)."
        (setq ,ps (cdr ,ps)))))
 
 (defun c-forward-over-compound-identifier ()
-  ;; Go over a possibly compound identifier, such as C++'s Foo::Bar::Baz,
-  ;; returning that identifier (with any syntactic WS removed).  Return nil if
-  ;; we're not at an identifier.
-  (when (c-on-identifier)
+  ;; Go over a possibly compound identifier (but not any following
+  ;; whitespace), such as C++'s Foo::Bar::Baz, returning that identifier (with
+  ;; any syntactic WS removed).  Return nil if we're not at an identifier, in
+  ;; which case point is not moved.
+  (when
+      (eq (c-on-identifier)
+	  (point))
     (let ((consolidated "") (consolidated-:: "")
-	  start end)
+	  (here (point))
+	  start end end-token)
       (while
        (progn
 	 (setq start (point))
 	 (c-forward-over-token)
 	 (setq consolidated
 	       (concat consolidated-::
-		       (buffer-substring-no-properties start (point))))
+		       (buffer-substring-no-properties start (point)))
+	       end-token (point))
 	 (c-forward-syntactic-ws)
 	 (and c-opt-identifier-concat-key
 	      (looking-at c-opt-identifier-concat-key)
@@ -9400,7 +9808,9 @@ multi-line strings (but not C++, for example)."
 		       (concat consolidated
 			       (buffer-substring-no-properties start end))))))))
       (if (equal consolidated "")
-	  nil
+	  (progn (goto-char here)
+		 nil)
+	(goto-char end-token)
 	consolidated))))
 
 (defun c-back-over-compound-identifier ()
@@ -9573,10 +9983,10 @@ point unchanged and return nil."
 
 ;; Handling of large scale constructs like statements and declarations.
 
-(defun c-forward-primary-expression (&optional limit)
-  ;; Go over the primary expression (if any) at point, moving to the next
-  ;; token and return non-nil.  If we're not at a primary expression leave
-  ;; point unchanged and return nil.
+(defun c-forward-primary-expression (&optional limit stop-at-end)
+  ;; Go over the primary expression (if any) at point, and unless STOP-AT-END
+  ;; is non-nil, move to the next token then return non-nil.  If we're not at
+  ;; a primary expression leave point unchanged and return nil.
   ;;
   ;; Note that this function is incomplete, handling only those cases expected
   ;; to be common in a C++20 requires clause.
@@ -9587,27 +9997,33 @@ point unchanged and return nil."
     (if	(cond
 	 ((looking-at c-constant-key)
 	  (goto-char (match-end 1))
-	  (c-forward-syntactic-ws limit)
+	  (unless stop-at-end (c-forward-syntactic-ws limit))
 	  t)
 	 ((eq (char-after) ?\()
 	  (and (c-go-list-forward (point) limit)
 	       (eq (char-before) ?\))
-	       (progn (c-forward-syntactic-ws limit)
-		      t)))
+	       (progn
+		 (unless stop-at-end
+		   (c-forward-syntactic-ws limit))
+		 t)))
 	 ((c-forward-over-compound-identifier)
-	  (c-forward-syntactic-ws limit)
-	  (while (cond
-		  ((looking-at "<")
-		   (prog1
-		       (c-forward-<>-arglist nil)
-		     (c-forward-syntactic-ws limit)))
-		  ((looking-at c-opt-identifier-concat-key)
-		   (and
-		    (zerop (c-forward-token-2 1 nil limit))
-		    (prog1
-			(c-forward-over-compound-identifier)
-		      (c-forward-syntactic-ws limit))))))
-	  t)
+	  (let ((after-id (point)))
+	    (c-forward-syntactic-ws limit)
+	    (while (cond
+		    ((and
+		      (looking-at "<")
+		      (prog1
+			  (and
+			   (c-forward-<>-arglist nil)
+			   (setq after-id (point)))))
+		     (c-forward-syntactic-ws limit))
+		    ((looking-at c-opt-identifier-concat-key)
+		     (and
+		      (zerop (c-forward-token-2 1 nil limit))
+		      (prog1
+			  (c-forward-over-compound-identifier)
+			(c-forward-syntactic-ws limit))))))
+	    (goto-char after-id)))
 	 ((looking-at c-fun-name-substitute-key) ; "requires"
 	  (goto-char (match-end 1))
 	  (c-forward-syntactic-ws limit)
@@ -9621,35 +10037,72 @@ point unchanged and return nil."
 	   (and (c-go-list-forward (point) limit)
 		(eq (char-before) ?}))
 	   (progn
-	     (c-forward-syntactic-ws limit)
+	     (unless stop-at-end (c-forward-syntactic-ws limit))
 	     t))))
 	t
       (goto-char here)
       nil)))
 
-(defun c-forward-c++-requires-clause (&optional limit)
-  ;; Point is at the keyword "requires".  Move forward over the requires
-  ;; clause to the next token after it and return non-nil.  If there is no
-  ;; valid requires clause at point, leave point unmoved and return nil.
+(defun c-forward-constraint-clause (&optional limit stop-at-end)
+  ;; Point is at the putative start of a constraint clause.  Move to its end
+  ;; (when STOP-AT-END is non-zero) or the token after that (otherwise) and
+  ;; return non-nil.  Return nil without moving if we fail to find a
+  ;; constraint.
   (let ((here (point))
 	final-point)
     (or limit (setq limit (point-max)))
-    (if (and
-	 (zerop (c-forward-token-2 1 nil limit)) ; over "requires".
-	 (prog1
-	     (c-forward-primary-expression limit)
-	   (setq final-point (point))
-	   (while
-	       (and (looking-at "\\(?:&&\\|||\\)")
-		    (progn (goto-char (match-end 0))
-			   (c-forward-syntactic-ws limit)
-			   (and (< (point) limit)
-				(c-forward-primary-expression limit))))
-	     (setq final-point (point)))))
-	(progn (goto-char final-point)
-	       t)
+    (if (c-forward-primary-expression limit t)
+	(progn
+	  (setq final-point (point))
+	  (c-forward-syntactic-ws limit)
+	  (while
+	      (and (looking-at "\\(?:&&\\|||\\)")
+		   (<= (match-end 0) limit)
+		   (progn (goto-char (match-end 0))
+			  (c-forward-syntactic-ws limit)
+			  (and (<= (point) limit)))
+		   (c-forward-primary-expression limit t)
+		   (setq final-point (point))))
+	  (goto-char final-point)
+	  (or stop-at-end (c-forward-syntactic-ws limit))
+	  t)
       (goto-char here)
       nil)))
+
+(defun c-forward-c++-requires-clause (&optional limit stop-at-end)
+  ;; Point is at the keyword "requires".  Move forward over the requires
+  ;; clause to its end (if STOP-AT-END is non-nil) or the next token after it
+  ;; (otherwise) and return non-nil.  If there is no valid requires clause at
+  ;; point, leave point unmoved and return nil.
+  (or limit (setq limit (point-max)))
+  (and (zerop (c-forward-token-2))	; over "requires".
+       (c-forward-constraint-clause limit stop-at-end)))
+
+(defun c-in-id-arglist ()
+  ;; If point is inside a paren delimited non-empty arglist, all of whose
+  ;; arguments are identifiers, return a cons of the start and (after) the end
+  ;; of the arglist.  Otherwise return nil.
+  (let* ((paren-state (c-parse-state))
+	 (enclosing-paren-pos (c-most-enclosing-brace paren-state)))
+    (save-excursion
+      (and
+       enclosing-paren-pos
+       (eq (char-after enclosing-paren-pos) ?\()
+       (progn
+	 (goto-char (1+ enclosing-paren-pos))
+	 (c-forward-syntactic-ws)
+	 (catch 'in-arglist
+	   (while
+	       (and
+		(c-on-identifier)
+		(zerop (c-forward-token-2))
+		(progn
+		  (when (eq (char-after) ?\))
+		    (throw 'in-arglist
+			   (cons enclosing-paren-pos (1+ (point)))))
+		  (eq (char-after) ?\,))
+		(zerop (c-forward-token-2))))
+	   nil))))))
 
 (defun c-forward-decl-arglist (not-top id-in-parens &optional limit)
   ;; Point is at an open parenthesis, assumed to be the arglist of a function
@@ -9708,7 +10161,7 @@ point unchanged and return nil."
 (defun c-forward-declarator (&optional limit accept-anon not-top)
   ;; Assuming point is at the start of a declarator, move forward over it,
   ;; leaving point at the next token after it (e.g. a ) or a ; or a ,), or at
-  ;; end of buffer if there is no such token.
+  ;; LIMIT (or end of buffer) if that comes first.
   ;;
   ;; Return a list (ID-START ID-END BRACKETS-AFTER-ID GOT-INIT DECORATED
   ;; ARGLIST), where ID-START and ID-END are the bounds of the declarator's
@@ -9737,7 +10190,7 @@ point unchanged and return nil."
   ;; (e.g. "," or ";" or "}").
   (let ((here (point))
 	id-start id-end brackets-after-id paren-depth decorated
-	got-init arglist double-double-quote)
+	got-init arglist double-double-quote pos)
     (or limit (setq limit (point-max)))
     (if	(and
 	 (< (point) limit)
@@ -9771,6 +10224,7 @@ point unchanged and return nil."
 				  (eq (char-after (1+ (point))) ?\"))
 			 (setq double-double-quote t))
 		       (goto-char (match-end 0))
+		       (setq pos (point))
 		       (c-forward-syntactic-ws limit)
 		       (setq got-identifier t)
 		       nil)
@@ -9783,7 +10237,10 @@ point unchanged and return nil."
 			  ;; prefix only if it specifies a member pointer.
 			  (progn
 			    (setq id-start (point))
-			    (when (c-forward-name)
+			    (when (c-forward-name t)
+			      (setq pos (point))
+			      (c-forward-syntactic-ws limit)
+
 			      (if (save-match-data
 				    (looking-at "\\(::\\)"))
 				  ;; We only check for a trailing "::" and
@@ -9812,10 +10269,12 @@ point unchanged and return nil."
 	     (setq id-start (point)))
 	   (cond
 	    ((or got-identifier
-		 (c-forward-name))
-	     (save-excursion
-	       (c-backward-syntactic-ws)
-	       (setq id-end (point))))
+		 (c-forward-name t))
+	     (setq id-end
+		   (or pos
+		       (point)))
+	     (c-forward-syntactic-ws limit)
+	     t)
 	    (accept-anon
 	     (setq id-start nil id-end nil)
 	     t)
@@ -9835,9 +10294,6 @@ point unchanged and return nil."
 		 (c-safe (goto-char (scan-lists (point) 1 paren-depth)))
 	       (c-forward-syntactic-ws)))
 
-	 (or (eq (point) (point-max))	; No token after identifier.
-	     (< (point) limit))
-
 	 ;; Skip over any trailing bit, such as "__attribute__".
 	 (progn
 	   (while (cond
@@ -9846,7 +10302,7 @@ point unchanged and return nil."
 		   ((looking-at c-type-decl-suffix-key)
 		    (cond
 		     ((save-match-data
-			(looking-at c-fun-name-substitute-key))
+			(looking-at c-requires-clause-key))
 		      (c-forward-c++-requires-clause))
 		     ((eq (char-after) ?\()
 		      (if (c-forward-decl-arglist not-top decorated limit)
@@ -9883,7 +10339,11 @@ point unchanged and return nil."
 			       (prog1
 				   (setq found
 					 (c-syntactic-re-search-forward
-					  "[;:,]\\|\\(=\\|\\s(\\)"
+					  ;; Consider making the next regexp a
+					  ;; c-lang-defvar (2023-07-04).
+					  (if (c-major-mode-is 'objc-mode)
+					      "\\(?:@end\\)\\|[;:,]\\|\\(=\\|[[(]\\)"
+					    "[;:,]\\|\\(=\\|\\s(\\)")
 					  limit 'limit t))
 				 (setq got-init
 				       (and found (match-beginning 1))))
@@ -10059,6 +10519,24 @@ This function might do hidden buffer changes."
      ,(unless short
 	;; This identifier is bound only in the inner let.
 	'(setq start id-start))))
+
+(defmacro c-fdoc-assymetric-space-about-asterisk ()
+  ;; We've got a "*" at `id-start' between two identifiers, the first at
+  ;; `type-start'.  Return non-nil when there is either whitespace between the
+  ;; first id and the "*" or between the "*" and the second id, but not both.
+  `(let ((space-before-id
+	 (save-excursion
+	   (goto-char id-start)		; Position of "*".
+	   (and (> (skip-chars-forward "* \t\n\r") 0)
+		(memq (char-before) '(?\  ?\t ?\n ?\r)))))
+	(space-after-type
+	 (save-excursion
+	   (goto-char type-start)
+	   (and (c-forward-type nil t)
+		(or (eolp)
+		    (memq (char-after) '(?\  ?\t)))))))
+     (not (eq (not space-before-id)
+	      (not space-after-type)))))
 
 (defun c-forward-decl-or-cast-1 (preceding-token-end context last-cast-end
 						     &optional inside-macro)
@@ -10281,8 +10759,8 @@ This function might do hidden buffer changes."
 	      (c-forward-keyword-clause 1)
 	      (when (and (c-major-mode-is 'c++-mode)
 			 (c-keyword-member kwd-sym 'c-<>-sexp-kwds)
-			 (save-match-data
-			   (looking-at c-fun-name-substitute-key)))
+			 (save-match-data ; Probably unnecessary (2024-09-20)
+			   (looking-at c-requires-clause-key)))
 		(c-forward-c++-requires-clause))
 	      (setq kwd-clause-end (point))))
 	   ((and c-opt-cpp-prefix
@@ -10477,6 +10955,10 @@ This function might do hidden buffer changes."
 	  got-parens
 	  ;; True if there is a terminated argument list.
 	  got-arglist
+	  ;; True when `got-arglist' and the token after the end of the
+	  ;; arglist is an opening brace.  Used only when we have a
+	  ;; suspected typeless function name.
+	  got-stmt-block
 	  ;; True if there is an identifier in the declarator.
 	  got-identifier
 	  ;; True if we find a number where an identifier was expected.
@@ -10569,11 +11051,11 @@ This function might do hidden buffer changes."
       (or got-identifier
 	  (and (looking-at c-identifier-start)
 	       (setq pos (point))
-	       (setq got-identifier (c-forward-name))
+	       (setq got-identifier (c-forward-name t))
 	       (save-excursion
-		 (c-backward-syntactic-ws)
 		 (c-simple-skip-symbol-backward)
 		 (setq identifier-start (point)))
+	       (progn (c-forward-syntactic-ws) t)
 	       (setq name-start pos))
 	  (when (looking-at "[0-9]")
 	    (setq got-number t)) ; We probably have an arithmetic expression.
@@ -10629,10 +11111,14 @@ This function might do hidden buffer changes."
 		    (setq got-arglist t))
 		  t)
 	      (when (cond
+		      ((and (eq (char-after) ?\()
+			    (c-safe (c-forward-sexp 1) t))
+		       (when (eq (char-before) ?\))
+			 (setq got-arglist t)))
 		     ((save-match-data (looking-at "\\s("))
 		      (c-safe (c-forward-sexp 1) t))
 		     ((save-match-data
-			(looking-at c-fun-name-substitute-key)) ; C++ requires
+			(looking-at c-requires-clause-key))
 		      (c-forward-c++-requires-clause))
 		     (t (goto-char (match-end 1))
 			t))
@@ -10640,6 +11126,11 @@ This function might do hidden buffer changes."
 			   (= paren-depth 0))
 		  (setq got-suffix-after-parens (match-beginning 0)))
 		(setq got-suffix t))))
+
+	   ((and got-arglist
+		 (eq (char-after) ?{))
+	    (setq got-stmt-block t)
+	    nil)
 
 	   (t
 	    ;; No suffix matched.  We might have matched the
@@ -10709,9 +11200,17 @@ This function might do hidden buffer changes."
 		     (not (memq context '(arglist decl))))
 		 (or (and new-style-auto
 			  (looking-at c-auto-ops-re))
-		     (and (or maybe-typeless backup-maybe-typeless)
-			  (not got-prefix)
-			  at-type)))
+		     (and (not got-prefix)
+			  at-type
+			  (or maybe-typeless backup-maybe-typeless
+			      ;; Do we have a (typeless) constructor?
+			      (and got-stmt-block
+				   (save-excursion
+				     (goto-char type-start)
+				     (and
+				      (looking-at c-identifier-key)
+				      (c-directly-in-class-called-p
+				       (match-string 0)))))))))
 	;; Have found no identifier but `c-typeless-decl-kwds' has
 	;; matched so we know we're inside a declaration.  The
 	;; preceding type must be the identifier instead.
@@ -10796,8 +11295,7 @@ This function might do hidden buffer changes."
 				    type-start
 				    (progn
 				      (goto-char type-start)
-				      (c-forward-type)
-				      (c-backward-syntactic-ws)
+				      (c-forward-type nil t)
 				      (point)))))))))
 		 ;; Got a declaration of the form "foo bar (gnu);" or "bar
 		 ;; (gnu);" where we've recognized "bar" as the type and "gnu"
@@ -10884,10 +11382,13 @@ This function might do hidden buffer changes."
 		      ;; style declarations and parenthesis style initializers
 		      ;; aren't allowed then the single identifier must be a
 		      ;; type, else we require that it's known or found
-		      ;; (primitive types are handled above).
+		      ;; (primitive types are handled above).  We also allow
+		      ;; 'maybe types when nameless types can be in arglists.
 		      (or (and (not c-recognize-knr-p)
 			       (not c-recognize-paren-inits))
-			  (memq at-type '(known found))))
+			  (memq at-type '(known found))
+			  (and c-recognize-nameless-type-decls
+			       (eq at-type 'maybe))))
 		     ((eq context '<>)
 		      ;; Inside a template arglist.  Accept known and found
 		      ;; types; other identifiers could just as well be
@@ -11081,19 +11582,25 @@ This function might do hidden buffer changes."
 	       ;; CASE 16
 	       (when (and got-prefix-before-parens
 			  at-type
-			  (or at-decl-end (looking-at "=[^=]"))
 			  (memq context '(nil top))
 			  (or (not got-suffix)
 			      at-decl-start))
 		 ;; Got something like "foo * bar;".  Since we're not inside
 		 ;; an arglist it would be a meaningless expression because
 		 ;; the result isn't used.  We therefore choose to recognize
-		 ;; it as a declaration.  We only allow a suffix (which makes
-		 ;; the construct look like a function call) when
-		 ;; `at-decl-start' provides additional evidence that we do
-		 ;; have a declaration.
+		 ;; it as a declaration when there's "symmetrical WS" around
+		 ;; the "*" or the flag `c-asymmetry-fontification-flag' is
+		 ;; not set.  We only allow a suffix (which makes the
+		 ;; construct look like a function call) when `at-decl-start'
+		 ;; provides additional evidence that we do have a
+		 ;; declaration.
 		 (setq maybe-expression t)
-		 (throw 'at-decl-or-cast t))
+		 (when (or (not c-asymmetry-fontification-flag)
+			   (looking-at "=\\([^=]\\|$\\)\\|;")
+			   (c-fdoc-assymetric-space-about-asterisk))
+		   (when (eq at-type 'maybe)
+		     (setq unsafe-maybe t))
+		   (throw 'at-decl-or-cast t)))
 
 	       ;; CASE 17
 	       (when (and (or got-suffix-after-parens
@@ -11112,25 +11619,12 @@ This function might do hidden buffer changes."
 			  got-prefix-before-parens
 			  at-type
 			  (or (not got-suffix)
-			      at-decl-start))
-		 (let ((space-before-id
-			(save-excursion
-			  (goto-char id-start) ; Position of "*".
-			  (and (> (skip-chars-forward "* \t\n\r") 0)
-			       (memq (char-before) '(?\  ?\t ?\n ?\r)))))
-		       (space-after-type
-			(save-excursion
-			  (goto-char type-start)
-			  (and (c-forward-type)
-			       (progn (c-backward-syntactic-ws) t)
-			       (or (eolp)
-				   (memq (char-after) '(?\  ?\t)))))))
-		   (when (not (eq (not space-before-id)
-				  (not space-after-type)))
-		     (when (eq at-type 'maybe)
-		       (setq unsafe-maybe t))
-		     (setq maybe-expression t)
-		     (throw 'at-decl-or-cast t)))))
+			      at-decl-start)
+			  (c-fdoc-assymetric-space-about-asterisk))
+		 (when (eq at-type 'maybe)
+		   (setq unsafe-maybe t))
+		 (setq maybe-expression t)
+		 (throw 'at-decl-or-cast t)))
 
 	   ;; CASE 18
 	   (when (and at-decl-end
@@ -11193,34 +11687,37 @@ This function might do hidden buffer changes."
 	   (forward-char)
 	   (c-forward-syntactic-ws)
 	   (setq cast-end (point))
-	   (and (looking-at c-primary-expr-regexp)
-		(progn
-		  (setq pos (match-end 0))
-		  (or
-		   ;; Check if the expression begins with a prefix keyword.
-		   (match-beginning 2)
-		   (if (match-beginning 1)
-		       ;; Expression begins with an ambiguous operator.
-		       (cond
-			((match-beginning c-per-&*+--match)
-			 (memq at-type '(t known found)))
-			((match-beginning c-per-++---match)
-			 t)
-			((match-beginning c-per-\(-match)
-			 (or
-			  (memq at-type '(t known found))
-			  (not inside-macro)))
-			(t nil))
-		     ;; Unless it's a keyword, it's the beginning of a primary
-		     ;; expression.
-		     (not (looking-at c-keywords-regexp)))))
-		;; If `c-primary-expr-regexp' matched a nonsymbol token, check
-		;; that it matched a whole one so that we don't e.g. confuse
-		;; the operator '-' with '->'.  It's ok if it matches further,
-		;; though, since it e.g. can match the float '.5' while the
-		;; operator regexp only matches '.'.
-		(or (not (looking-at c-nonsymbol-token-regexp))
-		    (<= (match-end 0) pos))))
+	   (or
+	    (and (looking-at c-primary-expr-regexp)
+		 (progn
+		   (setq pos (match-end 0))
+		   (or
+		    ;; Check if the expression begins with a prefix keyword.
+		    (match-beginning 2)
+		    (if (match-beginning 1)
+			;; Expression begins with an ambiguous operator.
+			(cond
+			 ((match-beginning c-per-&*+--match)
+			  (memq at-type '(t known found)))
+			 ((match-beginning c-per-++---match)
+			  t)
+			 ((match-beginning c-per-\(-match)
+			  (or
+			   (memq at-type '(t known found))
+			   (not inside-macro)))
+			 (t nil))
+		      ;; Unless it's a keyword, it's the beginning of a primary
+		      ;; expression.
+		      (not (looking-at c-keywords-regexp)))))
+		 ;; If `c-primary-expr-regexp' matched a nonsymbol token,
+		 ;; check that it matched a whole one so that we don't
+		 ;; e.g. confuse the operator '-' with '->'.  It's ok if it
+		 ;; matches further, though, since it e.g. can match the float
+		 ;; '.5' while the operator regexp only matches '.'.
+		 (or (not (looking-at c-nonsymbol-token-regexp))
+		     (<= (match-end 0) pos)))
+	    (and (eq (char-after) ?\{)
+		 (not (eq (c-looking-at-statement-block-1) t)))))
 
 	 ;; There should either be a cast before it or something that isn't an
 	 ;; identifier or close paren.
@@ -11501,9 +11998,8 @@ This function might do hidden buffer changes."
 	    ((and
 	      (c-major-mode-is 'c++-mode)
 	      (search-forward-regexp
-	       "\\=p\\(r\\(ivate\\|otected\\)\\|ublic\\)\\>[^_]" nil t)
-	      (progn (backward-char)
-		     (c-forward-syntactic-ws limit)
+	       "\\=p\\(r\\(ivate\\|otected\\)\\|ublic\\)\\_>" nil t)
+	      (progn (c-forward-syntactic-ws limit)
 		     (looking-at ":\\([^:]\\|\\'\\)"))) ; A single colon.
 	     (forward-char)
 	     (setq label-type t))
@@ -11516,7 +12012,7 @@ This function might do hidden buffer changes."
 	       (setq qt-symbol-idx
 		     (and (c-major-mode-is 'c++-mode)
 			  (string-match
-			   "\\(p\\(r\\(ivate\\|otected\\)\\|ublic\\)\\|more\\)\\>"
+			   "\\(p\\(r\\(ivate\\|otected\\)\\|ublic\\)\\|more\\)\\_>"
 			   (buffer-substring start (point)))))
 	       (c-forward-syntactic-ws limit)
 	       (cond
@@ -11529,7 +12025,7 @@ This function might do hidden buffer changes."
 			   'qt-1kwd-colon
 			 'goto-target)))
 		((and qt-symbol-idx
-		      (search-forward-regexp "\\=\\(slots\\|Q_SLOTS\\)\\>" limit t)
+		      (search-forward-regexp "\\=\\(slots\\|Q_SLOTS\\)\\_>" limit t)
 		      (progn (c-forward-syntactic-ws limit)
 			     (looking-at ":\\([^:]\\|\\'\\)"))) ; A single colon
 		 (forward-char)
@@ -11747,6 +12243,9 @@ comment at the start of cc-engine.el for more info."
 		 (save-restriction
 		   (widen)
 		   (c-beginning-of-macro lim)))))
+     (progn (if (looking-at c-protection-key)
+		(c-forward-token-2))
+	    t)
      (setq id-start
 	   (car-safe (c-forward-decl-or-cast-1 (c-point 'bosws) 'top nil)))
      (numberp id-start)
@@ -11895,11 +12394,14 @@ comment at the start of cc-engine.el for more info."
 		       ;; Each time around the following checks one
 		       ;; declaration (which may contain several identifiers).
 		       (while (and
-			       (consp (setq decl-or-cast
-					    (c-forward-decl-or-cast-1
-					     after-prec-token
-					     nil ; Or 'arglist ???
-					     nil)))
+			       (not (eq (char-after) ?{))
+			       (or
+				(consp (setq decl-or-cast
+					     (c-forward-decl-or-cast-1
+					      after-prec-token
+					      nil ; Or 'arglist ???
+					      nil)))
+				(throw 'knr nil))
 			       (memq (char-after) '(?\; ?\,))
 			       (goto-char (car decl-or-cast))
 			       (save-excursion
@@ -11939,14 +12441,14 @@ comment at the start of cc-engine.el for more info."
   ;; This function might do hidden buffer changes.
   (c-forward-sexp (cond
 		   ;; else if()
-		   ((looking-at (concat "\\<else"
+		   ((looking-at (concat "\\_<else\\_>"
 					"\\([ \t\n]\\|\\\\\n\\)+"
-					"if\\>\\([^_]\\|$\\)"))
+					"\\_<if\\_>"))
 		    3)
 		   ;; do, else, try, finally
-		   ((looking-at (concat "\\<\\("
+		   ((looking-at (concat "\\_<\\("
 					"do\\|else\\|try\\|finally"
-					"\\)\\>\\([^_]\\|$\\)"))
+					"\\)\\_>"))
 		    1)
 		   ;; for, if, while, switch, catch, synchronized, foreach
 		   (t 2))))
@@ -11962,13 +12464,21 @@ comment at the start of cc-engine.el for more info."
 	     (zerop (c-backward-token-2 1 t lim))
 	   t)
 	 (or (looking-at c-block-stmt-1-key)
-	     (and (eq (char-after) ?\()
-		  (zerop (c-backward-token-2 1 t lim))
-		  (if (looking-at c-block-stmt-hangon-key)
-		      (zerop (c-backward-token-2 1 t lim))
-		    t)
-		  (or (looking-at c-block-stmt-2-key)
-		      (looking-at c-block-stmt-1-2-key))))
+	     (or
+	      (and
+	       (eq (char-after) ?\()
+	       (zerop (c-backward-token-2 1 t lim))
+	       (if (looking-at c-block-stmt-hangon-key)
+		   (zerop (c-backward-token-2 1 t lim))
+		 t)
+	       (or (looking-at c-block-stmt-2-key)
+		   (looking-at c-block-stmt-1-2-key)))
+	      (and (looking-at c-paren-clause-key)
+		   (zerop (c-backward-token-2 1 t lim))
+		   (if (looking-at c-negation-op-re)
+		       (zerop (c-backward-token-2 1 t lim))
+		     t)
+		   (looking-at c-block-stmt-with-key))))
 	 (point))))
 
 (defun c-after-special-operator-id (&optional lim)
@@ -12222,9 +12732,11 @@ comment at the start of cc-engine.el for more info."
   ;;
   ;; If the check is successful, the return value is the start of the
   ;; keyword that tells what kind of construct it is, i.e. typically
-  ;; what `c-decl-block-key' matched.  Also, if GOTO-START is set then
-  ;; the point will be at the start of the construct, before any
-  ;; leading specifiers, otherwise it's at the returned position.
+  ;; what `c-decl-block-key' matched.  Also, if GOTO-START is set then point
+  ;; will be left at the start of the construct.  This is often at the
+  ;; return value, but if there is a template preceding it, point will be
+  ;; left at its start.  If there are Java annotations preceding it, point
+  ;; will be left at the last of these.
   ;;
   ;; The point is clobbered if the check is unsuccessful.
   ;;
@@ -12243,31 +12755,27 @@ comment at the start of cc-engine.el for more info."
   (let ((open-brace (point)) kwd-start first-specifier-pos)
     (c-syntactic-skip-backward c-block-prefix-charset limit t)
 
-    (when (and c-recognize-<>-arglists
-	       (eq (char-before) ?>))
-      ;; Could be at the end of a template arglist.
-      (let ((c-parse-and-markup-<>-arglists t))
-	(while (and
-		(c-backward-<>-arglist nil limit)
-		(progn
-		  (c-syntactic-skip-backward c-block-prefix-charset limit t)
-		  (eq (char-before) ?>))))))
-
-    ;; Skip back over noise clauses.
-    (while (and
-	    c-opt-cpp-prefix
-	    (eq (char-before) ?\))
-	    (let ((after-paren (point)))
-	      (if (and (c-go-list-backward)
-		       (progn (c-backward-syntactic-ws)
-			      (c-simple-skip-symbol-backward))
-		       (or (looking-at c-paren-nontype-key)
-			   (looking-at c-noise-macro-with-parens-name-re)))
-		  (progn
-		    (c-syntactic-skip-backward c-block-prefix-charset limit t)
-		    t)
-		(goto-char after-paren)
-		nil))))
+    (while
+	(or
+	 ;; Could be after a template arglist....
+	 (and c-recognize-<>-arglists
+	      (eq (char-before) ?>)
+	      (let ((c-parse-and-markup-<>-arglists t))
+		(c-backward-<>-arglist nil limit)))
+	 ;; .... or after a noise clause with parens.
+	 (and c-opt-cpp-prefix
+	      (let ((after-paren (point)))
+		(if (eq (char-before) ?\))
+		    (and
+		     (c-go-list-backward)
+		     (eq (char-after) ?\()
+		     (progn (c-backward-syntactic-ws)
+			    (c-simple-skip-symbol-backward))
+		     (or (looking-at c-paren-nontype-key) ; e.g. __attribute__
+			 (looking-at c-noise-macro-with-parens-name-re)))
+		  (goto-char after-paren)
+		  nil))))
+      (c-syntactic-skip-backward c-block-prefix-charset limit t))
 
     ;; Note: Can't get bogus hits inside template arglists below since they
     ;; have gotten paren syntax above.
@@ -12277,10 +12785,18 @@ comment at the start of cc-engine.el for more info."
 	   ;; The `c-decl-block-key' search continues from there since
 	   ;; we know it can't match earlier.
 	   (if goto-start
-	       (when (c-syntactic-re-search-forward c-symbol-start
-						    open-brace t t)
-		 (goto-char (setq first-specifier-pos (match-beginning 0)))
-		 t)
+	       (progn
+		 (while
+		     (and
+		      (c-syntactic-re-search-forward c-symbol-start
+						     open-brace t t)
+		      (goto-char (match-beginning 0))
+		      (if (or (looking-at c-noise-macro-name-re)
+			      (looking-at c-noise-macro-with-parens-name-re))
+			  (c-forward-noise-clause)
+			(setq first-specifier-pos (match-beginning 0))
+			nil)))
+		 first-specifier-pos)
 	     t)
 
 	   (cond
@@ -12288,18 +12804,18 @@ comment at the start of cc-engine.el for more info."
 	     (goto-char (setq kwd-start (match-beginning 0)))
 	     (and
 	      ;; Exclude cases where we matched what would ordinarily
-	      ;; be a block declaration keyword, except where it's not
+	      ;; be an enum declaration keyword, except where it's not
 	      ;; legal because it's part of a "compound keyword" like
-	      ;; "enum class".	Of course, if c-after-brace-list-key
+	      ;; "enum class".	Of course, if c-after-enum-list-key
 	      ;; is nil, we can skip the test.
-	      (or (equal c-after-brace-list-key regexp-unmatchable)
+	      (or (equal c-after-enum-list-key regexp-unmatchable)
 		  (save-match-data
 		    (save-excursion
 		      (not
 		       (and
-			(looking-at c-after-brace-list-key)
+			(looking-at c-after-enum-list-key)
 			(= (c-backward-token-2 1 t) 0)
-			(looking-at c-brace-list-key))))))
+			(looking-at c-enum-list-key))))))
 	      (or
 	       ;; Found a keyword that can't be a type?
 	       (match-beginning 1)
@@ -12349,34 +12865,46 @@ comment at the start of cc-engine.el for more info."
 	    (goto-char first-specifier-pos)
 
 	    (while (< (point) kwd-start)
-	      (if (looking-at c-symbol-key)
-		  ;; Accept any plain symbol token on the ground that
-		  ;; it's a specifier masked through a macro (just
-		  ;; like `c-forward-decl-or-cast-1' skip forward over
-		  ;; such tokens).
-		  ;;
-		  ;; Could be more restrictive wrt invalid keywords,
-		  ;; but that'd only occur in invalid code so there's
-		  ;; no use spending effort on it.
-		  (let ((end (match-end 0))
-			(kwd-sym (c-keyword-sym (match-string 0))))
-		    (unless
-			(and kwd-sym
-			     ;; Moving over a protection kwd and the following
-			     ;; ":" (in C++ Mode) to the next token could take
-			     ;; us all the way up to `kwd-start', leaving us
-			     ;; no chance to update `first-specifier-pos'.
-			     (not (c-keyword-member kwd-sym 'c-protection-kwds))
-			     (c-forward-keyword-clause 0))
-		      (goto-char end)
-		      (c-forward-syntactic-ws)))
+	      (cond
+	       ((or (looking-at c-noise-macro-name-re)
+		    (looking-at c-noise-macro-with-parens-name-re))
+		(c-forward-noise-clause))
+	       ((looking-at c-symbol-key)
+		;; Accept any plain symbol token on the ground that
+		;; it's a specifier masked through a macro (just
+		;; like `c-forward-decl-or-cast-1' skips forward over
+		;; such tokens).
+		;;
+		;; Could be more restrictive wrt invalid keywords,
+		;; but that'd only occur in invalid code so there's
+		;; no use spending effort on it.
+		(let ((end (match-end 0))
+		      (kwd-sym (c-keyword-sym (match-string 0)))
+		      (annotation (and c-annotation-re
+				       (looking-at c-annotation-re))))
+		  (unless
+		      (and kwd-sym
+			   ;; Moving over a protection kwd and the following
+			   ;; ":" (in C++ Mode) to the next token could take
+			   ;; us all the way up to `kwd-start', leaving us
+			   ;; no chance to update `first-specifier-pos'.
+			   (not (c-keyword-member kwd-sym 'c-protection-kwds))
+			   (c-forward-keyword-clause 0))
+		    (goto-char end)
+		    (c-forward-syntactic-ws)
+		    (when annotation
+		      (setq first-specifier-pos (match-beginning 0))
+		      (when (and (eq (char-after) ?\()
+				 (c-go-list-forward (point) kwd-start))
+			(c-forward-syntactic-ws))))))
 
+	       ((c-syntactic-re-search-forward c-symbol-start
+					       kwd-start 'move t)
 		;; Can't parse a declaration preamble and is still
 		;; before `kwd-start'.  That means `first-specifier-pos'
 		;; was in some earlier construct.  Search again.
-		(if (c-syntactic-re-search-forward c-symbol-start
-						   kwd-start 'move t)
-		    (goto-char (setq first-specifier-pos (match-beginning 0)))
+		(goto-char (setq first-specifier-pos (match-beginning 0))))
+	       (t
 		  ;; Got no preamble before the block declaration keyword.
 		  (setq first-specifier-pos kwd-start))))
 
@@ -12401,7 +12929,8 @@ comment at the start of cc-engine.el for more info."
 		   (looking-at c-class-key))
 	  (goto-char (match-end 1))
 	  (c-forward-syntactic-ws)
-	  (looking-at name))))))
+	  (and (looking-at c-identifier-key)
+	       (string= (match-string 0) name)))))))
 
 (defun c-search-uplist-for-classkey (paren-state)
   ;; Check if the closest containing paren sexp is a declaration
@@ -12472,7 +13001,7 @@ comment at the start of cc-engine.el for more info."
 			(or (c-on-identifier)
 			    (progn
 			      (c-backward-token-2)
-			      (looking-at c-brace-list-key)))))
+			      (looking-at c-enum-list-key)))))
 		 (setq colon-pos (point))
 		 (forward-char)
 		 (c-forward-syntactic-ws)
@@ -12511,8 +13040,8 @@ comment at the start of cc-engine.el for more info."
 		    (looking-at c-postfix-decl-spec-key)))
 	   (setq before-identifier nil)
 	   t)
-	  ((looking-at c-after-brace-list-key) t)
-	  ((looking-at c-brace-list-key) nil)
+	  ((looking-at c-after-enum-list-key) t)
+	  ((looking-at c-enum-list-key) nil)
 	  ((eq (char-after) ?\()
 	   (and (eq (c-backward-token-2) 0)
 		(or (looking-at c-decl-hangon-key)
@@ -12524,8 +13053,18 @@ comment at the start of cc-engine.el for more info."
 		(looking-at "\\s("))
 	   t)
 	  (t nil))))
-    (or (looking-at c-brace-list-key)
+    (or (looking-at c-enum-list-key)
 	(progn (goto-char here) nil))))
+
+(defun c-at-enum-brace (&optional pos)
+  ;; Return the position of the enum-like keyword introducing the brace at POS
+  ;; (default point), or nil if we're not at such a construct.
+  (save-excursion
+    (if pos
+	(goto-char pos)
+      (setq pos (point)))
+    (and (c-backward-over-enum-header)
+	 (point))))
 
 (defun c-laomib-loop (lim)
   ;; The "expensive" loop from `c-looking-at-or-maybe-in-bracelist'.  Move
@@ -12625,10 +13164,15 @@ comment at the start of cc-engine.el for more info."
 (defvar c-laomib-cache nil)
 (make-variable-buffer-local 'c-laomib-cache)
 
-(defun c-laomib-get-cache (containing-sexp)
-  ;; Get an element from `c-laomib-cache' matching CONTAINING-SEXP.
+(defun c-laomib-get-cache (containing-sexp start)
+  ;; Get an element from `c-laomib-cache' matching CONTAINING-SEXP, and which
+  ;; is suitable for start position START.
   ;; Return that element or nil if one wasn't found.
-  (let ((elt (assq containing-sexp c-laomib-cache)))
+  (let ((ptr c-laomib-cache)
+	elt)
+    (while (and (setq elt (assq containing-sexp ptr))
+		(< start (car (cddr elt))))
+      (setq ptr (cdr (memq elt ptr))))
     (when elt
       ;; Move the fetched `elt' to the front of the cache.
       (setq c-laomib-cache (delq elt c-laomib-cache))
@@ -12641,38 +13185,26 @@ comment at the start of cc-engine.el for more info."
   ;; the components of the new element (see comment for `c-laomib-cache').
   ;; The return value is of no significance.
   (when lim
-    (let ((old-elt (assq lim c-laomib-cache))
-	  ;; (elt (cons containing-sexp (cons start nil)))
+    (let (old-elt
 	  (new-elt (list lim start end result))
-	  big-ptr
 	  (cur-ptr c-laomib-cache)
-	  togo (size 0) cur-size
-	  )
-      (if old-elt (setq c-laomib-cache (delq old-elt c-laomib-cache)))
+	  size)
 
-      (while (>= (length c-laomib-cache) 4)
-	;; We delete the least recently used elt which doesn't enclose START,
-	;; or..
-	(dolist (elt c-laomib-cache)
-	  (if (or (<= start (cadr elt))
-		  (> start (car (cddr elt))))
-	      (setq togo elt)))
+      ;; If there is an elt which overlaps with the new element, remove it.
+      (while (and (setq old-elt (assq lim cur-ptr))
+		  (not (and (> start (car (cddr old-elt)))
+			    (<= start (cadr old-elt)))))
+	(setq cur-ptr (cdr (memq old-elt cur-ptr))))
+      (when (and cur-ptr old-elt)
+	(setq c-laomib-cache (delq old-elt c-laomib-cache)))
 
-	;; ... delete the least recently used elt which isn't the biggest.
-	(when (not togo)
-	  (while (cdr cur-ptr)
-	    (setq cur-size (- (nth 2 (cadr cur-ptr)) (car (cadr cur-ptr))))
-	    (when (> cur-size size)
-	      (setq size cur-size
-		    big-ptr cur-ptr))
-	    (setq cur-ptr (cdr cur-ptr)))
-	  (setq togo (if (cddr big-ptr)
-			 (car (last big-ptr))
-		       (car big-ptr))))
-
-	(setq c-laomib-cache (delq togo c-laomib-cache)))
-
-      (push new-elt c-laomib-cache))))
+      ;; Don't let the cache grow indefinitely.
+      (cond
+       ((fboundp 'ntake)		; >= Emacs 29.1
+	(setq c-laomib-cache (ntake 49 c-laomib-cache)))
+       ((>= (setq size (length c-laomib-cache)) 50)
+	(setq c-laomib-cache (butlast c-laomib-cache (- size 49)))))
+    (push new-elt c-laomib-cache))))
 
 (defun c-laomib-fix-elt (lwm elt paren-state)
   ;; Correct a c-laomib-cache entry ELT with respect to buffer changes, either
@@ -12719,7 +13251,7 @@ comment at the start of cc-engine.el for more info."
 	  (setq c-laomib-cache (delq elt c-laomib-cache)))))))
 
 (defun c-looking-at-or-maybe-in-bracelist (&optional containing-sexp lim)
-  ;; Point is at an open brace.  If this starts a brace list, return a list
+  ;; Point is at an open brace.  If this starts a brace list, return a cons
   ;; whose car is the buffer position of the start of the construct which
   ;; introduces the list, and whose cdr is the symbol `in-paren' if the brace
   ;; is directly enclosed in a parenthesis form (i.e. an arglist), t if we
@@ -12739,237 +13271,243 @@ comment at the start of cc-engine.el for more info."
   ;;
   ;; Here, "brace list" does not include the body of an enum.
   (save-excursion
-    (let ((start (point))
-	  (braceassignp 'dontknow)
-	  inexpr-brace-list bufpos macro-start res pos after-type-id-pos
-	  pos2 in-paren parens-before-brace
-	  paren-state paren-pos)
+    (unless (and (c-major-mode-is 'c++-mode)
+		 (c-backward-over-lambda-expression lim))
+      (let ((start (point))
+	    (braceassignp 'dontknow)
+	    inexpr-brace-list bufpos macro-start res pos after-type-id-pos
+	    pos2 in-paren paren-state paren-pos)
 
-      (setq res
-	    (or (progn (c-backward-syntactic-ws)
-		       (c-back-over-compound-identifier))
-		(c-backward-token-2 1 t lim)))
-      ;; Checks to do only on the first sexp before the brace.
-      ;; Have we a C++ initialization, without an "="?
-      (if (and (c-major-mode-is 'c++-mode)
-	       (cond
-		((and (or (not (memq res '(t 0)))
-			  (eq (char-after) ?,))
-		      (setq paren-state (c-parse-state))
-		      (setq paren-pos (c-pull-open-brace paren-state))
-		      (eq (char-after paren-pos) ?\())
-		 (goto-char paren-pos)
-		 (setq braceassignp 'c++-noassign
-		       in-paren 'in-paren))
-		((looking-at c-pre-brace-non-bracelist-key)
-		 (setq braceassignp nil))
-		((looking-at c-fun-name-substitute-key)
-		 (setq braceassignp nil))
-		((looking-at c-return-key))
-		((and (looking-at c-symbol-start)
-		      (not (looking-at c-keywords-regexp)))
-		 (if (save-excursion
-		       (and (zerop (c-backward-token-2 1 t lim))
-			    (looking-at c-pre-id-bracelist-key)))
-		     (setq braceassignp 'c++-noassign)
-		   (setq after-type-id-pos (point))))
-		((eq (char-after) ?\()
-		 (setq parens-before-brace t)
-		 ;; Have we a requires with a parenthesis list?
-		 (when (save-excursion
-			 (and (zerop (c-backward-token-2 1 nil lim))
-			      (looking-at c-fun-name-substitute-key)))
-		   (setq braceassignp nil))
-		 nil)
-		(t nil))
-	       (save-excursion
+	(setq res
+	      (or (progn (c-backward-syntactic-ws)
+			 (c-back-over-compound-identifier))
+		  (c-backward-token-2 1 t lim)))
+	;; Checks to do only on the first sexp before the brace.
+	;; Have we a C++ initialization, without an "="?
+	(if (and (c-major-mode-is 'c++-mode)
 		 (cond
-		  ((or (not (memq res '(t 0)))
-		       (eq (char-after) ?,))
-		   (and (setq paren-state (c-parse-state))
+		  ((and (or (not (memq res '(t 0)))
+			    (eq (char-after) ?,))
+			(setq paren-state (c-parse-state))
 			(setq paren-pos (c-pull-open-brace paren-state))
-			(eq (char-after paren-pos) ?\()
-			(setq in-paren 'in-paren)
-			(goto-char paren-pos)))
-		  ((looking-at c-pre-brace-non-bracelist-key))
+			(eq (char-after paren-pos) ?\())
+		   (goto-char paren-pos)
+		   (setq braceassignp 'c++-noassign
+			 in-paren 'in-paren))
+		  ((looking-at c-pre-brace-non-bracelist-key)
+		   (setq braceassignp nil))
+		  ((looking-at c-fun-name-substitute-key)
+		   (setq braceassignp nil))
 		  ((looking-at c-return-key))
 		  ((and (looking-at c-symbol-start)
-			(not (looking-at c-keywords-regexp))
-			(save-excursion
-			  (and (zerop (c-backward-token-2 1 t lim))
-			       (looking-at c-pre-id-bracelist-key)))))
-		  (t (setq after-type-id-pos (point))
-		     nil))))
-	  (setq braceassignp 'c++-noassign))
+			(not (looking-at c-keywords-regexp)))
+		   (if (save-excursion
+			 (and (zerop (c-backward-token-2 1 t lim))
+			      (looking-at c-pre-id-bracelist-key)))
+		       (setq braceassignp 'c++-noassign)
+		     (setq after-type-id-pos (point))))
+		  ((eq (char-after) ?\()
+		   ;; Have we a requires with a parenthesis list?
+		   (when (save-excursion
+			   (and (zerop (c-backward-token-2 1 nil lim))
+				(looking-at c-fun-name-substitute-key)))
+		     (setq braceassignp nil))
+		   nil)
+		  (t nil))
+		 (save-excursion
+		   (cond
+		    ((or (not (memq res '(t 0)))
+			 (eq (char-after) ?,))
+		     (and (setq paren-state (c-parse-state))
+			  (setq paren-pos (c-pull-open-brace paren-state))
+			  (eq (char-after paren-pos) ?\()
+			  (setq in-paren 'in-paren)
+			  (goto-char paren-pos)))
+		    ((looking-at c-pre-brace-non-bracelist-key))
+		    ((looking-at c-return-key))
+		    ((and (looking-at c-symbol-start)
+			  (not (looking-at c-keywords-regexp))
+			  (save-excursion
+			    (and (zerop (c-backward-token-2 1 t lim))
+				 (looking-at c-pre-id-bracelist-key)))))
+		    (t (setq after-type-id-pos (point))
+		       nil))))
+	    (setq braceassignp 'c++-noassign))
 
-      (when (and c-opt-inexpr-brace-list-key
-		 (eq (char-after) ?\[))
-	;; In Java, an initialization brace list may follow
-	;; directly after "new Foo[]", so check for a "new"
-	;; earlier.
-	(while (eq braceassignp 'dontknow)
-	  (setq braceassignp
-		(cond ((/= (c-backward-token-2 1 t lim) 0) nil)
-		      ((looking-at c-opt-inexpr-brace-list-key)
-		       (setq inexpr-brace-list t)
-		       t)
-		      ((looking-at "\\sw\\|\\s_\\|[.[]")
-		       ;; Carry on looking if this is an
-		       ;; identifier (may contain "." in Java)
-		       ;; or another "[]" sexp.
-		       'dontknow)
-		      (t nil)))))
+	(when (and c-opt-inexpr-brace-list-key
+		   (eq (char-after) ?\[))
+	  ;; In Java, an initialization brace list may follow
+	  ;; directly after "new Foo[]", so check for a "new"
+	  ;; earlier.
+	  (while (eq braceassignp 'dontknow)
+	    (setq braceassignp
+		  (cond ((/= (c-backward-token-2 1 t lim) 0) nil)
+			((looking-at c-opt-inexpr-brace-list-key)
+			 (setq inexpr-brace-list t)
+			 t)
+			((looking-at "\\sw\\|\\s_\\|[.[]")
+			 ;; Carry on looking if this is an
+			 ;; identifier (may contain "." in Java)
+			 ;; or another "[]" sexp.
+			 'dontknow)
+			(t nil)))))
 
-      (setq pos (point))
-      (cond
-       ((not braceassignp)
-	nil)
-       ((and after-type-id-pos
-	     (goto-char after-type-id-pos)
-	     (setq res (c-back-over-member-initializers))
-	     (goto-char res)
-	     (eq (car (c-beginning-of-decl-1 lim)) 'same))
-	(cons (point) nil))		; Return value.
-
-       ((and after-type-id-pos
-	     (progn
-	       (c-backward-syntactic-ws)
-	       (eq (char-before) ?\()))
-	;; Single identifier between '(' and '{'.  We have a bracelist.
-	(cons after-type-id-pos 'in-paren))
-
-       ;; Are we at the parens of a C++ lambda expression?
-       ((and parens-before-brace
-	     (save-excursion
-	       (and
-		(zerop (c-backward-token-2 1 t lim))
-		(c-looking-at-c++-lambda-capture-list))))
-	nil)			     ; a lambda expression isn't a brace list.
-
-       (t
-	(goto-char pos)
-	(when (eq braceassignp 'dontknow)
-	  (let* ((cache-entry (and containing-sexp
-				   (c-laomib-get-cache containing-sexp)))
-		 (lim2 (or (cadr cache-entry) lim))
-		 sub-bassign-p)
-	    (if cache-entry
-		(cond
-		 ((<= (point) (cadr cache-entry))
-		  ;; We're inside the region we've already scanned over, so
-		  ;; just go to that scan's end position.
-		  (goto-char (nth 2 cache-entry))
-		  (setq braceassignp (nth 3 cache-entry)))
-		 ((> (point) (cadr cache-entry))
-		  ;; We're beyond the previous scan region, so just scan as
-		  ;; far as the end of that region.
-		  (setq sub-bassign-p (c-laomib-loop lim2))
-		  (if (<= (point) (cadr cache-entry))
-		      (progn
-			(c-laomib-put-cache containing-sexp
-					    start (nth 2 cache-entry)
-					    (nth 3 cache-entry) ;; sub-bassign-p
-					    )
-			(setq braceassignp (nth 3 cache-entry))
-			(goto-char (nth 2 cache-entry)))
-		    (setq braceassignp sub-bassign-p)))
-		 (t))
-
-	      (setq braceassignp (c-laomib-loop lim))
-	      (when lim
-		(c-laomib-put-cache lim start (point) braceassignp)))))
-
+	(setq pos (point))
 	(cond
-	 (braceassignp
-	  ;; We've hit the beginning of the aggregate list.
-	  (setq pos2 (point))
-	  (cons
-	   (if (eq (c-beginning-of-statement-1 containing-sexp) 'same)
-	       (point)
-	     pos2)
-	   (or in-paren inexpr-brace-list)))
-	 ((and after-type-id-pos
-	       (save-excursion
-		 (when (eq (char-after) ?\;)
-		   (c-forward-over-token-and-ws t))
-		 (setq bufpos (point))
-		 (when (looking-at c-opt-<>-sexp-key)
-		   (c-forward-over-token-and-ws)
-		   (when (and (eq (char-after) ?<)
-			      (c-get-char-property (point) 'syntax-table))
-		     (c-go-list-forward nil after-type-id-pos)
-		     (c-forward-syntactic-ws)))
-		 (if (and (not (eq (point) after-type-id-pos))
-			  (or (not (looking-at c-class-key))
-			      (save-excursion
-				(goto-char (match-end 1))
-				(c-forward-syntactic-ws)
-				(not (eq (point) after-type-id-pos)))))
-		     (progn
-		       (setq res
-			     (c-forward-decl-or-cast-1 (c-point 'bosws)
-						       nil nil))
-		       (and (consp res)
-			    (cond
-			     ((eq (car res) after-type-id-pos))
-			     ((> (car res) after-type-id-pos) nil)
-			     (t
-			      (catch 'find-decl
-				(save-excursion
-				  (goto-char (car res))
-				  (c-do-declarators
-				   (point-max) t nil nil
-				   (lambda (id-start _id-end _tok _not-top _func _init)
-				     (cond
-				      ((> id-start after-type-id-pos)
-				       (throw 'find-decl nil))
-				      ((eq id-start after-type-id-pos)
-				       (throw 'find-decl t)))))
-				  nil))))))
-		   (save-excursion
-		     (goto-char start)
-		     (not (c-looking-at-statement-block))))))
-	  (cons bufpos (or in-paren inexpr-brace-list)))
-	 ((or (eq (char-after) ?\;)
-	      ;; Brace lists can't contain a semicolon, so we're done.
-	      (save-excursion
-		(c-backward-syntactic-ws)
-		(eq (char-before) ?}))
-	      ;; They also can't contain a bare }, which is probably the end
-	      ;; of a function.
-	      )
+	 ((not braceassignp)
 	  nil)
-	 ((and (setq macro-start (point))
-	       (c-forward-to-cpp-define-body)
-	       (eq (point) start))
-	  ;; We've a macro whose expansion starts with the '{'.
-	  ;; Heuristically, if we have a ';' in it we've not got a
-	  ;; brace list, otherwise we have.
-	  (let ((macro-end (progn (c-end-of-macro) (point))))
-	    (goto-char start)
-	    (forward-char)
-	    (if (and (c-syntactic-re-search-forward "[;,]" macro-end t t)
-		     (eq (char-before) ?\;))
-		nil
-	      (cons macro-start nil)))) ; (2016-08-30): Lazy! We have no
+	 ((and after-type-id-pos
+	       (goto-char after-type-id-pos)
+	       (setq res (c-back-over-member-initializers))
+	       (goto-char res)
+	       (eq (car (c-beginning-of-decl-1 lim)) 'same))
+	  (cons (point) nil))		; Return value.
+
+	 ((and after-type-id-pos
+	       (progn
+		 (c-backward-syntactic-ws)
+		 (eq (char-before) ?\()))
+	  ;; Single identifier between '(' and '{'.  We have a bracelist.
+	  (cons after-type-id-pos 'in-paren))
+
+	 (t
+	  (goto-char pos)
+	  (when (eq braceassignp 'dontknow)
+	    (let* ((cache-entry (and containing-sexp
+				     (c-laomib-get-cache containing-sexp pos)))
+		   (lim2 (or (cadr cache-entry) lim))
+		   sub-bassign-p)
+	      (if cache-entry
+		  (cond
+		   ((<= (point) (cadr cache-entry))
+		    ;; We're inside the region we've already scanned over, so
+		    ;; just go to that scan's end position.
+		    (goto-char (nth 2 cache-entry))
+		    (setq braceassignp (nth 3 cache-entry)))
+		   ((> (point) (cadr cache-entry))
+		    ;; We're beyond the previous scan region, so just scan as
+		    ;; far as the end of that region.
+		    (setq sub-bassign-p (c-laomib-loop lim2))
+		    (if (<= (point) (cadr cache-entry))
+			(progn
+			  (setcar (cdr cache-entry) start)
+			  (setq braceassignp (nth 3 cache-entry))
+			  (goto-char (nth 2 cache-entry)))
+		      (c-laomib-put-cache containing-sexp
+					  start (point) sub-bassign-p)
+		      (setq braceassignp sub-bassign-p)))
+		   (t))
+
+		(setq braceassignp (c-laomib-loop lim))
+		(when lim
+		  (c-laomib-put-cache lim start (point) braceassignp)))))
+
+	  (cond
+	   (braceassignp
+	    ;; We've hit the beginning of the aggregate list.
+	    (setq pos2 (point))
+	    (cons
+	     (if (eq (c-beginning-of-statement-1 containing-sexp) 'same)
+		 (point)
+	       pos2)
+	     (or in-paren inexpr-brace-list)))
+	   ((and after-type-id-pos
+		 (save-excursion
+		   (when (eq (char-after) ?\;)
+		     (c-forward-over-token-and-ws t))
+		   (setq bufpos (point))
+		   (when (looking-at c-opt-<>-sexp-key)
+		     (c-forward-over-token-and-ws)
+		     (when (and (eq (char-after) ?<)
+				(c-get-char-property (point) 'syntax-table))
+		       (c-go-list-forward nil after-type-id-pos)
+		       (c-forward-syntactic-ws)))
+		   (if (and (not (eq (point) after-type-id-pos))
+			    (or (not (looking-at c-class-key))
+				(save-excursion
+				  (goto-char (match-end 1))
+				  (c-forward-syntactic-ws)
+				  (not (eq (point) after-type-id-pos)))))
+		       (progn
+			 (setq res
+			       (c-forward-decl-or-cast-1 (c-point 'bosws)
+							 nil nil))
+			 (and (consp res)
+			      (cond
+			       ((eq (car res) after-type-id-pos))
+			       ((> (car res) after-type-id-pos) nil)
+			       (t
+				(catch 'find-decl
+				  (save-excursion
+				    (goto-char (car res))
+				    (c-do-declarators
+				     (point-max) t nil nil
+				     (lambda (id-start _id-end _tok _not-top _func _init)
+				       (cond
+					((> id-start after-type-id-pos)
+					 (throw 'find-decl nil))
+					((eq id-start after-type-id-pos)
+					 (throw 'find-decl t)))))
+				    nil))))))
+		     (save-excursion
+		       (goto-char start)
+		       (not (c-looking-at-statement-block))))))
+	    (cons bufpos (or in-paren inexpr-brace-list)))
+	   ((or (eq (char-after) ?\;)
+		;; Brace lists can't contain a semicolon, so we're done.
+		(save-excursion
+		  (c-backward-syntactic-ws)
+		  (eq (char-before) ?}))
+		;; They also can't contain a bare }, which is probably the end
+		;; of a function.
+		)
+	    nil)
+	   ((and (setq macro-start (point))
+		 (c-forward-to-cpp-define-body)
+		 (eq (point) start))
+	    ;; We've a macro whose expansion starts with the '{'.
+	    ;; Heuristically, if we have a ';' in it we've not got a
+	    ;; brace list, otherwise we have.
+	    (let ((macro-end (progn (c-end-of-macro) (point))))
+	      (goto-char start)
+	      (forward-char)
+	      (if (and (c-syntactic-re-search-forward "[;,]" macro-end t t)
+		       (eq (char-before) ?\;))
+		  nil
+		(cons macro-start nil)))) ; (2016-08-30): Lazy! We have no
 					; languages where
 					; `c-opt-inexpr-brace-list-key' is
 					; non-nil and we have macros.
-	 (t t))))			;; The caller can go up one level.
-      )))
+	   (t t))))			;; The caller can go up one level.
+	))))
 
-(defun c-inside-bracelist-p (containing-sexp paren-state accept-in-paren)
-  ;; return the buffer position of the beginning of the brace list statement
-  ;; if CONTAINING-SEXP is inside a brace list, otherwise return nil.
+;; A list of the form returned by `c-parse-state', but without conses.  Each
+;; opening brace in it is not the brace of a brace list.
+(defvar c-no-bracelist-cache nil)
+(make-variable-buffer-local 'c-no-bracelist-cache)
+
+(defun c-strip-conses (liszt)
+  ;; Make a copy of the list LISZT, removing conses from the copy.  Return the
+  ;; result.
+  (let ((ptr liszt) new)
+    (while ptr
+      (if (atom (car ptr))
+	  (push (car ptr) new))
+      (setq ptr (cdr ptr)))
+    (nreverse new)))
+
+(defun c-at-bracelist-p (containing-sexp paren-state)
+  ;; Try to return the buffer position of the beginning of the brace list
+  ;; statement whose brace block begins at CONTAINING-SEXP, otherwise return
+  ;; nil.  If the code cannot determine whether we're at a brace block, return
+  ;; nil.
   ;;
-  ;; CONTAINING-SEXP is the buffer pos of the innermost containing paren.  NO
-  ;; IT ISN'T!!!  [This function is badly designed, and probably needs
-  ;; reformulating without its first argument, and the critical position being
-  ;; at point.]
+  ;; CONTAINING-SEXP must be at an open brace. [This function is badly
+  ;; designed, and probably needs reformulating without its first argument,
+  ;; and the critical position being at point.]
   ;;
-  ;; PAREN-STATE is the remainder of the state of enclosing braces.
-  ;; ACCEPT-IN-PAREN is non-nil iff we will accept as a brace list a brace
-  ;; directly enclosed in a parenthesis.
+  ;; PAREN-STATE is the state of enclosing braces at CONTAINING-SEXP (see
+  ;; `c-parse-state').
   ;;
   ;; The "brace list" here is recognized solely by its context, not by
   ;; its contents.
@@ -12979,38 +13517,55 @@ comment at the start of cc-engine.el for more info."
   ;; speed.
   ;;
   ;; This function might do hidden buffer changes.
-  (or
-   ;; This will pick up brace list declarations.
-   (save-excursion
-     (goto-char containing-sexp)
-     (and (c-backward-over-enum-header)
-	  (point)))
-   ;; this will pick up array/aggregate init lists, even if they are nested.
-   (save-excursion
-     (let ((bufpos t)
-	    next-containing)
-       (while (and (eq bufpos t)
-		   containing-sexp)
-	 (when paren-state
-	   (setq next-containing (c-pull-open-brace paren-state)))
-
-	 (goto-char containing-sexp)
-	 (if (c-looking-at-inexpr-block next-containing next-containing)
-	     ;; We're in an in-expression block of some kind.  Do not
-	     ;; check nesting.  We deliberately set the limit to the
-	     ;; containing sexp, so that c-looking-at-inexpr-block
-	     ;; doesn't check for an identifier before it.
-	     (setq bufpos nil)
-	   (if (not (eq (char-after) ?{))
-	       (setq bufpos nil)
-	     (when (eq (setq bufpos (c-looking-at-or-maybe-in-bracelist
-					  next-containing next-containing))
-		       t)
-	       (setq containing-sexp next-containing
-		     next-containing nil)))))
-       (and (consp bufpos)
-	    (or accept-in-paren (not (eq (cdr bufpos) 'in-paren)))
-	    (car bufpos))))))
+  ;; It will pick up array/aggregate init lists, even if they are nested.
+  (save-excursion
+    (let ((bufpos t)
+	  next-containing non-brace-pos
+	  (whole-paren-state (cons containing-sexp paren-state))
+	  (current-brace containing-sexp))
+      (while (and (eq bufpos t)
+		  current-brace
+		  (not (memq current-brace c-no-bracelist-cache)))
+	(setq next-containing
+	      (and paren-state (c-pull-open-brace paren-state)))
+	(goto-char current-brace)
+	(cond
+	 ((c-looking-at-inexpr-block next-containing next-containing)
+	  ;; We're in an in-expression block of some kind.  Do not
+	  ;; check nesting.  We deliberately set the limit to the
+	  ;; containing sexp, so that c-looking-at-inexpr-block
+	  ;; doesn't check for an identifier before it.
+	  (setq bufpos nil))
+	 ((not (eq (char-after) ?{))
+	  (setq non-brace-pos (point))
+	  (setq bufpos nil))
+	 ((eq (setq bufpos (c-looking-at-or-maybe-in-bracelist
+			    next-containing next-containing))
+	      t)
+	  (setq current-brace next-containing))))
+      (cond
+       ((consp bufpos)
+	(and (not (eq (cdr bufpos) 'in-paren))
+	     (car bufpos)))
+       (non-brace-pos
+	;; We've encountered a ( or a [.  Remove the "middle part" of
+	;; paren-state, the part that isn't non-brace-list braces, to get the
+	;; new value of `c-no-bracelist-cache'.
+	(setq whole-paren-state
+	      ;; `c-whack-state-before' makes a copy of `whole-paren-state'.
+	      (c-whack-state-before (1+ non-brace-pos) whole-paren-state))
+	(while (and next-containing
+		    (not (memq next-containing c-no-bracelist-cache)))
+	  (setq next-containing (c-pull-open-brace paren-state)))
+	(setq c-no-bracelist-cache
+	      (nconc (c-strip-conses whole-paren-state)
+		     (and next-containing (list next-containing))
+		     paren-state))
+	nil)
+       ((not (memq containing-sexp c-no-bracelist-cache))
+	;; Update `c-no-bracelist-cache'
+	(setq c-no-bracelist-cache (c-strip-conses whole-paren-state))
+	nil)))))
 
 (defun c-looking-at-special-brace-list ()
   ;; If we're looking at the start of a pike-style list, i.e., `({ })',
@@ -13075,11 +13630,17 @@ comment at the start of cc-engine.el for more info."
 		    (cons (list beg) type)))))
 	(error nil))))
 
-(defun c-looking-at-statement-block ()
-  ;; Point is at an opening brace.  If this is a statement block (i.e. the
-  ;; elements in the block are terminated by semicolons, or the block is
-  ;; empty, or the block contains a characteristic keyword, or there is a
-  ;; nested statement block) return non-nil.  Otherwise, return nil.
+(defun c-looking-at-statement-block-1 ()
+  ;; Point is at an opening brace.  Try to determine whether it starts a
+  ;; statement block.  For example, if there are elements in the block
+  ;; terminated by semicolons, or the block contains a characteristic keyword,
+  ;; or a nested brace block is a statement block, return t.  If we determine
+  ;; the block cannot be a statement block, return nil.  Otherwise return the
+  ;; symbol `maybe'.
+  ;;
+  ;; The calculations are based solely on the contents of the block, not on
+  ;; its context.  There is special handling for C++ lambda expressions, which
+  ;; sometimes occur in brace blocks.
   (let ((here (point)))
     (prog1
 	(if (c-go-list-forward)
@@ -13089,25 +13650,255 @@ comment at the start of cc-engine.el for more info."
 	      (cond
 	       ((eq (char-before) ?\;))
 	       ((progn (c-forward-syntactic-ws)
-		       (eq (point) (1- there))))
+		       (eq (point) (1- there)))
+		'maybe)
 	       ((c-syntactic-re-search-forward
-		 c-stmt-block-only-keywords-regexp there t))
-	       ((c-syntactic-re-search-forward "{" there t t)
-		(backward-char)
-		(c-looking-at-statement-block))
-	       (t nil)))
+		 c-stmt-block-only-keywords-regexp there t t)
+		t)
+	       ((c-major-mode-is 'c++-mode)
+		(catch 'statement
+		  (while
+		      (and (c-syntactic-re-search-forward "[[{]" there 'bound t)
+			   (progn
+			     (backward-char)
+			     (cond
+			      ((eq (char-after) ?\[)
+			       (let ((bb (c-looking-at-c++-lambda-expression)))
+				 (if bb
+				     (c-go-list-forward bb there)
+				   (forward-char)
+				   t)))
+			      ((eq (c-looking-at-statement-block-1) t)
+			       (throw 'statement t))
+			      (t (c-go-list-forward)
+				 t)))))
+		  'maybe))
+	       (t (catch 'statement2
+		    (while
+			(and (c-syntactic-re-search-forward "{" there t t)
+			     (progn
+			       (backward-char)
+			       (if (eq (c-looking-at-statement-block-1) t)
+				   (throw 'statement2 t)
+				 (c-go-list-forward)))))
+		    'maybe))))
 	  (forward-char)
 	  (cond
 	   ((c-syntactic-re-search-forward ";" nil t t))
 	   ((progn (c-forward-syntactic-ws)
-		   (eobp)))
+		   (eobp))
+	    'maybe)
 	   ((c-syntactic-re-search-forward c-stmt-block-only-keywords-regexp
-					   nil t t))
-	   ((c-syntactic-re-search-forward "{" nil t t)
-	    (backward-char)
-	    (c-looking-at-statement-block))
-	   (t nil)))
+					   nil t t)
+	    t)
+	   ((c-major-mode-is 'c++-mode)
+	    (catch 'statement1
+	      (while
+		  (and (c-syntactic-re-search-forward "[[}]" nil 'bound t)
+		       (progn
+			 (backward-char)
+			 (cond
+			  ((eq (char-after) ?\[)
+			   (let ((bb (c-looking-at-c++-lambda-expression)))
+			     (cond ((and bb (c-go-list-forward bb)))
+				   (bb (throw 'statement1 'maybe))
+				   (t (forward-char) t))))
+			  ((eq (c-looking-at-statement-block-1) t)
+			   (throw 'statement1 t))
+			  ((c-go-list-forward))
+			  (t (throw 'statement1 'maybe))))))
+	      nil))
+	   (t (catch 'statement3
+		(while
+		    (and (c-syntactic-re-search-forward "{" nil t t)
+			 (progn
+			   (backward-char)
+			   (if (eq (c-looking-at-statement-block-1) t)
+			       (throw 'statement3 t)
+			     (c-go-list-forward)))))
+		'maybe))))
       (goto-char here))))
+
+(defun c-looking-at-statement-block ()
+  ;; Point is at an opening brace.  If this brace starts a statement block,
+  ;; return t.  Otherwise return nil.
+  ;;
+  ;; This function first examines the contents of the block beginning at the
+  ;; brace, and if this fails to give a definite result, it examines the
+  ;; context of the block.
+  (save-excursion
+    (let ((res (c-looking-at-statement-block-1))
+	  prev-tok)
+      (cond
+       ((memq res '(nil t))
+	res)
+       ((zerop (c-backward-token-2))
+	(setq prev-tok (point))
+	(cond
+	 ((looking-at "={]")
+	  nil)
+	 ((progn
+	    (if (looking-at c-type-decl-suffix-ws-ids-key) ; e.g. C++'s "final".
+		(c-backward-token-2))
+	    (if (and c-recognize-<>-arglists ; Skip back over template parens.
+		     (eq (char-after) ?>)
+		     (c-go-up-list-backward))
+		(c-backward-token-2))
+	    (and c-opt-block-decls-with-vars-key ; E.g. "enum", "class".
+		 (or (looking-at c-opt-block-decls-with-vars-key)
+		     (save-excursion
+		       (and (c-on-identifier)
+			    (zerop (c-backward-token-2))
+			    (looking-at c-opt-block-decls-with-vars-key)))))))
+	 ((eq (char-after) ?}))	      ; Statement block following another one.
+	 ((eq (char-after) ?:)	      ; Case label or ordinary label.
+	  (save-excursion
+	    (forward-char)
+	    (eq (c-beginning-of-statement-1 nil nil t) 'label)))
+	 ((save-excursion		; Between function arglist and block.
+	    (c-just-after-func-arglist-p))
+	  t)
+	 ((save-excursion	; Just after C++ class member initializations.
+	    (and (eq (char-after) ?\))
+		 (progn (forward-char)
+			(c-back-over-member-initializer-braces)))))
+	 ((and (eq (char-after) ?\))
+	       (c-go-up-list-backward))
+	  (prog1
+	      (cond
+	       ((save-excursion
+		  (and (zerop (c-backward-token-2)) ; Parens of an `if', etc.?
+		       (looking-at c-block-stmt-2-key))))
+	       ((save-excursion		; Between function arglist and block.
+		  (c-just-after-func-arglist-p))
+		t)
+	       ((progn			; A function call or declaration.
+		  (c-backward-syntactic-ws)
+		  (c-on-identifier))
+		t))
+	    (goto-char prev-tok)))
+	 ((eq (char-after) ?\;))	; Bare statement block.
+	 ((looking-at c-block-stmt-1-key)) ; E.g. "do", "else".
+	 ((eq (char-after) ?\()
+	  (and (zerop (c-backward-token-2))
+	       (or (looking-at c-operator-re) ; Statement expression.
+		   (looking-at c-block-stmt-2-key)))) ; E.g. "if", "catch".
+	 (t nil)))
+       (t nil)))))
+
+(defun c-forward-concept-fragment (&optional limit stop-at-end)
+  ;; Are we currently at the "concept" keyword in a concept construct?  If so
+  ;; we return the position of the first constraint expression following the
+  ;; "=" sign and move forward over the constraint.  Otherwise we return nil.
+  ;; LIMIT is a forward search limit.
+  (let ((here (point)))
+    (if
+	(and
+	 (looking-at c-equals-nontype-decl-key) ; "concept"
+	 (goto-char (match-end 0))
+	 (progn (c-forward-syntactic-ws limit)
+		(not (looking-at c-keywords-regexp)))
+	 (looking-at c-identifier-key)
+	 (goto-char (match-end 0))
+	 (progn (c-forward-syntactic-ws limit)
+		(looking-at c-operator-re))
+	 (equal (match-string 0) "=")
+	 (goto-char (match-end 0)))
+	(prog1
+	    (progn (c-forward-syntactic-ws limit)
+		   (point))
+	  (c-forward-constraint-clause limit stop-at-end))
+      (goto-char here)
+      nil)))
+
+(defun c-looking-at-concept (&optional limit)
+  ;; Are we currently at the start of a concept construct?  I.e. at the
+  ;; "template" keyword followed by the construct?  If so, we return a cons of
+  ;; the position of "concept" and the position of the first constraint
+  ;; expression following the "=" sign, otherwise we return nil.  LIMIT is a
+  ;; forward search limit.
+  (save-excursion
+    (let (conpos)
+      (and (looking-at c-pre-concept-<>-key)
+	   (goto-char (match-end 1))
+	   (< (point) limit)
+	   (progn (c-forward-syntactic-ws limit)
+		  (eq (char-after) ?<))
+	   (let ((c-parse-and-markup-<>-arglists t)
+		 c-restricted-<>-arglists)
+	     (c-forward-<>-arglist nil))
+	   (< (point) limit)
+	   (progn (c-forward-syntactic-ws limit)
+		  (looking-at c-equals-nontype-decl-key)) ; "concept"
+	   (setq conpos (match-beginning 0))
+	   (goto-char (match-end 0))
+	   (< (point) limit)
+	   (c-syntactic-re-search-forward
+	    "=" limit t t)
+	   (goto-char (match-end 0))
+	   (<= (point) limit)
+	   (progn (c-forward-syntactic-ws limit)
+		  (cons conpos (point)))))))
+
+(defun c-in-requires-or-at-end-of-clause (&optional pos)
+  ;; Is POS (default POINT) in a C++ "requires" expression or "requires"
+  ;; clause or at the end of a "requires" clause?  If so return a cons
+  ;; (POSITION . END) where POSITION is that of the "requires" keyword, and
+  ;; END is `expression' if POS is in an expression, nil if it's in a clause
+  ;; or t if it's at the end of a clause.  "End of a clause" means just after
+  ;; the non syntactic WS on the line where the clause ends.
+  ;;
+  ;; Note we can't use `c-beginning-of-statement-1' in this function because
+  ;; of this function's use in `c-at-vsemi-p' for C++ Mode.
+  (save-excursion
+    (if pos (goto-char pos) (setq pos (point)))
+    (let ((limit (max (- (point) 2000) (point-min)))
+	  found-req req-pos found-clause res pe-start pe-end
+	  )
+      (while	  ; Loop around syntactically significant "requires" keywords.
+	  (progn
+	    (while
+		(and
+		 (setq found-req (re-search-backward
+				  c-fun-name-substitute-key
+				  limit t)) ; Fast!
+		 (or (not (setq found-req
+				(not (eq (char-after (match-end 0)) ?_))))
+		     (not (setq found-req (not (c-in-literal))))))) ; Slow!
+	    (setq req-pos (point))
+	    (cond
+	     ((not found-req)		; No "requires" found
+	      nil)
+	     ((save-excursion		; A primary expression `pos' is in
+		(setq pe-end nil)
+		(while (and (setq pe-start (point))
+			    (< (point) pos)
+			    (c-forward-primary-expression nil t)
+			    (setq pe-end (point))
+			    (progn (c-forward-syntactic-ws)
+				   (looking-at "&&\\|||"))
+			    (c-forward-over-token-and-ws)))
+		pe-end)
+	      (if (<= pe-end pos)
+		  t 			; POS is not in a primary expression.
+		(setq res (cons pe-start 'expression))
+		nil))
+	     ((progn
+		(goto-char req-pos)
+		(if (looking-at c-requires-clause-key)
+		    (setq found-clause (c-forward-c++-requires-clause nil t))
+		  (and (c-forward-concept-fragment)
+		       (setq found-clause (point))))
+		nil))
+	     ((and found-clause (>= (point) pos))
+	      (setq res (cons req-pos (eq (point) pos)))
+	      nil)
+	     (found-clause ; We found a constraint clause, but it did not
+	                   ; extend far enough forward to reach POS.
+	      (c-go-up-list-backward req-pos limit))
+	     (t (goto-char req-pos)
+		t))))
+      res)))
 
 (defun c-looking-at-inexpr-block (lim containing-sexp &optional check-at-end)
   ;; Return non-nil if we're looking at the beginning of a block
@@ -13305,13 +14096,93 @@ comment at the start of cc-engine.el for more info."
 	 (looking-at c-pre-lambda-tokens-re)))
    (not (c-in-literal))))
 
+(defun c-looking-at-c++-lambda-expression (&optional lim)
+  ;; If point is at the [ opening a C++ lambda expressions's capture list,
+  ;; and the lambda expression is complete, return the position of the { which
+  ;; opens the body form, otherwise return nil.  LIM is the limit for forward
+  ;; searching for the {.
+  (let ((here (point))
+	(lim-or-max (or lim (point-max)))
+	got-params)
+    (when (and (c-looking-at-c++-lambda-capture-list)
+	       (c-go-list-forward nil lim))
+      (c-forward-syntactic-ws lim)
+      (when (and (eq (char-after) ?<)
+		 (c-forward-<>-arglist t))
+	(c-forward-syntactic-ws lim)
+	(when (looking-at c-requires-clause-key)
+	  (c-forward-c++-requires-clause lim nil)))
+      (when (looking-at "\\_<\\(alignas\\)\\_>")
+	(c-forward-keyword-clause 1))
+      (when (and (eq (char-after) ?\()
+		 (c-go-list-forward nil lim))
+	(setq got-params t)
+	(c-forward-syntactic-ws lim))
+      (while (and c-lambda-spec-key (looking-at c-lambda-spec-key))
+	(goto-char (match-end 1))
+	(c-forward-syntactic-ws lim))
+      (let (after-except-pos)
+	(while
+	    (and (<= (point) lim-or-max)
+		 (cond
+		  ((save-excursion
+		     (and (looking-at "\\_<throw\\_>")
+			  (progn (goto-char (match-beginning 1))
+				 (c-forward-syntactic-ws lim)
+				 (eq (char-after) ?\())
+			  (c-go-list-forward nil lim)
+			  (progn (c-forward-syntactic-ws lim)
+				 (setq after-except-pos (point)))))
+		   (goto-char after-except-pos)
+		   (c-forward-syntactic-ws lim)
+		   t)
+		  ((looking-at c-paren-nontype-key) ; "noexcept" or "alignas"
+		   (c-forward-keyword-clause 1))))))
+      (and (<= (point) lim-or-max)
+	   (looking-at c-haskell-op-re)
+	   (goto-char (match-end 0))
+	   (progn (c-forward-syntactic-ws lim)
+		  (c-forward-type t)))	; t is BRACE-BLOCK-TOO.
+      (and got-params
+	   (<= (point) lim-or-max)
+	   (looking-at c-requires-clause-key)
+	   (c-forward-c++-requires-clause lim nil))
+      (prog1 (and (<= (point) lim-or-max)
+		  (eq (char-after) ?{)
+		  (point))
+	(goto-char here)))))
+
+(defun c-backward-over-lambda-expression (&optional lim)
+  ;; Point is at a {.  Move back over the lambda expression this is a part of,
+  ;; stopping at the [ of the capture list, if this is the case, returning
+  ;; the position of that opening bracket.  If we're not at such a list, leave
+  ;; point unchanged and return nil.
+  (let ((here (point)))
+    (c-syntactic-skip-backward "^;}]" lim t)
+    (if (and (eq (char-before) ?\])
+	     (c-go-list-backward nil lim)
+	     (eq (c-looking-at-c++-lambda-expression (1+ here))
+		 here))
+	(point)
+      (goto-char here)
+      nil)))
+
+(defun c-c++-vsemi-p (&optional pos)
+  ;; C++ Only - Is there a "virtual semicolon" at POS or point?
+  ;; (See cc-defs.el for full details of "virtual semicolons".)
+  ;;
+  ;; This is true when point is at the last non syntactic WS position on the
+  ;; line, and there is a "macro with semicolon" just before it (see
+  ;; `c-at-macro-vsemi-p').
+  (c-at-macro-vsemi-p pos))
+
 (defun c-at-macro-vsemi-p (&optional pos)
   ;; Is there a "virtual semicolon" at POS or point?
   ;; (See cc-defs.el for full details of "virtual semicolons".)
   ;;
   ;; This is true when point is at the last non syntactic WS position on the
   ;; line, there is a macro call last on the line, and this particular macro's
-  ;; name is defined by the regexp `c-vs-macro-regexp' as not needing a
+  ;; name is defined by the regexp `c-macro-with-semi-re' as not needing a
   ;; semicolon.
   (save-excursion
     (save-restriction
@@ -13444,6 +14315,7 @@ comment at the start of cc-engine.el for more info."
     (let ((syntax-last c-syntactic-context)
 	  (boi (c-point 'boi))
 	  (anchor-boi (c-point 'boi))
+	  (anchor-point-2 containing-sexp)
 	  ;; Set when we're on a label, so that we don't stop there.
 	  ;; FIXME: To be complete we should check if we're on a label
 	  ;; now at the start.
@@ -13455,17 +14327,24 @@ comment at the start of cc-engine.el for more info."
 		 (point) nil)
 	     syntax-extra-args)
 
-      ;; Loop while we have to back out of containing blocks.
+      ;; Each time round the following loop, back out of the containing block.
+      ;; Do this unless `fixed-anchor' is non-nil and `containing-sexp' is at
+      ;; or before the BOI of the anchor position.  Carry on until the inner
+      ;; `while' loop fails to back up to `containing-sexp', or we reach the
+      ;; top level, or `containing-sexp' is before the initial anchor point.
       (while
 	  (and
 	   (catch 'back-up-block
 
-	     ;; Loop while we have to back up statements.
+	     ;; Each time round the following loop, back up a single
+	     ;; statement until we reach a BOS at BOI, or `containing-sexp',
+	     ;; or any previous statement when `stop-at-boi-only' is nil.
+	     ;; More or less.  Read the source for full details.  ;-(
 	     (while (or (/= (point) boi)
 			on-label
 			(looking-at c-comment-start-regexp))
 
-	       ;; Skip past any comments that stands between the
+	       ;; Skip past any comments that stand between the
 	       ;; statement start and boi.
 	       (let ((savepos (point)))
 		 (while (and (/= savepos boi)
@@ -13489,10 +14368,10 @@ comment at the start of cc-engine.el for more info."
 
 		       ((and (eq step-type 'up)
 			     (>= (point) old-boi)
-			     (looking-at "else\\>[^_]")
+			     (looking-at "else\\_>")
 			     (save-excursion
 			       (goto-char old-pos)
-			       (looking-at "if\\>[^_]")))
+			       (looking-at "if\\_>")))
 			;; Special case to avoid deeper and deeper indentation
 			;; of "else if" clauses.
 			)
@@ -13523,7 +14402,11 @@ comment at the start of cc-engine.el for more info."
 
 	   containing-sexp
 	   (or (null fixed-anchor)
-	       (> containing-sexp anchor-boi)))
+	       (> containing-sexp anchor-boi)
+	       (save-excursion
+		 (goto-char (1+ containing-sexp))
+		 (c-forward-syntactic-ws (c-point 'eol))
+		 (< (point) (c-point 'eol)))))
 
 	;; Now we have to go out of this block.
 	(goto-char containing-sexp)
@@ -13545,7 +14428,7 @@ comment at the start of cc-engine.el for more info."
 	;; from and add the right syntactic element for it.
 	(let ((paren-pos (point))
 	      (paren-char (char-after))
-	      step-type)
+	      step-type anchor-point)
 
 	  (if (eq paren-char ?\()
 	      ;; Stepped out of a parenthesis block, so we're in an
@@ -13555,7 +14438,7 @@ comment at the start of cc-engine.el for more info."
 		  (if (and c-recognize-paren-inexpr-blocks
 			   (progn
 			     (c-backward-syntactic-ws containing-sexp)
-			     (or (not (looking-at "\\>"))
+			     (or (not (looking-at "\\_>"))
 				 (not (c-on-identifier))))
 			   (save-excursion
 			     (goto-char (1+ paren-pos))
@@ -13576,43 +14459,66 @@ comment at the start of cc-engine.el for more info."
 		      on-label nil))
 
 	    ;; Stepped out of a brace block.
+	    (save-excursion
+	      (if (and (zerop (c-backward-token-2))
+		       (looking-at "=\\([^=]\\|$\\)")
+		       (zerop (c-backward-token-2))
+		       (looking-at c-symbol-key)
+		       (not (looking-at c-keywords-regexp)))
+		  (setq anchor-point (point))))
+	    (if anchor-point
+		(progn (goto-char anchor-point)
+		       (setq step-type 'same
+			     on-label nil))
+
 	    (setq step-type (c-beginning-of-statement-1 containing-sexp)
-		  on-label (eq step-type 'label))
+		  on-label (eq step-type 'label)))
 
-	    (if (and (eq step-type 'same)
-		     (/= paren-pos (point)))
-		(let (inexpr bspec)
-		  (cond
-		   ((save-excursion
+	    (let (inexpr bspec)
+	      (cond
+	       ((or (not (eq step-type 'same))
+		    (eq paren-pos (point)))
+		(if (and (eq paren-pos (point))
+			 (or
+			  (c-at-bracelist-p paren-pos paren-state)
+			  (not (c-looking-at-statement-block))))
+		    (c-add-syntax 'brace-list-intro nil anchor-point-2)
+		  (c-add-syntax 'statement-block-intro nil)))
+	       ((save-excursion
+		  (goto-char paren-pos)
+		  (setq inexpr (c-looking-at-inexpr-block
+				(c-safe-position containing-sexp paren-state)
+				containing-sexp)))
+		(c-add-syntax (if (eq (car inexpr) 'inlambda)
+				  'defun-block-intro
+				'statement-block-intro)
+			      nil))
+	       ((looking-at c-other-decl-block-key)
+		(c-add-syntax
+		 (cdr (assoc (match-string 1)
+			     c-other-decl-block-key-in-symbols-alist))
+		 (max (c-point 'boi paren-pos) (point))))
+	       ((c-at-enum-brace paren-pos)
+		(c-add-syntax 'enum-intro nil anchor-point-2))
+	       ((c-at-bracelist-p paren-pos paren-state)
+		(if (save-excursion
 		      (goto-char paren-pos)
-		      (setq inexpr (c-looking-at-inexpr-block
-				    (c-safe-position containing-sexp paren-state)
-				    containing-sexp)))
-		    (c-add-syntax (if (eq (car inexpr) 'inlambda)
-				      'defun-block-intro
-				    'statement-block-intro)
-				  nil))
-		   ((looking-at c-other-decl-block-key)
-		    (c-add-syntax
-		     (cdr (assoc (match-string 1)
-				 c-other-decl-block-key-in-symbols-alist))
-		     (max (c-point 'boi paren-pos) (point))))
-		   ((c-inside-bracelist-p paren-pos paren-state nil)
-		    (if (save-excursion
-			  (goto-char paren-pos)
-			  (c-looking-at-statement-block))
-			(c-add-syntax 'defun-block-intro nil)
-		      (c-add-syntax 'brace-list-intro nil)))
-		   ((save-excursion
-		      (goto-char paren-pos)
-		      (setq bspec (c-looking-at-or-maybe-in-bracelist
-				   containing-sexp containing-sexp))
+		      (c-looking-at-statement-block))
+		    (c-add-syntax 'defun-block-intro nil)
+		  (c-add-syntax 'brace-list-intro nil anchor-point-2)))
+	       ((save-excursion
+		  (goto-char paren-pos)
+		  (setq bspec (c-looking-at-or-maybe-in-bracelist
+			       containing-sexp containing-sexp))
+		  (or (and (eq bspec t)
+			   (not (c-looking-at-statement-block)))
 		      (and (consp bspec)
-			   (eq (cdr bspec) 'in-paren)))
-		    (c-add-syntax 'brace-list-intro (car bspec)))
-		   (t (c-add-syntax 'defun-block-intro nil))))
+			   (eq (cdr bspec) 'in-paren))))
+		(c-add-syntax 'brace-list-intro (car-safe bspec)
+			      anchor-point-2))
+	       (t (c-add-syntax 'defun-block-intro nil))))
 
-	      (c-add-syntax 'statement-block-intro nil)))
+	    (setq anchor-point-2 containing-sexp))
 
 	  (if (= paren-pos boi)
 	      ;; Always done if the open brace was at boi.  The
@@ -13640,7 +14546,8 @@ comment at the start of cc-engine.el for more info."
 (defun c-add-class-syntax (symbol
 			   containing-decl-open
 			   containing-decl-start
-			   containing-decl-kwd)
+			   containing-decl-kwd
+			   &rest args)
   ;; The inclass and class-close syntactic symbols are added in
   ;; several places and some work is needed to fix everything.
   ;; Therefore it's collected here.
@@ -13655,7 +14562,7 @@ comment at the start of cc-engine.el for more info."
     ;; Ought to use `c-add-stmt-syntax' instead of backing up to boi
     ;; here, but we have to do like this for compatibility.
     (back-to-indentation)
-    (c-add-syntax symbol (point))
+    (apply #'c-add-syntax symbol (point) args)
     (if (and (c-keyword-member containing-decl-kwd
 			       'c-inexpr-class-kwds)
 	     (/= containing-decl-start (c-point 'boi containing-decl-start)))
@@ -13679,7 +14586,7 @@ comment at the start of cc-engine.el for more info."
 
     (cond
      ;; (CASE A removed.)
-     ;; CASE B: open braces for class or brace-lists
+     ;; CASE B: open braces for class, enum or brace-lists
      ((setq special-brace-list
 	    (or (and c-special-brace-lists
 		     (c-looking-at-special-brace-list))
@@ -13689,15 +14596,19 @@ comment at the start of cc-engine.el for more info."
        ;; CASE B.1: class-open
        ((save-excursion
 	  (and (eq (char-after) ?{)
-	       (c-looking-at-decl-block t)
+	       (setq placeholder (c-looking-at-decl-block t))
 	       (setq beg-of-same-or-containing-stmt (point))))
-	(c-add-syntax 'class-open beg-of-same-or-containing-stmt))
+	(c-add-syntax 'class-open beg-of-same-or-containing-stmt
+		      (c-point 'boi placeholder)))
+
+       ;; CASE B.6: enum-open.
+       ((setq placeholder (c-at-enum-brace))
+	(c-add-syntax 'enum-open placeholder))
 
        ;; CASE B.2: brace-list-open
        ((or (consp special-brace-list)
-	    (c-inside-bracelist-p (point)
-				  (cons containing-sexp paren-state)
-				  nil))
+	    (c-at-bracelist-p (point)
+				  (cons containing-sexp paren-state)))
 	;; The most semantically accurate symbol here is
 	;; brace-list-open, but we normally report it simply as a
 	;; statement-cont.  The reason is that one normally adjusts
@@ -13856,7 +14767,7 @@ comment at the start of cc-engine.el for more info."
 	 literal char-before-ip before-ws-ip char-after-ip macro-start
 	 in-macro-expr c-syntactic-context placeholder
 	 step-type tmpsymbol keyword injava-inher special-brace-list tmp-pos
-	 tmp-pos2 containing-<
+	 tmp-pos2 containing-< tmp constraint-detail enum-pos
 	 ;; The following record some positions for the containing
 	 ;; declaration block if we're directly within one:
 	 ;; `containing-decl-open' is the position of the open
@@ -13992,13 +14903,13 @@ comment at the start of cc-engine.el for more info."
 	(setq macro-start nil))
 
        ;; CASE 11: an else clause?
-       ((looking-at "else\\>[^_]")
+       ((looking-at "else\\_>")
 	(c-beginning-of-statement-1 containing-sexp)
 	(c-add-stmt-syntax 'else-clause nil t
 			   containing-sexp paren-state))
 
        ;; CASE 12: while closure of a do/while construct?
-       ((and (looking-at "while\\>[^_]")
+       ((and (looking-at "while\\_>")
 	     (save-excursion
 	       (prog1 (eq (c-beginning-of-statement-1 containing-sexp)
 			  'beginning)
@@ -14012,9 +14923,9 @@ comment at the start of cc-engine.el for more info."
        ;; after every try, catch and finally.
        ((save-excursion
 	  (and (cond ((c-major-mode-is 'c++-mode)
-		      (looking-at "catch\\>[^_]"))
+		      (looking-at "catch\\_>"))
 		     ((c-major-mode-is 'java-mode)
-		      (looking-at "\\(catch\\|finally\\)\\>[^_]")))
+		      (looking-at "\\(catch\\|finally\\)\\_>")))
 	       (and (c-safe (c-backward-syntactic-ws)
 			    (c-backward-sexp)
 			    t)
@@ -14025,7 +14936,7 @@ comment at the start of cc-engine.el for more info."
 		    (if (eq (char-after) ?\()
 			(c-safe (c-backward-sexp) t)
 		      t))
-	       (looking-at "\\(try\\|catch\\)\\>[^_]")
+	       (looking-at "\\(try\\|catch\\)\\_>")
 	       (setq placeholder (point))))
 	(goto-char placeholder)
 	(c-add-stmt-syntax 'catch-clause nil t
@@ -14146,7 +15057,7 @@ comment at the start of cc-engine.el for more info."
 	       (save-excursion
 		 (setq tmpsymbol
 		       (if (and (eq (c-beginning-of-statement-1 lim) 'up)
-				(looking-at "switch\\>[^_]"))
+				(looking-at "switch\\_>"))
 			   ;; If the surrounding statement is a switch then
 			   ;; let's analyze all labels as switch labels, so
 			   ;; that they get lined up consistently.
@@ -14186,7 +15097,10 @@ comment at the start of cc-engine.el for more info."
 			    'lambda-intro-cont)))
 	(goto-char (cdr placeholder))
 	(back-to-indentation)
-	(c-add-stmt-syntax tmpsymbol nil t
+	(c-add-stmt-syntax tmpsymbol
+			   (and (eq tmpsymbol 'class-open)
+				(list (point)))
+			   t
 			   (c-most-enclosing-brace state-cache (point))
 			   paren-state)
 	(unless (eq (point) (cdr placeholder))
@@ -14229,17 +15143,18 @@ comment at the start of cc-engine.el for more info."
 	      (goto-char indent-point)
 	      (skip-chars-forward " \t")
 	      (and (eq (char-after) ?{)
-		   (c-looking-at-decl-block t)
+		   (setq tmp-pos (c-looking-at-decl-block t))
 		   (setq placeholder (point))))
-	    (c-add-syntax 'class-open placeholder))
+	    (c-add-syntax 'class-open placeholder
+			  (c-point 'boi tmp-pos)))
 
-	   ;; CASE 5A.3: brace list open
+	   ;; CASE 5A.3: brace-list/enum open
 	   ((save-excursion
 	      (goto-char indent-point)
 	      (skip-chars-forward " \t")
 	      (cond
-	       ((c-backward-over-enum-header)
-		(setq placeholder (c-point 'boi)))
+	       ((setq enum-pos (c-at-enum-brace))
+		(setq placeholder (c-point 'boi enum-pos)))
 	       ((consp (setq placeholder
 			     (c-looking-at-or-maybe-in-bracelist
 			      containing-sexp lim)))
@@ -14259,7 +15174,8 @@ comment at the start of cc-engine.el for more info."
 		(progn
 		  (c-beginning-of-statement-1 lim)
 		  (c-add-syntax 'topmost-intro-cont (c-point 'boi)))
-	      (c-add-syntax 'brace-list-open placeholder)))
+	      (c-add-syntax (if enum-pos 'enum-open 'brace-list-open)
+			    placeholder)))
 
 	   ;; CASE 5A.4: inline defun open
 	   ((and containing-decl-open
@@ -14270,6 +15186,32 @@ comment at the start of cc-engine.el for more info."
 				containing-decl-open
 				containing-decl-start
 				containing-decl-kwd))
+
+	   ;; CASE 5A.7: "defun" open in a requires expression.
+	   ((save-excursion
+	      (goto-char indent-point)
+	      (c-backward-syntactic-ws lim)
+	      (and (or (not (eq (char-before) ?\)))
+		       (c-go-list-backward nil lim))
+		   (progn (c-backward-syntactic-ws lim)
+			  (zerop (c-backward-token-2 nil nil lim)))
+		   (looking-at c-fun-name-substitute-key)
+		   (setq placeholder (point))))
+	    (goto-char placeholder)
+	    (back-to-indentation)
+	    (c-add-syntax 'defun-open (point)))
+
+	   ;; CASE 5A.6: "defun" open in concept.
+	   ;; ((save-excursion
+	   ;;    (goto-char indent-point)
+	   ;;    (skip-chars-forward " \t")
+	   ;;    (and (eq (char-after) ?{)
+	   ;; 	   (eq (c-beginning-of-statement-1 lim) 'same)
+	   ;; 	   (setq placeholder
+	   ;; 		 (cdr (c-looking-at-concept indent-point)))))
+	   ;;  (goto-char placeholder)
+	   ;;  (back-to-indentation)
+	   ;;  (c-add-syntax 'defun-open (point)))
 
 	   ;; CASE 5A.5: ordinary defun open
 	   (t
@@ -14410,7 +15352,7 @@ comment at the start of cc-engine.el for more info."
 	    (let ((where (cdr injava-inher))
 		  (cont (car injava-inher)))
 	      (goto-char where)
-	      (cond ((looking-at "throws\\>[^_]")
+	      (cond ((looking-at "throws\\_>")
 		     (c-add-syntax 'func-decl-cont
 				   (progn (c-beginning-of-statement-1 lim)
 					  (c-point 'boi))))
@@ -14441,10 +15383,35 @@ comment at the start of cc-engine.el for more info."
 	   nil nil
 	   containing-sexp paren-state))
 
+	 ;; CASE 5F: Close of a non-class declaration level block.
+	 ((and (eq char-after-ip ?})
+	       (c-keyword-member containing-decl-kwd
+				 'c-other-block-decl-kwds))
+	  ;; This is inconsistent: Should use `containing-decl-open'
+	  ;; here if it's at boi, like in case 5J.
+	  (goto-char containing-decl-start)
+	  (c-add-stmt-syntax
+	   (if (string-equal (symbol-name containing-decl-kwd) "extern")
+	       ;; Special case for compatibility with the
+	       ;; extern-lang syntactic symbols.
+	       'extern-lang-close
+	     (intern (concat (symbol-name containing-decl-kwd)
+			     "-close")))
+	   nil t
+	   (c-most-enclosing-brace paren-state (point))
+	   paren-state))
+
+	   ;; CASE 5T: Continuation of a concept clause.
+	 ((save-excursion
+	    (and (eq (c-beginning-of-statement-1 nil t) 'same)
+		 (setq tmp (c-looking-at-concept indent-point))))
+	  (c-add-syntax 'constraint-cont (car tmp)))
+
 	 ;; CASE 5D: this could be a top-level initialization, a
 	 ;; member init list continuation, or a template argument
 	 ;; list continuation.
 	 ((save-excursion
+	    (setq constraint-detail (c-in-requires-or-at-end-of-clause))
 	    ;; Note: We use the fact that lim is always after any
 	    ;; preceding brace sexp.
 	    (if c-recognize-<>-arglists
@@ -14474,8 +15441,9 @@ comment at the start of cc-engine.el for more info."
 	      ;; clause - we assume only C++ needs it.
 	      (c-syntactic-skip-backward "^;,=" lim t))
 	    (setq placeholder (point))
-	    (and (memq (char-before) '(?, ?= ?<))
-		 (not (c-crosses-statement-barrier-p (point) indent-point))))
+	    (or constraint-detail
+		(and (memq (char-before) '(?, ?= ?<))
+		     (not (c-crosses-statement-barrier-p (point) indent-point)))))
 	  (cond
 
 	   ;; CASE 5D.6: Something like C++11's "using foo = <type-exp>"
@@ -14493,8 +15461,7 @@ comment at the start of cc-engine.el for more info."
 			  (c-on-identifier))
 		       (setq placeholder preserve-point)))))
 	    (c-add-syntax
-	     'statement-cont placeholder)
-		   )
+	     'statement-cont placeholder))
 
 	   ;; CASE 5D.3: perhaps a template list continuation?
 	   ((and (c-major-mode-is 'c++-mode)
@@ -14524,7 +15491,7 @@ comment at the start of cc-engine.el for more info."
 		 (save-excursion
 		   (c-beginning-of-statement-1 lim)
 		   (setq placeholder (point))
-		   (if (looking-at "static\\>[^_]")
+		   (if (looking-at "static\\_>")
 		       (c-forward-token-2 1 nil indent-point))
 		   (and (looking-at c-class-key)
 			(zerop (c-forward-token-2 2 nil indent-point))
@@ -14544,21 +15511,10 @@ comment at the start of cc-engine.el for more info."
 
 	   ;; CASE 5D.7: Continuation of a "concept foo =" line in C++20 (or
 	   ;; similar).
-	   ((and c-equals-nontype-decl-key
-		 (save-excursion
-		   (prog1
-		       (and (zerop (c-backward-token-2 1 nil lim))
-			    (looking-at c-operator-re)
-			    (equal (match-string 0) "=")
-			    (zerop (c-backward-token-2 1 nil lim))
-			    (looking-at c-symbol-start)
-			    (not (looking-at c-keywords-regexp))
-			    (zerop (c-backward-token-2 1 nil lim))
-			    (looking-at c-equals-nontype-decl-key)
-			    (eq (c-beginning-of-statement-1 lim) 'same))
-		     (setq placeholder (point)))))
-	    (goto-char placeholder)
-	    (c-add-stmt-syntax 'topmost-intro-cont nil nil containing-sexp
+	   ((and constraint-detail
+		 (not (eq (cdr constraint-detail) 'expression)))
+	    (goto-char (car constraint-detail))
+	    (c-add-stmt-syntax 'constraint-cont nil nil containing-sexp
 			       paren-state))
 
 	   ;; CASE 5D.5: Continuation of the "expression part" of a
@@ -14573,43 +15529,47 @@ comment at the start of cc-engine.el for more info."
 			(< (point) placeholder)))
 	    (c-add-stmt-syntax
 	     (cond
-	      ((eq (point) placeholder) 'statement) ; unrecognized construct
+	      ((eq (point) placeholder)
+	       (setq placeholder nil)
+	       'statement)  ; unrecognized construct
 	      ;; A preceding comma at the top level means that a
 	      ;; new variable declaration starts here.  Use
 	      ;; topmost-intro-cont for it, for consistency with
 	      ;; the first variable declaration.  C.f. case 5N.
-	      ((eq char-before-ip ?,) 'topmost-intro-cont)
-	      (t 'statement-cont))
-	     nil nil containing-sexp paren-state))
-	   ))
-
-	 ;; CASE 5F: Close of a non-class declaration level block.
-	 ((and (eq char-after-ip ?})
-	       (c-keyword-member containing-decl-kwd
-				 'c-other-block-decl-kwds))
-	  ;; This is inconsistent: Should use `containing-decl-open'
-	  ;; here if it's at boi, like in case 5J.
-	  (goto-char containing-decl-start)
-	  (c-add-stmt-syntax
-	   (if (string-equal (symbol-name containing-decl-kwd) "extern")
-	       ;; Special case for compatibility with the
-	       ;; extern-lang syntactic symbols.
-	       'extern-lang-close
-	     (intern (concat (symbol-name containing-decl-kwd)
-			     "-close")))
-	   nil t
-	   (c-most-enclosing-brace paren-state (point))
-	   paren-state))
+	      ((eq char-before-ip ?,)
+	       (if (save-excursion
+		     (and
+		      containing-sexp
+		      (progn (goto-char containing-sexp) t)
+		      (eq (char-after) ?{)
+		      (setq placeholder (point))
+		      (eq (c-beginning-of-statement-1
+			   (or (c-most-enclosing-brace paren-state)
+			       (c-determine-limit 500)))
+			  'same)
+		      (looking-at c-class-key)))
+		   'class-field-cont
+		 (setq placeholder nil)
+		 'topmost-intro-cont))
+	      (t
+	       (setq placeholder nil)
+	       'statement-cont))
+	     (and placeholder (list placeholder))
+	     nil containing-sexp paren-state))))
 
 	 ;; CASE 5G: we are looking at the brace which closes the
 	 ;; enclosing nested class decl
 	 ((and containing-sexp
 	       (eq char-after-ip ?})
 	       (eq containing-decl-open containing-sexp))
+	  (save-excursion
+	    (goto-char containing-decl-open)
+	    (setq tmp-pos (c-looking-at-decl-block nil)))
 	  (c-add-class-syntax 'class-close
 			      containing-decl-open
 			      containing-decl-start
-			      containing-decl-kwd))
+			      containing-decl-kwd
+			      (c-point 'boi tmp-pos)))
 
 	 ;; CASE 5H: we could be looking at subsequent knr-argdecls
 	 ((and c-recognize-knr-p
@@ -14678,6 +15638,15 @@ comment at the start of cc-engine.el for more info."
 			     containing-sexp paren-state))
 
 	 ;; NOTE: The point is at the end of the previous token here.
+
+	 ;; CASE 5U: We are just after a requires clause.
+	 ((and (setq placeholder (c-in-requires-or-at-end-of-clause))
+	       (eq (cdr-safe placeholder) t))
+	  (goto-char (car placeholder))
+	  (c-beginning-of-statement-1
+	   (or (c-safe-position (point) paren-state)
+	       (c-determine-limit 1000)))
+	  (c-add-syntax 'topmost-intro-cont (point)))
 
 	 ;; CASE 5J: we are at the topmost level, make
 	 ;; sure we skip back past any access specifiers
@@ -14798,6 +15767,23 @@ comment at the start of cc-engine.el for more info."
 		 (goto-char placeholder)))
 	  (c-add-syntax 'annotation-top-cont (c-point 'boi tmp-pos2)))
 
+	 ;; CASE 5V: Identifier following type inside class braces.
+	 ((save-excursion
+	    (and
+	     containing-sexp
+	     (eq (c-beginning-of-statement-1 containing-sexp nil nil t) 'same)
+	     (setq placeholder (point))
+	     (progn (goto-char containing-sexp) t)
+	     (eq (c-beginning-of-statement-1
+		  (or (c-most-enclosing-brace paren-state)
+		      (c-determine-limit 500)))
+		 'same)
+	     (looking-at c-class-key)
+	     (progn (goto-char placeholder) t)
+	     (eq (car (c-forward-decl-or-cast-1 (1+ containing-sexp) 'top nil))
+		 (c-point 'boi indent-point))))
+	  (c-add-syntax 'class-field-cont placeholder containing-sexp))
+
 	 ;; CASE 5M: we are at a topmost continuation line
 	 (t
 	  (c-beginning-of-statement-1
@@ -14813,7 +15799,63 @@ comment at the start of cc-engine.el for more info."
 	  (c-add-syntax 'topmost-intro-cont (c-point 'boi)))
 	 ))
 
-       ;; (CASE 6 has been removed.)
+       ;; CASE 20: A C++ requires sub-clause.
+       ((and (setq tmp (c-in-requires-or-at-end-of-clause indent-point))
+	     (not (eq (cdr tmp) 'expression))
+	     (setq placeholder (car tmp)))
+	(c-add-syntax
+	 (cond
+	  ((and (eq (char-after containing-sexp) ?\()
+		(> containing-sexp placeholder))
+	   'constraint-cont)
+	  ((eq char-after-ip ?{)
+	   'substatement-open)
+	  (t 'substatement))
+	 (c-point 'boi placeholder)))
+
+       ;; ((Old) CASE 6 has been removed.)
+       ;; CASE 6: line is within a C11 _Generic expression.
+       ((and c-generic-key
+	     (eq (char-after containing-sexp) ?\()
+	     (progn (setq tmp-pos (c-safe-scan-lists
+				   containing-sexp 1 0
+				   (min (+ (point) 2000) (point-max))))
+		    t)
+	     (save-excursion
+	       (and
+		(progn (goto-char containing-sexp)
+		       (zerop (c-backward-token-2)))
+		(looking-at c-generic-key)
+		(progn (goto-char (1+ containing-sexp))
+		       (c-syntactic-re-search-forward
+			"," indent-point 'bound t t))
+		(setq placeholder (point)))))
+	(let ((res (c-syntactic-re-search-forward
+		    "[,:)]"
+		    (or tmp-pos (min (+ (point) 2000) (point-max)))
+		    'bound t t)))
+	  (cond
+	   ((and res
+		 (eq (char-before) ?\))
+		 (save-excursion
+		   (backward-char)
+		   (c-backward-syntactic-ws indent-point)
+		   (eq (point) indent-point)))
+	    (c-add-stmt-syntax
+	     'arglist-close (list containing-sexp) t
+	     (c-most-enclosing-brace paren-state indent-point) paren-state))
+	   ((or (not res)
+		(eq (char-before) ?\)))
+	    (backward-char)
+	    (c-syntactic-skip-backward "^,:"  containing-sexp t)
+	    (c-add-syntax (if (eq (char-before) ?:)
+			      'statement-case-intro
+			    'case-label)
+			  (1+ containing-sexp)))
+	   (t (c-add-syntax (if (eq (char-before) ?:)
+				'case-label
+			      'statement-case-intro)
+			    (1+ containing-sexp))))))
 
        ;; CASE 7: line is an expression, not a statement.  Most
        ;; likely we are either in a function prototype or a function
@@ -14850,11 +15892,15 @@ comment at the start of cc-engine.el for more info."
 			  (eq (c-beginning-of-statement-1 lim t nil t) 'same)
 			  (looking-at c-opt-inexpr-brace-list-key))))
 	       (progn
-		 (setq placeholder (c-inside-bracelist-p (point)
-							 paren-state
-							 nil))
+		 (setq placeholder
+		       (or (setq enum-pos (c-at-enum-brace))
+			   (c-at-bracelist-p (point)
+					     paren-state)))
 		 (if placeholder
-		     (setq tmpsymbol '(brace-list-open . inexpr-class))
+		     (setq tmpsymbol
+			   `(,(if enum-pos 'enum-open 'brace-list-open)
+			     . inexpr-class)
+			   )
 		   (setq tmpsymbol '(block-open . inexpr-statement)
 			 placeholder
 			 (cdr-safe (c-looking-at-inexpr-block
@@ -14895,7 +15941,7 @@ comment at the start of cc-engine.el for more info."
 	 ((progn
 	    (goto-char containing-sexp)
 	    (and (c-safe (c-forward-sexp -1) t)
-		 (looking-at "\\<for\\>[^_]")))
+		 (looking-at "\\_<for\\_>")))
 	  (goto-char (1+ containing-sexp))
 	  (c-forward-syntactic-ws indent-point)
 	  (if (eq char-before-ip ?\;)
@@ -14969,16 +16015,19 @@ comment at the start of cc-engine.el for more info."
 	  (c-add-syntax 'inher-cont (point))
 	  )))
 
-       ;; CASE 9: we are inside a brace-list
+       ;; CASE 9: we are inside a brace-list or enum.
        ((and (not (c-major-mode-is 'awk-mode))  ; Maybe this isn't needed (ACM, 2002/3/29)
 	     (setq special-brace-list
 		   (or (and c-special-brace-lists ;;;; ALWAYS NIL FOR AWK!!
 			    (save-excursion
 			      (goto-char containing-sexp)
 			      (c-looking-at-special-brace-list)))
-		       (c-inside-bracelist-p containing-sexp paren-state t))))
+		       (setq enum-pos (c-at-enum-brace containing-sexp))
+		       (c-at-bracelist-p containing-sexp paren-state)
+		       (save-excursion
+			 (goto-char containing-sexp)
+			 (not (c-looking-at-statement-block))))))
 	(cond
-
 	 ;; CASE 9A: In the middle of a special brace list opener.
 	 ((and (consp special-brace-list)
 	       (save-excursion
@@ -15004,7 +16053,7 @@ comment at the start of cc-engine.el for more info."
 		     (c-forward-noise-clause))))
 	    (c-add-syntax 'brace-list-open (c-point 'boi))))
 
-	 ;; CASE 9B: brace-list-close brace
+	 ;; CASE 9B: brace-list-close/enum-close brace
 	 ((if (consp special-brace-list)
 	      ;; Check special brace list closer.
 	      (progn
@@ -15025,15 +16074,27 @@ comment at the start of cc-engine.el for more info."
 		 (c-safe (goto-char (c-up-list-backward (point))) t)
 		 (= (point) containing-sexp)))
 	  (if (eq (point) (c-point 'boi))
-	      (c-add-syntax 'brace-list-close (point))
+	      (c-add-syntax (if enum-pos 'enum-close 'brace-list-close)
+			    (point))
 	    (setq lim (or (save-excursion
 			    (and
 			     (c-back-over-member-initializers
 			      (c-determine-limit 1000))
 			     (point)))
 			  (c-most-enclosing-brace state-cache (point))))
-	    (c-beginning-of-statement-1 lim nil nil t)
-	    (c-add-stmt-syntax 'brace-list-close nil t lim paren-state)))
+	    (save-excursion
+	      (setq placeholder
+		    (and (zerop (c-backward-token-2))
+			 (looking-at "=\\([^=]\\|$\\)")
+			 (zerop (c-backward-token-2))
+			 (looking-at c-symbol-key)
+			 (not (looking-at c-keywords-regexp))
+			 (point))))
+	    (if placeholder
+		(goto-char placeholder)
+	      (c-beginning-of-statement-1 lim nil nil t))
+	    (c-add-stmt-syntax (if enum-pos 'enum-close 'brace-list-close)
+			       nil t lim paren-state)))
 
 	 (t
 	  ;; Prepare for the rest of the cases below by going back to the
@@ -15053,13 +16114,14 @@ comment at the start of cc-engine.el for more info."
 	      (c-skip-ws-forward indent-point)))
 	  (cond
 
-	   ;; CASE 9C: we're looking at the first line in a brace-list
+	   ;; CASE 9C: we're looking at the first line in a brace-list/enum
 	   ((= (point) indent-point)
 	    (if (consp special-brace-list)
 		(goto-char (car (car special-brace-list)))
 	      (goto-char containing-sexp))
 	    (if (eq (point) (c-point 'boi))
-		(c-add-syntax 'brace-list-intro (point))
+		(c-add-syntax (if enum-pos 'enum-intro 'brace-list-intro)
+			      (point) containing-sexp)
 	      (setq lim (or (save-excursion
 			      (and
 			       (c-back-over-member-initializers
@@ -15067,21 +16129,26 @@ comment at the start of cc-engine.el for more info."
 			       (point)))
 			    (c-most-enclosing-brace state-cache (point))))
 	      (c-beginning-of-statement-1 lim nil nil t)
-	      (c-add-stmt-syntax 'brace-list-intro nil t lim paren-state)))
+	      (c-add-stmt-syntax (if enum-pos 'enum-intro 'brace-list-intro)
+				 (list containing-sexp)
+				 t lim paren-state)))
 
-	   ;; CASE 9D: this is just a later brace-list-entry or
+	   ;; CASE 9D: this is just a later brace-list-entry/enum-entry or
 	   ;; brace-entry-open
-	   (t (if (or (eq char-after-ip ?{)
-		      (and c-special-brace-lists
-			   (save-excursion
-			     (goto-char indent-point)
-			     (c-forward-syntactic-ws (c-point 'eol))
-			     (c-looking-at-special-brace-list))))
-		  (c-add-syntax 'brace-entry-open (point))
-		(c-add-stmt-syntax 'brace-list-entry nil t containing-sexp
-				   paren-state (point))
-		))
-	   ))))
+	   (t (cond
+	       ((or (eq char-after-ip ?{)
+		    (and c-special-brace-lists
+			 (save-excursion
+			   (goto-char indent-point)
+			   (c-forward-syntactic-ws (c-point 'eol))
+			   (c-looking-at-special-brace-list))))
+		(c-add-syntax 'brace-entry-open (point)))
+	       ((eq (c-point 'eol) (1- indent-point))
+		(c-add-stmt-syntax (if enum-pos 'enum-entry 'brace-list-entry)
+				   nil t containing-sexp
+				   paren-state (point)))
+	       (t (c-add-syntax (if enum-pos 'enum-entry 'brace-list-entry)
+				(point)))))))))
 
        ;; CASE 10: A continued statement or top level construct.
        ((and (not (memq char-before-ip '(?\; ?:)))
@@ -15153,6 +16220,19 @@ comment at the start of cc-engine.el for more info."
 		(looking-at c-other-decl-block-key))
 	      (c-add-syntax 'defun-close (point))
 	    (c-add-syntax 'inline-close (point))))
+
+	 ;; CASE 16G: Do we have the closing brace of a "requires" clause
+	 ;; of a C++20 "concept"?
+	 ((save-excursion
+	    (c-backward-syntactic-ws lim)
+	    (and (or (not (eq (char-before) ?\)))
+		     (c-go-list-backward nil lim))
+		 (progn (c-backward-syntactic-ws lim)
+			(zerop (c-backward-token-2 nil nil lim)))
+		 (looking-at c-fun-name-substitute-key)))
+	  (goto-char containing-sexp)
+	  (back-to-indentation)
+	  (c-add-stmt-syntax 'defun-close nil t lim paren-state))
 
 	 ;; CASE 16F: Can be a defun-close of a function declared
 	 ;; in a statement block, e.g. in Pike or when using gcc
@@ -15304,6 +16384,20 @@ comment at the start of cc-engine.el for more info."
 	  (if (eq char-after-ip ?{)
 	      (c-add-syntax 'block-open)))
 
+	 ;; CASE 17J: first "statement" inside a C++20 requires
+	 ;; "function".
+	 ((save-excursion
+	    (goto-char containing-sexp)
+	    (c-backward-syntactic-ws lim)
+	    (and (or (not (eq (char-before) ?\)))
+		     (c-go-list-backward nil lim))
+		 (progn (c-backward-syntactic-ws lim)
+			(zerop (c-backward-token-2 nil nil lim)))
+		 (looking-at c-fun-name-substitute-key)))
+	  (goto-char containing-sexp)
+	  (back-to-indentation)
+	  (c-add-syntax 'defun-block-intro (point)))
+
 	 ;; CASE 17F: first statement in an inline, or first
 	 ;; statement in a top-level defun. we can tell this is it
 	 ;; if there are no enclosing braces that haven't been
@@ -15426,12 +16520,24 @@ comment at the start of cc-engine.el for more info."
 
 ;; Indentation calculation.
 
+(defvar c-used-syntactic-symbols nil)
+;; The syntactic symbols so far used in a chain of them.
+;; It is used to prevent infinite loops when the OFFSET in `c-evaluate-offset'
+;; is itself a syntactic symbol.
+
 (defun c-evaluate-offset (offset langelem symbol)
-  ;; offset can be a number, a function, a variable, a list, or one of
-  ;; the symbols + or -
+  ;; Evaluate the offset for OFFSET, returning it either as a number,
+  ;; a vector, a symbol (whose value gets used), or nil.
+  ;; OFFSET is a number, a function, a syntactic symbol, a variable, a list,
+  ;; or a symbol such as +, -, etc.
+  ;; LANGELEM is the original language element for which this function is
+  ;; being called.
+  ;; SYMBOL is the syntactic symbol, used mainly for error messages.
   ;;
   ;; This function might do hidden buffer changes.
-  (let ((res
+  (let*
+      (offset1
+       (res
 	 (cond
 	  ((numberp offset) offset)
 	  ((vectorp offset) offset)
@@ -15450,6 +16556,15 @@ comment at the start of cc-engine.el for more info."
 		     (cons (c-langelem-sym langelem)
 			   (c-langelem-pos langelem)))
 	    langelem symbol))
+
+	  ((setq offset1 (assq offset c-offsets-alist))
+	   (when (memq offset c-used-syntactic-symbols)
+	     (error "Error evaluating offset %S for %s: \
+Infinite loop of syntactic symbols: %S."
+		    offset symbol c-used-syntactic-symbols))
+	   (let ((c-used-syntactic-symbols
+		  (cons symbol c-used-syntactic-symbols)))
+	     (c-evaluate-offset (cdr-safe offset1) langelem offset)))
 
 	  ((listp offset)
 	   (cond

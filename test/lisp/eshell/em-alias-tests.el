@@ -1,6 +1,6 @@
 ;;; em-alias-tests.el --- em-alias test suite  -*- lexical-binding:t -*-
 
-;; Copyright (C) 2022-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2022-2026 Free Software Foundation, Inc.
 
 ;; This file is part of GNU Emacs.
 
@@ -24,14 +24,13 @@
 ;;; Code:
 
 (require 'ert)
+(require 'ert-x)
 (require 'esh-mode)
 (require 'eshell)
 (require 'em-alias)
 
 (require 'eshell-tests-helpers
-         (expand-file-name "eshell-tests-helpers"
-                           (file-name-directory (or load-file-name
-                                                    default-directory))))
+         (ert-resource-file "eshell-tests-helpers"))
 ;;; Tests:
 
 (ert-deftest em-alias-test/simple-alias ()
@@ -72,6 +71,15 @@
    (eshell-match-command-output "show-all-args a" "a\n")
    (eshell-match-command-output "show-all-args a b c" "a\nb\nc\n")))
 
+(ert-deftest em-alias-test/alias-all-args-var-splice ()
+  "Test alias with splicing the $* variable"
+  (with-temp-eshell
+   (eshell-insert-command "alias show-all-args 'echo args: $@*'")
+   (eshell-match-command-output "show-all-args" "args:\n")
+   (eshell-match-command-output "show-all-args a" "(\"args:\" \"a\")\n")
+   (eshell-match-command-output "show-all-args a b c"
+                                "(\"args:\" \"a\" \"b\" \"c\")\n")))
+
 (ert-deftest em-alias-test/alias-all-args-var-indices ()
   "Test alias with the $* variable using indices"
   (with-temp-eshell
@@ -83,5 +91,41 @@
   (with-temp-eshell
    (eshell-insert-command "alias add-funny-pair '+ $*[0][: 0] $*[1][: 1]'")
    (eshell-match-command-output "add-funny-pair 1:2 3:4" "5\n")))
+
+(ert-deftest em-alias-test/alias-list-is-sorted ()
+  "Test that the alias list is sorted on insert"
+  (with-temp-eshell
+   (eshell-insert-command "alias aaa 'aaa'")
+   (eshell-insert-command "alias ccc 'ccc'")
+   (eshell-insert-command "alias bbb 'bbb'")
+   (eshell-match-command-output
+    "alias" "alias aaa aaa\nalias bbb bbb\nalias ccc ccc\n")))
+
+(ert-deftest em-alias-test/alias-load-preserves-order ()
+  "Test that loading the alias list from disk preserves the ordering"
+  (let ((aliases (concat "alias aaa echo aaa\n"
+                         "alias ccc echo ccc\n"
+                         "alias bbb echo bbb\n")))
+    (ert-with-temp-file aliasfile
+      (with-temp-buffer
+        (insert aliases)
+        (write-file aliasfile))
+      (with-temp-eshell
+        (setq eshell-aliases-file aliasfile)
+        (eshell-read-aliases-list)
+        (eshell-match-command-output "alias" (regexp-quote aliases))))))
+
+(ert-deftest em-alias-test/alias-save-sorted ()
+  "Test that saving the alias file to disk saves in sorted order"
+  (ert-with-temp-file aliasfile
+    (with-temp-eshell
+      (setq eshell-aliases-file aliasfile)
+      (eshell-insert-command "alias aaa 'aaa'")
+      (eshell-insert-command "alias ccc 'ccc'")
+      (eshell-insert-command "alias bbb 'bbb'")
+      (should (equal (with-temp-buffer
+                       (insert-file-contents aliasfile)
+                       (buffer-string))
+                     "alias aaa aaa\nalias bbb bbb\nalias ccc ccc\n")))))
 
 ;; em-alias-tests.el ends here

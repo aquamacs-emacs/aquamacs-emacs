@@ -1,4 +1,4 @@
-;;; Smart-frame-positioning.el
+;;; Smart-frame-positioning.el  -*- lexical-binding: nil -*-
 ;; Author: David Reitter, david.reitter@gmail.com
 ;; Maintainer: David Reitter
 ;; Keywords: aquamacs frames
@@ -698,7 +698,8 @@ The file is specified in `smart-frame-position-file'."
       (set-buffer (get-buffer-create " *Saved Positions*"))
       (setq buffer-file-coding-system 'utf-8) ;; avoid asking questions
       (delete-region (point-min) (point-max))
-      (princ ";; Saved Frame Positions\n\n" (current-buffer))
+      (princ ";; Saved Frame Positions  -*- lexical-binding: t -*-\n\n"
+	     (current-buffer))
       (let ((print-length nil)
 	    (print-level nil))
 	;; for compatibility with older Aquamacs versions,

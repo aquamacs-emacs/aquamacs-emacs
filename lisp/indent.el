@@ -1,6 +1,6 @@
 ;;; indent.el --- indentation commands for Emacs  -*- lexical-binding:t -*-
 
-;; Copyright (C) 1985, 1995, 2001-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1985, 1995, 2001-2026 Free Software Foundation, Inc.
 
 ;; Maintainer: emacs-devel@gnu.org
 ;; Package: emacs
@@ -190,7 +190,7 @@ prefix argument is ignored."
                      ('nil t)
                      ('eol (eolp))
                      ('word (not (eql 2 syn)))
-                     ('word-or-paren (not (memql syn '(2 4 5))))
+                     ('word-or-paren (not (memq syn '(2 4 5))))
                      ('word-or-paren-or-punct (not (memq syn '(2 4 5 1))))))))
         (completion-at-point))
 

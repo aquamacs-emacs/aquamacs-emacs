@@ -1,6 +1,6 @@
 ;;; helper.el --- utility help package supporting help in electric modes  -*- lexical-binding: t; -*-
 
-;; Copyright (C) 1985-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1985-2026 Free Software Foundation, Inc.
 
 ;; Author: K. Shane Hartman
 ;; Maintainer: emacs-devel@gnu.org
@@ -40,6 +40,7 @@
 
 
 (defvar-keymap Helper-help-map
+  :prefix t
   "m" #'Helper-describe-mode
   "b" #'Helper-describe-bindings
   "c" #'Helper-describe-key-briefly
@@ -47,8 +48,7 @@
   ;;"f" #'Helper-describe-function
   ;;"v" #'Helper-describe-variable
   "?" #'Helper-help-options
-  (key-description (char-to-string help-char)) #'Helper-help-options)
-(fset 'Helper-help-map Helper-help-map)
+  (help-key) #'Helper-help-options)
 
 (defun Helper-help-scroller ()
   (let ((blurb (or (and (boundp 'Helper-return-blurb)
@@ -80,7 +80,7 @@
 		 (recenter))
                 ((and (or (eq continue 'backspace)
                           (eq continue ?\177))
-                      (zerop (% state 2)))
+                      (evenp state))
 		 (scroll-down))
 		(t (setq continue nil))))))))
 

@@ -1,4 +1,4 @@
-;;; misc-fns.el --- Miscellaneous non-interactive functions.
+;;; misc-fns.el --- Miscellaneous non-interactive functions.  -*- lexical-binding: nil -*-
 ;;
 ;; Filename: misc-fns.el
 ;; Description: Miscellaneous non-interactive functions.

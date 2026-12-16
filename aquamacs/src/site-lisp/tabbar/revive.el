@@ -1,4 +1,4 @@
-;;; revive.el --- Resume Emacs -*- coding: euc-jp -*-
+;;; revive.el --- Resume Emacs -*- lexical-binding: nil; coding: euc-jp -*-
 ;;; (c) 1994-2014 by HIROSE Yuuji [yuuji@gentei.org]
 ;;; (c) 2011-2016 by David Reitter [david.reitter@gmail.com]
 ;;; $Id: revive.el,v 2.23-aquamacs 2016/03/13 08:00:00 davidswelt Exp $

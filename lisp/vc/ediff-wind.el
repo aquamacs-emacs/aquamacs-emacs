@@ -1,6 +1,6 @@
 ;;; ediff-wind.el --- window manipulation utilities  -*- lexical-binding:t -*-
 
-;; Copyright (C) 1994-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1994-2026 Free Software Foundation, Inc.
 
 ;; Author: Michael Kifer <kifer@cs.stonybrook.edu>
 ;; Package: ediff
@@ -53,21 +53,36 @@ frame.
 
 If you don't like any of the two provided functions, write your own one.
 The basic guidelines:
-    1. It should leave the control buffer current and the control window
-       selected.
+    1. It should leave the control buffer current and, if showing,
+       the control window selected if showing these windows.
     2. It should set `ediff-window-A', `ediff-window-B', `ediff-window-C',
        and `ediff-control-window' to contain window objects that display
-       the corresponding buffers.
+       the corresponding buffers or `nil' if the corresponding window
+       is not shown.
     3. It should accept the following arguments:
        buffer-A, buffer-B, buffer-C, control-buffer
        Buffer C may not be used in jobs that compare only two buffers.
 If you plan to do something fancy, take a close look at how the two
-provided functions are written."
+provided functions are written.
+
+Set `ediff-select-control-window-on-setup' to nil to prevent the window
+`ediff-control-window' being selected by ediff after this
+function returns. "
   :type '(choice (const :tag "Choose Automatically" ediff-setup-windows-default)
 		 (const :tag "Multi Frame" ediff-setup-windows-multiframe)
 		 (const :tag "Single Frame" ediff-setup-windows-plain)
 		 (function :tag "Other function"))
   :version "24.3")
+
+(defcustom ediff-floating-control-frame nil
+  "If non-nil, try making the control frame be floating rather than tiled.
+
+If your X window manager makes the Ediff control frame a tiled one,
+set this to a non-nil value, and Emacs will try to make it floating.
+This only has effect on X displays."
+  :type '(choice (const :tag "Control frame floats" t)
+                 (const :tag "Control frame has default WM behavior" nil))
+  :version "30.1")
 
 (ediff-defvar-local ediff-multiframe nil
   "Indicates if we are in a multiframe setup.")
@@ -104,7 +119,8 @@ Used to minimize the need to rearrange windows.")
   "The function used to split the main window between buffer-A and buffer-B.
 You can set it to a horizontal split instead of the default vertical split
 by setting this variable to `split-window-horizontally'.
-You can also have your own function to do fancy splits.
+You can also have your own function to do fancy splits as long as that
+function returns the new window it made.
 This variable has no effect when buffer-A/B are shown in different frames.
 In this case, Ediff will use those frames to display these buffers."
   :type '(choice
@@ -116,7 +132,8 @@ In this case, Ediff will use those frames to display these buffers."
   "The function used to split the main window between buffer-A and buffer-B.
 You can set it to a vertical split instead of the default horizontal split
 by setting this variable to `split-window-vertically'.
-You can also have your own function to do fancy splits.
+You can also have your own function to do fancy splits as long as that
+function returns the new window it made.
 This variable has no effect when buffer-A/B/C are shown in different frames.
 In this case, Ediff will use those frames to display these buffers."
   :type '(choice
@@ -236,6 +253,16 @@ keyboard input to go into icons."
   :type 'boolean)
 
 ;;; Functions
+
+(defmacro ediff-with-live-window (window &rest body)
+  "Like `with-selected-window' but only if WINDOW is live.
+If WINDOW is not live (or not a window) do nothing and don't evaluate
+BODY, instead returning nil."
+  (declare (indent 1) (debug (form body)))
+  (cl-once-only (window)
+    `(when (window-live-p ,window)
+       (with-selected-window ,window
+         ,@body))))
 
 (defun ediff-get-window-by-clicking (_wind _prev-wind wind-number)
   (let (event)
@@ -374,9 +401,9 @@ keyboard input to go into icons."
     ))
 
 
-;; This function handles all comparison jobs, including 3way jobs
+;; This function handles all comparison jobs, including 3way jobs.
 (defun ediff-setup-windows-plain-compare (buf-A buf-B buf-C control-buffer)
-  ;; skip dedicated and unsplittable frames
+  ;; Skip dedicated and unsplittable frames.
   (ediff-destroy-control-frame control-buffer)
   (let ((window-min-height 1)
         (window-combination-resize t)
@@ -390,34 +417,30 @@ keyboard input to go into icons."
 	    wind-B-start (ediff-overlay-start
 			  (ediff-get-value-according-to-buffer-type
 			   'B  ediff-narrow-bounds))
-	    ;; this lets us have local versions of ediff-split-window-function
+	    ;; This lets us have local versions of ediff-split-window-function.
 	    split-window-function ediff-split-window-function
 	    three-way-comparison ediff-3way-comparison-job))
-    ;; if in minibuffer go somewhere else
-    (if (save-match-data
-	  (string-match "\\*Minibuf-" (buffer-name (window-buffer))))
-	(select-window (next-window nil 'ignore-minibuf)))
+    ;; Replace selected frame's main window by its first live window.
+    (when (or (window-minibuffer-p) (window-parameter nil 'window-side))
+      (catch 'found
+	(walk-window-subtree
+	 (lambda (window)
+	   (select-window window)
+	   (throw 'found t))
+	 (window-main-window))))
     (delete-other-windows)
+
+    ;; Set up wind-A, wind-B and if necessary wind-C.
     (set-window-dedicated-p (selected-window) nil)
-
-    ;; go to the upper window and split it betw A, B, and possibly C
-    (other-window 1)
-    (switch-to-buffer buf-A)
     (setq wind-A (selected-window))
-    (funcall split-window-function)
+    (set-window-buffer wind-A buf-A)
+    (setq wind-B (funcall split-window-function))
+    (set-window-buffer wind-B buf-B)
+    (select-window wind-B)
 
-    (if (eq (selected-window) wind-A)
-	(other-window 1))
-    (switch-to-buffer buf-B)
-    (setq wind-B (selected-window))
-
-    (if three-way-comparison
-	(progn
-	  (funcall split-window-function)
-	  (if (eq (selected-window) wind-B)
-	      (other-window 1))
-	  (switch-to-buffer buf-C)
-	  (setq wind-C (selected-window))))
+    (when three-way-comparison
+      (setq wind-C (funcall split-window-function))
+      (set-window-buffer wind-C buf-C))
 
     (with-current-buffer control-buffer
       (setq ediff-window-A wind-A
@@ -426,17 +449,20 @@ keyboard input to go into icons."
 
     ;; It is unlikely that we will want to implement 3way window comparison.
     ;; So, only buffers A and B are used here.
-    (if ediff-windows-job
-	(progn
-	  (set-window-start wind-A wind-A-start)
-	  (set-window-start wind-B wind-B-start)))
+    (when ediff-windows-job
+      (set-window-start wind-A wind-A-start)
+      (set-window-start wind-B wind-B-start))
 
-    (select-window (display-buffer-in-direction
-                    control-buffer
-                    '((direction . bottom))))
-    (ediff-setup-control-buffer control-buffer)
-    ))
-
+    ;; Do not call 'display-buffer-in-direction' directly (Bug#80809).
+    ;; If making a new window fails, reuse an existing one.
+    (pop-to-buffer
+     control-buffer
+     '(display-buffer-in-direction
+       ;; Don't let 'display-buffer' put the control buffer into a new
+       ;; frame - ‘ediff-cleanup-mess’ can't handle it (if you insist,
+       ;; run 'quit-restore-window' instead of 'delete-window' there).
+       . ((direction . bottom) (pop-up-frames . nil))))
+    (ediff-setup-control-buffer control-buffer)))
 
 ;; dispatch an appropriate window setup function
 (defun ediff-setup-windows-multiframe (buf-A buf-B buf-C control-buf)
@@ -873,6 +899,19 @@ Create a new splittable frame if none is found."
     (not (ediff-frame-has-dedicated-windows (window-frame wind)))
     )))
 
+(defvar x-fast-protocol-requests)
+(declare-function x-change-window-property "xfns.c")
+
+(defun ediff-frame-make-utility (frame)
+  (let ((x-fast-protocol-requests t))
+    (x-change-window-property
+     "_NET_WM_WINDOW_TYPE" '("_NET_WM_WINDOW_TYPE_UTILITY")
+     frame "ATOM" 32 t)
+    (x-change-window-property
+     "WM_TRANSIENT_FOR"
+     (list (string-to-number (frame-parameter nil 'window-id)))
+     frame "WINDOW" 32 t)))
+
 ;; Prepare or refresh control frame
 (defun ediff-setup-control-frame (ctl-buffer designated-minibuffer-frame)
   (let ((window-min-height 1)
@@ -948,6 +987,8 @@ Create a new splittable frame if none is found."
     (goto-char (point-min))
 
     (modify-frame-parameters ctl-frame adjusted-parameters)
+    (when (and ediff-floating-control-frame (eq (window-system ctl-frame) 'x))
+      (ediff-frame-make-utility ctl-frame))
     (make-frame-visible ctl-frame)
 
     ;; This works around a bug in 19.25 and earlier.  There, if frame gets

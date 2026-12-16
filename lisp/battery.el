@@ -1,6 +1,6 @@
 ;;; battery.el --- display battery status information  -*- lexical-binding:t -*-
 
-;; Copyright (C) 1997-1998, 2000-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1997-1998, 2000-2026 Free Software Foundation, Inc.
 
 ;; Author: Ralph Schleicher <rs@ralph-schleicher.de>
 ;; Maintainer: emacs-devel@gnu.org
@@ -29,9 +29,11 @@
 ;; - The `/sys/class/power_supply/' files of Linux >= 2.6.39.
 ;; - The `/proc/acpi/' directory structure of Linux 2.4.20 and 2.6.
 ;; - The `/proc/apm' file format of Linux version 1.3.58 or newer.
+;; - The Haiku ACPI battery driver.
 ;; - BSD by using the `apm' program.
 ;; - Darwin (macOS) by using the `pmset' program.
 ;; - Windows via the GetSystemPowerStatus API call.
+;; - Android via the BatteryManager APIs.
 
 ;;; Code:
 
@@ -106,6 +108,12 @@ Value does not include \".\" or \"..\"."
               (file-readable-p "/proc/")
               (file-readable-p "/proc/apm"))
          #'battery-linux-proc-apm)
+        ;; Now try the Android battery status function.
+        ;; Note that even though the Linux kernel APIs are sometimes
+        ;; available on Android, they are badly implemented by Android
+        ;; kernels, so avoid using those.
+        ((fboundp 'android-query-battery)
+         #'battery-android)
 	((and (eq system-type 'berkeley-unix)
 	      (file-executable-p "/usr/sbin/apm"))
 	 #'battery-bsd-apm)
@@ -128,7 +136,13 @@ Its cons cells are of the form
     (CONVERSION . REPLACEMENT-TEXT)
 
 CONVERSION is the character code of a \"conversion specification\"
-introduced by a `%' character in a control string."
+introduced by a `%' character in a control string.  See the
+documentation of `battery-echo-area-format' for supported conversion
+specifications and the format used by `battery' to show battery
+status in the echo area.
+
+The default value of the function is determined at startup, and depends
+on the battery-related services available on the system."
   :version "28.1"
   :type '(choice (const nil) function))
 
@@ -193,8 +207,14 @@ The full `format-spec' formatting syntax is supported."
   :type '(choice string (const nil)))
 
 (defcustom battery-update-interval 60
-  "Seconds after which the battery status will be updated."
-  :type 'integer)
+  "Seconds after which the battery status will be updated.
+A value of nil means do not poll for battery status changes.
+This can be useful when `battery-status-function' is set to
+`battery-upower' and `battery-upower-subscribe' is non-nil, in
+which case D-Bus automatically signals battery status changes."
+  :version "31.1"
+  :type '(choice (const :tag "Never" nil)
+                 (integer :tag "Number of seconds")))
 
 (defcustom battery-load-low 25
   "Upper bound of low battery load percentage.
@@ -291,8 +311,9 @@ trigger actions based on battery-related events."
         (and (eq battery-status-function #'battery-upower)
              battery-upower-subscribe
              (battery--upower-subscribe))
-	(setq battery-update-timer (run-at-time nil battery-update-interval
-                                                #'battery-update-handler))
+        (when battery-update-interval
+          (setq battery-update-timer (run-at-time nil battery-update-interval
+                                                  #'battery-update-handler)))
 	(battery-update))
     (message "Battery status not available")
     (setq display-battery-mode nil)))
@@ -477,19 +498,19 @@ The following %-sequences are provided:
           (when (re-search-forward (rx "design capacity:" (+ space)
                                        battery--acpi-capacity eol)
 				   nil t)
-	    (cl-incf design-capacity (string-to-number (match-string 1))))
+            (incf design-capacity (string-to-number (match-string 1))))
           (when (re-search-forward (rx "last full capacity:" (+ space)
                                        battery--acpi-capacity eol)
 				   nil t)
-	    (cl-incf last-full-capacity (string-to-number (match-string 1))))
+            (incf last-full-capacity (string-to-number (match-string 1))))
           (when (re-search-forward (rx "design capacity warning:" (+ space)
                                        battery--acpi-capacity eol)
                                    nil t)
-	    (cl-incf warn (string-to-number (match-string 1))))
+            (incf warn (string-to-number (match-string 1))))
           (when (re-search-forward (rx "design capacity low:" (+ space)
                                        battery--acpi-capacity eol)
 				   nil t)
-	    (cl-incf low (string-to-number (match-string 1)))))))
+            (incf low (string-to-number (match-string 1)))))))
     (setq full-capacity (if (> last-full-capacity 0)
 			    last-full-capacity design-capacity))
     (and capacity rate
@@ -579,10 +600,10 @@ The following %-sequences are provided:
 	  (when (re-search-forward
                  "POWER_SUPPLY_\\(CURRENT\\|POWER\\)_NOW=\\([0-9]*\\)$"
                  nil t)
-	    (cl-incf power-now
-		     (* (string-to-number (match-string 2))
-			(if (eq (char-after (match-beginning 1)) ?C)
-			    voltage-now 1))))
+            (incf power-now
+                  (* (string-to-number (match-string 2))
+                     (if (eq (char-after (match-beginning 1)) ?C)
+                         voltage-now 1))))
 	  (goto-char (point-min))
 	  (when (re-search-forward "POWER_SUPPLY_TEMP=\\([0-9]*\\)$" nil t)
 	    (setq temperature (match-string 1)))
@@ -596,10 +617,10 @@ The following %-sequences are provided:
 			(re-search-forward
 			 "POWER_SUPPLY_CHARGE_NOW=\\([0-9]*\\)$" nil t)
 			(setq now-string (match-string 1)))
-		   (cl-incf energy-full (* (string-to-number full-string)
-                                           voltage-now))
-		   (cl-incf energy-now  (* (string-to-number now-string)
-                                           voltage-now)))
+                   (incf energy-full (* (string-to-number full-string)
+                                        voltage-now))
+                   (incf energy-now  (* (string-to-number now-string)
+                                        voltage-now)))
                   ((and (goto-char (point-min))
 			(re-search-forward
 			 "POWER_SUPPLY_ENERGY_FULL=\\([0-9]*\\)$" nil t)
@@ -607,8 +628,8 @@ The following %-sequences are provided:
 			(re-search-forward
 			 "POWER_SUPPLY_ENERGY_NOW=\\([0-9]*\\)$" nil t)
 			(setq now-string (match-string 1)))
-		   (cl-incf energy-full (string-to-number full-string))
-		   (cl-incf energy-now  (string-to-number now-string)))))
+                   (incf energy-full (string-to-number full-string))
+                   (incf energy-now  (string-to-number now-string)))))
 	  (unless (zerop power-now)
 	    (let ((remaining (if (string= charging-state "Discharging")
 				 energy-now
@@ -758,17 +779,37 @@ See URL `https://upower.freedesktop.org/docs/Device.html'.")
 (defconst battery-upower-device-path "/org/freedesktop/UPower/devices"
   "D-Bus object providing `battery-upower-device-interface'.")
 
+(defconst battery-upower-display-device-path
+  "/org/freedesktop/UPower/devices/DisplayDevice"
+  "D-Bus object providing a subset of `battery-upower-device-interface'.
+This is a composite device for displaying a digest of overall state.
+In particular, it is not listed by the EnumerateDevices method.")
+
+(defvar battery-upower-subscribe-properties
+  '(;; `battery-upower-path' properties.
+    "OnBattery"
+    ;; `battery-upower-display-device-path' properties.
+    "State" "Percentage" "IsPresent")
+  "List of UPower device properties to listen for.
+Each value is a string property of `battery-upower-path'
+or `battery-upower-display-device-path'.
+A D-Bus signal that any of them changed results in a `battery-update'.")
+
 (defvar battery--upower-signals nil
   "Handles for UPower signal subscriptions.")
 
 (defun battery--upower-signal-handler (&rest _)
   "Update battery status on receiving a UPower D-Bus signal."
-  (timer-event-handler battery-update-timer))
+  (if battery-update-timer
+      (timer-event-handler battery-update-timer)
+    (battery-update-handler)))
 
 (defun battery--upower-props-changed (_interface changed _invalidated)
-  "Update status when system starts/stops running on battery.
+  "Update status when UPower device properties change.
+Respond only to those in `battery-upower-subscribe-properties'.
 Intended as a UPower PropertiesChanged signal handler."
-  (when (assoc "OnBattery" changed)
+  (when (any (lambda (prop) (assoc prop changed))
+             battery-upower-subscribe-properties)
     (battery--upower-signal-handler)))
 
 (defun battery--upower-unsubscribe ()
@@ -778,8 +819,16 @@ Intended as a UPower PropertiesChanged signal handler."
 
 (defun battery--upower-subscribe ()
   "Subscribe to UPower device change signals."
+  ;; Listen for OnBattery changes.
   (push (dbus-register-signal :system battery-upower-service
                               battery-upower-path
+                              dbus-interface-properties
+                              "PropertiesChanged"
+                              #'battery--upower-props-changed)
+        battery--upower-signals)
+  ;; Listen for DisplayDevice property changes.
+  (push (dbus-register-signal :system battery-upower-service
+                              battery-upower-display-device-path
                               dbus-interface-properties
                               "PropertiesChanged"
                               #'battery--upower-props-changed)
@@ -865,8 +914,10 @@ The following %-sequences are provided:
        ((and (eq type 1) (not (eq line-status 'online)))
         ;; It's a line power device: `online' if currently providing
         ;; power, any other non-nil value if simply present.
-        (setq line-status (if (cdr (assoc "Online" props)) 'online t)))
-       ((and (eq type 2) (cdr (assoc "IsPresent" props)))
+        (setq line-status (or (not (cdr (assoc "Online" props))) 'online)))
+       ((and (eq type 2)
+             (cdr (assoc "PowerSupply" props))
+             (cdr (assoc "IsPresent" props)))
         ;; It's a battery.
         (setq count (1+ count))
         (setq state (battery--upower-state props state))
@@ -937,7 +988,10 @@ The following %-sequences are provided:
 %h Remaining time (to charge or discharge) in hours
 %t Remaining time (to charge or discharge) in the form `h:min'"
   (let* ((os-name (car (split-string
-                        ;; FIXME: Can't we use something like `system-type'?
+                        ;; We cannot use `system-type' because some BSD
+                        ;; systems fall under the 'berkeley-unix umbrella
+                        ;; and we're trying to make the distinction
+                        ;; among them here.
                         (battery--call-process-to-string "uname"))))
          (apm-flag (pcase os-name
                      ("OpenBSD" "mP")
@@ -1070,6 +1124,86 @@ The following %-sequences are provided:
 	  (cons ?h (or hours "N/A"))
 	  (cons ?m (or minutes "N/A"))
 	  (cons ?t (or remaining-time "N/A")))))
+
+
+;;; `BatteryManager' interface for Android.
+
+(declare-function android-query-battery "androidfns.c")
+
+(defun battery-android ()
+  "Get battery status information using Android.
+
+The following %-sequences are provided:
+%c Current capacity (mAh)
+%r Current rate of charge or discharge (mA)
+%L AC line status (verbose).
+%B Battery status (verbose)
+%b Battery status, empty means high, `-' means low,
+  `+' means charging and `?' means unknown.
+%d Temperature (in degrees Celsius)
+%p Battery load percentage.
+%m Remaining time (to charge) in minutes.
+%h Remaining time (to charge) in hours.
+%t Remaining time (to charge) in the form `h:min'."
+  (when-let* ((status (android-query-battery)))
+    (let* ((percentage nil)
+           (capacity nil)
+           (sym-status nil)
+           (symbol nil)
+           (rate nil)
+           (remaining nil)
+           (hours nil)
+           (minutes nil)
+           (temperature nil))
+      ;; Figure out the percentage.
+      (setq percentage (number-to-string (car status)))
+      ;; Figure out the capacity
+      (setq capacity (number-to-string (/ (cadr status) 1000)))
+      ;; Figure out the battery status.
+      (let ((percentage (car status)))
+        (cl-ecase (nth 4 status)
+          (2 (setq sym-status "charging" symbol "+"))
+          (3 (setq sym-status "discharging"
+                   symbol (if (< percentage 15) "-" " ")))
+          (5 (setq sym-status "full" symbol " "))
+          (4 (setq sym-status "not charging"
+                   symbol (if (< percentage 15) "-" " ")))
+          (1 (setq sym-status "unknown" symbol "?"))))
+      ;; Figure out the rate of charge.
+      (setq rate (/ (nth 3 status) 1000))
+      ;; Figure out the remaining time.
+      (let* ((time (nth 5 status))
+             (mins (/ time (* 1000 60)))
+             (hours-left (/ mins 60))
+             (mins (mod mins 60)))
+        (unless (eq time -1)
+          (setq remaining (format "%d:%d" hours-left mins)
+                hours (number-to-string hours-left)
+                minutes (number-to-string mins))))
+      ;; Return the temperature, so long as its value is not downright
+      ;; absurd (as when the sensor is faulty or the battery controller
+      ;; driver does not provide temperature readouts).
+      (unless (or (< (nth 7 status) -1000)
+                  (> (nth 7 status) 1000))
+        (setq temperature (/ (nth 7 status) 10.0)))
+      ;; Return results.
+      (list (cons ?c capacity)
+            (cons ?p percentage)
+            (cons ?r rate)
+            (cons ?B sym-status)
+            (cons ?b symbol)
+            (cons ?m (or minutes "N/A"))
+            (cons ?h (or hours "N/A"))
+            (cons ?t (or remaining "N/A"))
+            (cons ?L (cl-case (nth 6 status)
+                       (0 "off-line")
+                       (1 "on-line")
+                       (2 "on-line (USB)")
+                       (4 "on-line (dock)")
+                       (8 "on-line (wireless)")
+                       (t "unknown")))
+            (cons ?t (/ (or (nth 7 status) 0) 10.0))
+            (cons ?d temperature)))))
 
 
 ;;; Private functions.

@@ -1,10 +1,10 @@
 ;;; page-ext.el --- extended page handling commands  -*- lexical-binding:t -*-
 
-;; Copyright (C) 1990-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1990-2026 Free Software Foundation, Inc.
 
 ;; Author: Robert J. Chassell <bob@gnu.org>
 ;; (according to ack.texi)
-;; Keywords: wp data
+;; Keywords: text data
 
 ;; This file is part of GNU Emacs.
 
@@ -119,8 +119,8 @@
 ;;
 ;;     FSF
 ;;     Free Software Foundation
-;;     51 Franklin Street, Fifth Floor
-;;     Boston, MA 02110-1301  USA.
+;;     31 Milk Street, # 960789
+;;     Boston, MA 02196  USA.
 ;;     (617) 542-5942
 ;;     gnu@gnu.org
 ;;
@@ -464,6 +464,15 @@ contain matches to the regexp.)")
 (defvar-local pages-buffer nil
   "The buffer for which the pages-directory function creates the directory.")
 
+(defvar-local pages-directory-list-all-headers-p nil
+  "Value of argument LIST-ALL-HEADERS-P in last call of `pages-directory'.")
+
+(defvar-local pages-directory-count-lines-p nil
+  "Value of argument COUNT-LINES-P in last call of `pages-directory'.")
+
+(defvar-local pages-directory-regexp nil
+    "Value of argument regexp in last call of `pages-directory'.")
+
 (defvar pages-directory-prefix "*Directory for:"
   "Prefix of name of temporary buffer for pages-directory.")
 
@@ -486,7 +495,7 @@ contain matches to the regexp.)")
 
 (define-obsolete-function-alias 'set-page-delimiter #'pages-set-delimiter "27.1")
 (defun pages-set-delimiter (regexp reset-p &optional interactively)
-  "Set buffer local value of page-delimiter to REGEXP.
+  "Set buffer local value of `page-delimiter' to REGEXP.
 Called interactively with a prefix argument, reset `page-delimiter' to
 its original value.
 
@@ -586,6 +595,9 @@ directory for only the accessible portion of the buffer."
           "==== Pages Directory: use \\<pages-directory-mode-map>\
 \\[pages-directory-goto] to go to page under cursor. ====") "\n")
         (setq pages-buffer pages-target-buffer)
+        (setq pages-directory-list-all-headers-p pages-list-all-headers-p)
+        (setq pages-directory-count-lines-p count-lines-p)
+        (setq pages-directory-regexp regexp)
         (setq pages-pos-list nil))
 
       (if pages-list-all-headers-p
@@ -691,12 +703,20 @@ Used by `pages-directory' function."
       (terpri))
     (end-of-line 1)))
 
+(defun pages-directory-revert-function (_ignore _ignore)
+  "Recreate pages-directory afresh using the arguments from the last creation."
+  (let ((list-all-headers-p pages-directory-list-all-headers-p)
+        (count-lines-p pages-directory-count-lines-p)
+        (regexp pages-directory-regexp))
+    (with-current-buffer pages-buffer
+      (pages-directory list-all-headers-p count-lines-p regexp))))
+
 (define-derived-mode pages-directory-mode special-mode "Pages-Directory"
   "Mode for handling the pages-directory buffer.
 
 Move point to one of the lines in this buffer, then use \\[pages-directory-goto] to go
 to the same line in the pages buffer."
-  )
+  (setq-local revert-buffer-function #'pages-directory-revert-function))
 
 (defun pages-directory-goto (&optional event)
   "Go to the corresponding line in the pages buffer."

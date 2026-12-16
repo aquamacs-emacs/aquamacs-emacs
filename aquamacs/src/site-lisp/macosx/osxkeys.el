@@ -1,4 +1,4 @@
-;; osxkeys.el
+;; osxkeys.el  -*- lexical-binding: nil -*-
 ;; Mac Style Keyboard Shortcuts 
 ;; provides osx-key-mode
 
@@ -496,7 +496,8 @@ string, like `isearch-yank-kill'."
 
 
 (defun aquamacs-use-selection-for-find (beg end)
-  (interactive "r")  
+  (interactive (if mark-active (list (region-beginning) (region-end))
+                 (list nil nil)))
   (when mark-active
       (setq isearch-string (buffer-substring-no-properties beg end))
       (setq search-ring (cons (buffer-substring-no-properties beg end) 
@@ -874,7 +875,9 @@ which key is mapped to command. The value of
     (define-key map `[(meta ,osxkeys-command-key c)] 
       'aquamacs-clipboard-kill-ring-save-secondary)
     ;; this because the combination control-space usually activates Spotlight
-    (define-key map `[(control ,osxkeys-command-key space)] 'set-mark)
+    (define-key map `[(control ,osxkeys-command-key space)] 'set-mark-command)
+    ;; Emacs 31 reads the key as a character, not the symbol `space'.
+    (define-key map `[(control ,osxkeys-command-key ?\s)] 'set-mark-command)
     (define-key map `[(,osxkeys-command-key x)] 'clipboard-kill-region)
     (define-key map `[(meta ,osxkeys-command-key x)] 
       'aquamacs-clipboard-kill-secondary)

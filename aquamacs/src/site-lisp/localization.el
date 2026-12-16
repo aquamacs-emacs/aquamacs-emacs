@@ -1,4 +1,4 @@
-;; Aquamacs Localization
+;; Aquamacs Localization  -*- lexical-binding: nil -*-
 
 (setq mbuh menu-bar-update-hook)
 (setq  menu-bar-update-hook mbuh)

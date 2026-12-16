@@ -1,4 +1,4 @@
-use 5.024;
+use 5.042;
 use strict;
 use warnings;
 use utf8;
@@ -169,4 +169,46 @@ sub erdős_number {
     }
 }
 
+=head1 And now, for something completely different
+
+Perl 5.38 supports classes with the same scope weirdness as packages.
+As long as this is experimental, CPAN tools don't play well with this,
+so some weird constructs are recommended to authors of CPAN modules.
+
+=cut
+
+package Class::Class;
+
+our $VERSION = 0.01;
+
+class Class::Class 0.01 {
+    method init ($with,$signature) {
+	...;
+    }
+
+    class Class::Inner :isa(Class::Class);
+    # This class comes without a block, so takes over until the rest
+    # of the containing block.
+    method init_again (@with_parameters) {
+	...;
+    }
+
+    # A false positive
+    my $class_false;
+}
+
+=head1 Perl 5.40 brings new stuff
+
+The __CLASS__ token (only for fontification) and the :reader
+method-generator for classes are available with Perl 5.40.
+
+=cut
+
+class With::Accessors {
+    field $simple;
+    field $auto_reader :reader;
+    field $named_reader :reader(named);
+    field $auto_writer :writer = 0;
+    field $auto_all :param :reader(read_all) :writer;
+}
 1;

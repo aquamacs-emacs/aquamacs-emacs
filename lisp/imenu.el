@@ -1,6 +1,6 @@
 ;;; imenu.el --- framework for mode-specific buffer indexes  -*- lexical-binding: t -*-
 
-;; Copyright (C) 1994-1998, 2001-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1994-1998, 2001-2026 Free Software Foundation, Inc.
 
 ;; Author: Ake Stenhoff <etxaksf@aom.ericsson.se>
 ;;         Lars Lindberg <lli@sypro.cap.se>
@@ -100,7 +100,7 @@ If `on-mouse' use a popup menu when `imenu' was invoked with the mouse."
                  (other :tag "Always" t)))
 
 (defcustom imenu-eager-completion-buffer t
-  "If non-nil, eagerly popup the completion buffer."
+  "If nil, eagerly pop up the completion buffer."
   :type 'boolean
   :version "22.1")
 
@@ -115,7 +115,10 @@ Useful things to use here include `reposition-window', `recenter', and
 (defcustom imenu-sort-function nil
   "The function to use for sorting the index mouse-menu.
 
-Affects only the mouse index menu.
+Affects only the mouse index menu.  If you want to change
+the sorting order of completions, you can customize
+the option `completion-category-overrides' and set
+`display-sort-function' for the category `imenu'.
 
 Set this to nil if you don't want any sorting (faster).
 The items in the menu are then presented in the order they were found
@@ -142,9 +145,40 @@ names work as tokens."
 
 (defcustom imenu-level-separator ":"
   "The separator between index names of different levels.
-Used for making mouse-menu titles and for flattening nested indexes
-with name concatenation."
+Used for flattening nested indexes with name concatenation."
   :type 'string)
+
+(defcustom imenu-flatten nil
+  "Whether to flatten the list of sections in an imenu or show it nested.
+If nil, use nested indexes.
+If the value is `prefix', pop up the completion buffer with a
+flattened menu where section names are prepended to completion
+candidates as prefixes.
+If the value is `annotation', annotate each completion candidate
+with a suffix that is the section name to which it belongs.
+If the value is `group', split completion candidates into groups
+according to the sections.
+Any other value is treated as `prefix'.
+
+Since the values `annotation' and `group' rely on text properties,
+you can use them only by selecting candidates from the completions
+buffer, not by typing in the minibuffer.  This also means that
+if you use `minibuffer-next-completion' (`M-<down>') to select
+a completion while point stays in the minibuffer, you need
+to customize `minibuffer-completion-auto-choose' to nil that
+doesn't insert completion candidates to the minibuffer.
+Also note that for using the value `group' you need to customize
+`completions-group' to the value t, and `completions-format'
+to the value `vertical'.
+
+The value of `imenu-level-separator', a string, is used to separate
+names from different flattened levels, such as section names, from the
+names of completion candidates."
+  :type '(choice (const :tag "Show nested list" nil)
+                 (const :tag "Flat list with sections as prefix" prefix)
+                 (const :tag "Flat list annotated with sections" annotation)
+                 (const :tag "Flat list grouped by sections" group))
+  :version "30.1")
 
 (defcustom imenu-generic-skip-comments-and-strings t
   "When non-nil, ignore text inside comments and strings.
@@ -158,6 +192,18 @@ uses `imenu--generic-function')."
   "Max time to use when creating imenu indices."
   :type 'number
   :version "28.1")
+
+(defcustom imenu-allow-duplicate-menu-items t
+  "Non-nil means that Imenu can include duplicate menu items.
+For example, if the buffer contains multiple definitions of function
+`foo' then a menu item is included for each of them.
+Otherwise, only the first such definition is accessible from the menu.
+
+This option applies only to an Imenu menu, not also to the use of
+command `imenu', which uses `completing-read' to read a menu item.
+The use of that command doesn't allow duplicate items."
+  :type 'boolean
+  :version "31.1")
 
 ;;;###autoload
 (defvar-local imenu-generic-expression nil
@@ -357,7 +403,7 @@ The returned list DOES NOT share structure with LIST."
 	(i 0))
     (while remain
       (push (pop remain) sublist)
-      (cl-incf i)
+      (incf i)
       (and (= i n)
 	   ;; We have finished a sublist
 	   (progn (push (nreverse sublist) result)
@@ -471,15 +517,26 @@ Non-nil arguments are in recursive calls."
 (defun imenu--create-keymap (title alist &optional cmd)
   `(keymap ,title
            ,@(mapcar
-              (lambda (item)
-                `(,(intern (car item)) ,(car item)
-                  ,@(cond
-                     ((imenu--subalist-p item)
-                      (imenu--create-keymap (car item) (cdr item) cmd))
-                     (t
-                      (lambda () (interactive)
-                        (if cmd (funcall cmd item) item))))))
-              (seq-filter #'identity alist))))
+              (if imenu-allow-duplicate-menu-items
+                  (lambda (item)
+                    `(,(car item)
+                      ,(car item)
+                      ,@(cond
+                         ((imenu--subalist-p item)
+                          (imenu--create-keymap (car item) (cdr item) cmd))
+                         (t
+                          (lambda () (interactive)
+                            (if cmd (funcall cmd item) item))))))
+                (lambda (item)
+                  `(,(intern (car item))
+                    ,(car item)
+                    ,@(cond
+                       ((imenu--subalist-p item)
+                        (imenu--create-keymap (car item) (cdr item) cmd))
+                       (t
+                        (lambda () (interactive)
+                          (if cmd (funcall cmd item) item)))))))
+              (remq nil alist))))
 
 (defun imenu--in-alist (str alist)
   "Check whether the string STR is contained in multi-level ALIST."
@@ -549,7 +606,9 @@ The alternate method, which is the one most often used, is to call
 	     (and (stringp name)
  		  ;; [ydi] Updated for imenu-use-markers.
 		  (push (cons name
-                              (if imenu-use-markers (point-marker) (point)))
+                              (if imenu-use-markers
+                                  (copy-marker (point) t)
+                                (point)))
 			index-alist)))
 	   index-alist))
 	;; Use generic expression if possible.
@@ -654,7 +713,7 @@ depending on PATTERNS."
 		(unless (assoc menu-title index-alist)
 		  (push (list menu-title) index-alist))
 		(if imenu-use-markers
-		    (setq beg (copy-marker beg)))
+		    (setq beg (copy-marker beg t)))
 		(let ((item
 		       (if function
 			   (nconc (list (match-string-no-properties index)
@@ -674,8 +733,8 @@ depending on PATTERNS."
 			    (cons item (cdr menu)))))
 		;; Go to the start of the match, to make sure we
 		;; keep making progress backwards.
-		(goto-char start))))
-	  (set-syntax-table old-table)))
+		(goto-char start)))))
+      (set-syntax-table old-table))
     ;; Sort each submenu by position.
     ;; This is in case one submenu gets items from two different regexps.
     (dolist (item index-alist)
@@ -733,19 +792,33 @@ Return one of the entries in index-alist or nil."
                          (imenu--in-alist name prepared-index-alist)
                          ;; Default to `name' if it's in the alist.
                          name))))
-    (let ((minibuffer-setup-hook minibuffer-setup-hook))
-      ;; Display the completion buffer.
-      (if (not imenu-eager-completion-buffer)
-	  (add-hook 'minibuffer-setup-hook 'minibuffer-completion-help))
-      (setq name (completing-read prompt
-				  prepared-index-alist
-				  nil t nil 'imenu--history-list name)))
+    (minibuffer-with-setup-hook
+        (lambda () (setq-local minibuffer-allow-text-properties t))
+      (setq name (completing-read
+                  prompt
+                  (completion-table-with-metadata
+		   prepared-index-alist
+                   `((category . imenu)
+                     (eager-display . ,(not imenu-eager-completion-buffer))
+                     ,@(when (eq imenu-flatten 'annotation)
+                         `((annotation-function
+                            . ,(lambda (s) (get-text-property
+                                            0 'imenu-section s)))))
+                     ,@(when (eq imenu-flatten 'group)
+                         `((group-function
+                            . ,(lambda (s transform)
+                                 (if transform s
+                                   (get-text-property
+                                    0 'imenu-section s))))))))
+		  nil t nil 'imenu--history-list name)))
 
     (when (stringp name)
-      (setq choice (assoc name prepared-index-alist))
-      (if (imenu--subalist-p choice)
-	  (imenu--completion-buffer (cdr choice) prompt)
-	choice))))
+      (or (get-text-property 0 'imenu-choice name)
+	  (progn
+	    (setq choice (assoc name prepared-index-alist))
+	    (if (imenu--subalist-p choice)
+		(imenu--completion-buffer (cdr choice) prompt)
+	      choice))))))
 
 (defun imenu--mouse-menu (index-alist event &optional title)
   "Let the user select from a buffer index from a mouse menu.
@@ -756,10 +829,69 @@ Returns t for rescan and otherwise an element or subelement of INDEX-ALIST."
   (setq index-alist (imenu--split-submenus index-alist))
   (let* ((menu (imenu--split-menu index-alist (or title (buffer-name))))
 	 (map (imenu--create-keymap (car menu)
-				    (cdr (if (< 1 (length (cdr menu)))
-					     menu
-					   (car (cdr menu)))))))
+                                    (cdr (if (and (null (cddr menu))
+                                                  (stringp (caadr menu))
+                                                  (consp (cdadr menu)))
+                                             (cadr menu)
+                                           menu)))))
     (popup-menu map event)))
+
+(defun imenu--flatten-index-alist (index-alist &optional concat-names prefix)
+  ;; Takes a nested INDEX-ALIST and returns a flat index alist.
+  ;; If optional CONCAT-NAMES is non-nil, then a nested index has its
+  ;; name and a space concatenated to the names of the children.
+  ;; Third argument PREFIX is for internal use only.
+  (mapcan
+   (lambda (item)
+     (let* ((name (car item))
+	    (pos (cdr item))
+	    (new-prefix (and concat-names
+			     (if prefix
+				 (concat prefix imenu-level-separator name)
+			       name))))
+       (cond
+	((not (imenu--subalist-p item))
+	 (list (cons (pcase imenu-flatten
+                       ('annotation
+                        (if prefix
+                            (propertize name
+                                        'imenu-section (format " (%s)" prefix)
+                                        'imenu-choice item)
+                          (propertize new-prefix 'imenu-choice item)))
+                       ('group (propertize name
+                                           'imenu-section (or prefix "*")
+                                           'imenu-choice item))
+                       (_ new-prefix))
+		     pos)))
+	(t
+         (let ((subalist (imenu--flatten-index-alist
+                          pos concat-names new-prefix))
+               (region (get-text-property 0 'imenu-region name)))
+           (if region
+               ;; Add non-leaf nodes with Eglot text properties.
+               (append (imenu--flatten-index-alist
+                        (list (cons name (car region))) concat-names prefix)
+                       subalist)
+             subalist))))))
+   index-alist))
+
+(defun imenu--parentify-index-alist (index-alist)
+  ;; Add separate ".." for navigating to non-leaf nodes.
+  ;; Used only when `index-alist' has Eglot text properties.
+  (mapcan
+   (lambda (item)
+     (let* ((name (car item))
+            (pos (cdr item)))
+       (cond
+        ((not (imenu--subalist-p item))
+         (list item))
+        (t
+         (let ((subalist (imenu--parentify-index-alist pos))
+               (region (get-text-property 0 'imenu-region name)))
+           (when region
+             (setq subalist (append (list (cons ".." (car region))) subalist)))
+           (list (cons name subalist)))))))
+   index-alist))
 
 (defun imenu-choose-buffer-index (&optional prompt alist)
   "Let the user select from a buffer index and return the chosen index.
@@ -790,6 +922,16 @@ The returned value is of the form (INDEX-NAME . INDEX-POSITION)."
     ;; Create a list for this buffer only when needed.
     (while (eq result t)
       (setq index-alist (if alist alist (imenu--make-index-alist)))
+      (cond
+       (imenu-flatten
+        (setq index-alist (imenu--flatten-index-alist index-alist t)))
+       ((when-let* ((alist (if (eq (car index-alist) imenu--rescan-item)
+                               (cdr index-alist) index-alist))
+                    (name (caar alist)))
+          (get-text-property 0 'imenu-region name))
+        ;; Change the menu structure by adding ".." to non-leaf nodes
+        ;; only when the first node has Eglot text properties.
+        (setq index-alist (imenu--parentify-index-alist index-alist))))
       (setq result
 	    (if (and imenu-use-popup-menu
 		     (or (eq imenu-use-popup-menu t) mouse-triggered))
@@ -834,8 +976,6 @@ A trivial interface to `imenu-add-to-menubar' suitable for use in a hook."
   (interactive)
   (imenu-add-to-menubar "Index"))
 
-(defvar imenu-buffer-menubar nil)
-
 (defvar-local imenu-menubar-modified-tick 0
   "Value of (buffer-chars-modified-tick) when `imenu-update-menubar' was called.")
 
@@ -854,13 +994,12 @@ A trivial interface to `imenu-add-to-menubar' suitable for use in a hook."
                                         (buffer-name)))
                (menu1 (imenu--create-keymap
                        (car menu)
-		       (cdr (if (or (< 1 (length (cdr menu)))
-                                    ;; Have we a non-nested single entry?
-                                    (atom (cdadr menu))
-                                    (atom (cadadr menu)))
-				menu
-			      (car (cdr menu))))
-		       'imenu--menubar-select)))
+                       (cdr (if (and (null (cddr menu))
+                                     (stringp (caadr menu))
+                                     (consp (cdadr menu)))
+                                (cadr menu)
+                              menu))
+                       'imenu--menubar-select)))
 	  (setcdr imenu--menubar-keymap (cdr menu1)))))))
 
 (defun imenu--menubar-select (item)

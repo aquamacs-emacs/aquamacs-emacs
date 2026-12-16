@@ -1,4 +1,4 @@
-;; Aquamacs Emacs OS X defaults
+;; Aquamacs Emacs OS X defaults  -*- lexical-binding: nil -*-
 ;; these defaults attempt to turn Emacs into a nice application for
 ;; Mac OS X that adheres to at least some of the user interface
 ;; standards on the Mac
@@ -212,7 +212,8 @@ value of `user-emacs-directory'."
 		(file-readable-p (concat pf ".el")))
       (condition-case nil
           (with-temp-file (concat pf ".el")
-	    (insert ";; This is the Aquamacs Preferences file.
+	    (insert ";;; -*- lexical-binding: t -*-
+;; This is the Aquamacs Preferences file.
 ;; Add Emacs-Lisp code here that should be executed whenever
 ;; you start Aquamacs Emacs. If errors occur, Aquamacs will stop
 ;; evaluating this file and print errors in the *Messages* buffer.
@@ -335,8 +336,7 @@ from earlier versions of the distribution."
 This function should only set variables to their correct values;
 it should not create any files or directories itself."
   (aquamacs-set-defaults
-   `((mailclient-place-body-on-clipboard-flag ,(gmail-mailclient-p))
-     (recentf-menu-action aquamacs-find-file-2)
+   `((recentf-menu-action aquamacs-find-file-2)
      ;; State that Emacs keeps on its own goes in Application
      ;; Support; files the user creates on purpose stay in Preferences.
      ;; Must end in a slash: code builds file names with
@@ -456,6 +456,10 @@ loading the site-start file."
   ;; Mac creator
 
   (add-hook 'find-file-hook 'mac-read-file-creator-and-type)
+  ;; Recent documents in the Dock menu, after recentf's own hooks.
+  (add-hook 'find-file-hook 'mac-note-recent-document t)
+  (add-hook 'after-save-hook 'mac-note-recent-document t)
+  (add-hook 'emacs-startup-hook 'mac-sync-recent-documents t)
   (add-hook 'after-save-hook 'mac-set-creator-type-codes-for-file)
 
 
@@ -505,6 +509,11 @@ loading the site-start file."
   (aquamacs-set-defaults
    `((custom-file ,(file-name-concat aquamacs-preferences-directory
                                      "customizations.el"))))
+
+  ;; macOS's ls has no --dired.  Say so, instead of letting Dired
+  ;; find out and report it in the echo area.
+  (when (equal (executable-find insert-directory-program) "/bin/ls")
+    (aquamacs-set-defaults '((dired-use-ls-dired nil))))
 
   (ats "before recentf...")
 
