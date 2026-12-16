@@ -510,6 +510,11 @@ loading the site-start file."
    `((custom-file ,(file-name-concat aquamacs-preferences-directory
                                      "customizations.el"))))
 
+  ;; macOS's ls has no --dired.  Say so, instead of letting Dired
+  ;; find out and report it in the echo area.
+  (when (equal (executable-find insert-directory-program) "/bin/ls")
+    (aquamacs-set-defaults '((dired-use-ls-dired nil))))
+
   (ats "before recentf...")
 
   (require 'recentf)
