@@ -108,7 +108,6 @@ CONFIG_PACKAGES="--with-gnutls \
                                --with-jpeg \
                                --with-tiff \
                                --with-webp \
-                               --with-json \
                                --with-modules \
                                --with-xwidgets \
                                --without-cairo \
