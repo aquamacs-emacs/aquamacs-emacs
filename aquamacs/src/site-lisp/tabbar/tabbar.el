@@ -1361,15 +1361,17 @@ mouse-2, or mouse-3 click.  The default is a mouse-1 click."
 
 ;;; Compatibility
 ;;
+;; Since Emacs 30 the wheel always sends `wheel-up' and `wheel-down',
+;; and `mouse-wheel-up-event' (obsolete) holds an X button instead.
 (defconst tabbar--mwheel-up-event
-  (symbol-value (if (boundp 'mouse-wheel-up-event)
-                    'mouse-wheel-up-event
-                  'mouse-wheel-up-button)))
+  (cond ((boundp 'mouse-wheel-buttons) 'wheel-down)
+        ((boundp 'mouse-wheel-up-event) mouse-wheel-up-event)
+        (t mouse-wheel-up-button)))
 
 (defconst tabbar--mwheel-down-event
-  (symbol-value (if (boundp 'mouse-wheel-down-event)
-                    'mouse-wheel-down-event
-                  'mouse-wheel-down-button)))
+  (cond ((boundp 'mouse-wheel-buttons) 'wheel-up)
+        ((boundp 'mouse-wheel-down-event) mouse-wheel-down-event)
+        (t mouse-wheel-down-button)))
 
 (defsubst tabbar--mwheel-key (event-type)
   "Return a mouse wheel key symbol from EVENT-TYPE.
