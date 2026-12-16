@@ -379,7 +379,10 @@ DEFUN ("ns-popup-print-panel", Fns_popup_print_panel, Sns_popup_print_panel,
   [[printOp view] setFrame: NSMakeRect (0, 0, page_width, page_height)];
   [printOp setShowsPrintPanel: YES];
   [printOp setShowsProgressPanel: YES];
-  [printOp setCanSpawnSeparateThread: NO];
+  /* WKWebView renders the pages for printing asynchronously and can
+     wait for them only when printing on a separate thread; on the
+     main thread only the preview is drawn and the output is blank.  */
+  [printOp setCanSpawnSeparateThread: YES];
 
   /* The web view must outlive the print operation; the delegate
      method in nsterm.m releases it (CONTEXTINFO).  */
