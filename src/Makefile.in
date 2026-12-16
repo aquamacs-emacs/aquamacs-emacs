@@ -565,6 +565,9 @@ $(abs_top_builddir)/src/lisp.mk: $(lispsource)/loadup.el
 	$(AM_V_at)mv -f $@.tmp $@
 
 -include $(abs_top_builddir)/src/lisp.mk
+## Aquamacs: files that site-load.el preloads, to be compiled before
+## dumping like those of loadup.el (see site-lisp.mk).
+-include $(srcdir)/site-lisp.mk
 shortlisp_filter = leim/leim-list.el site-load.elc site-init.elc
 shortlisp := $(filter-out ${shortlisp_filter},${shortlisp})
 ## Place loaddefs.el first, so it gets generated first, since it is on

@@ -1,4 +1,4 @@
-;; Run `aquamacs-setup'
+;; Run `aquamacs-setup'  -*- lexical-binding: nil -*-
 
 ;; Author: David Reitter, david.reitter@gmail.com
 ;; Maintainer: David Reitter

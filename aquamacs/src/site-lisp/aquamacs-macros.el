@@ -1,4 +1,4 @@
-;; Profiling code
+;; Profiling code  -*- lexical-binding: nil -*-
 (defmacro ats (txt) nil)
 ;; (defvar aq-starttime 0)
 ;; (defun ats (txt)

@@ -1,4 +1,4 @@
-; Mac extra functions
+; Mac extra functions  -*- lexical-binding: nil -*-
 ;;
 ;; Functions specific to use of Emacs on Mac OS X
 ;;
@@ -335,7 +335,7 @@ specified in `shell-file-name'."
 	       (if (eq (buffer-size) 0)
 		   (message "Warning: Login shell did not return environment.")
 		 (goto-char (point-min))
-		 (while (re-search-forward "^[A-Za-z_0-9]+=()\s*[^\x]*?
+		 (while (re-search-forward "^[A-Za-z_0-9]+=()\s*[^\0]*?
 \s*}\s*$" nil t)
 		   (replace-match "..." nil nil))
 		 (goto-char (point-min))

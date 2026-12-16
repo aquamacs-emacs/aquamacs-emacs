@@ -1,4 +1,4 @@
-;; Aquamacs core files
+;; Aquamacs core files  -*- lexical-binding: nil -*-
 ;; to be loaded and included in dumped state at compile time
 
 

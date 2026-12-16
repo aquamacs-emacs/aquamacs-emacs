@@ -1,4 +1,4 @@
-; Aquamacs
+; Aquamacs  -*- lexical-binding: nil -*-
 ; Mode & Package defaults
 
 ;; Author: David Reitter, david.reitter@gmail.com

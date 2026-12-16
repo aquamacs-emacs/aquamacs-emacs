@@ -1,4 +1,4 @@
-;; osxkeys.el
+;; osxkeys.el  -*- lexical-binding: nil -*-
 ;; Mac Style Keyboard Shortcuts 
 ;; provides osx-key-mode
 

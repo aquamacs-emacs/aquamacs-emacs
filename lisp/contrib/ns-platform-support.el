@@ -1,4 +1,4 @@
-;;; ns-platform-support.el
+;;; ns-platform-support.el  -*- lexical-binding: nil -*-
 
 ;; Copyright (C) 1993, 1994, 2005, 2006, 2007, 2008, 2009
 ;;   Adrian Robert

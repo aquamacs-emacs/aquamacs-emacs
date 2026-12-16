@@ -1,4 +1,4 @@
-;;; fadr.el --- convinient access to recursive list structures
+;;; fadr.el --- convinient access to recursive list structures  -*- lexical-binding: nil -*-
 
 ;; Copyright (C) 2009 Free Software Foundation, Inc.
 

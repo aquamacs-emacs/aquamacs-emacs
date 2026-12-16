@@ -1,4 +1,4 @@
-;; aquamacs mode specific faces
+;; aquamacs mode specific faces  -*- lexical-binding: nil -*-
 
 ;; this package realizes mode-specific faces in Aquamacs.
 

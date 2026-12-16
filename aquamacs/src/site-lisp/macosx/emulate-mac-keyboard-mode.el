@@ -1,4 +1,4 @@
-;; -*-mode:emacs-lisp; coding: utf-8;-*-'
+;; -*- lexical-binding: nil; mode:emacs-lisp; coding: utf-8;-*-'
 ;; emulate-mac-*-keyboard-modes for Aquamacs
 
 

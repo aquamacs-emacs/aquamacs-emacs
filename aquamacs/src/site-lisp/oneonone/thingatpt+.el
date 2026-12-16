@@ -1,4 +1,4 @@
-;;; thingatpt+.el --- Extensions to `thingatpt.el'.
+;;; thingatpt+.el --- Extensions to `thingatpt.el'.  -*- lexical-binding: nil -*-
 ;;
 ;; Filename: thingatpt+.el
 ;; Description: Extensions to `thingatpt.el'.

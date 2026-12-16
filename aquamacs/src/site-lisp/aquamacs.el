@@ -1,4 +1,4 @@
-;; Aquamacs Emacs startup
+;; Aquamacs Emacs startup  -*- lexical-binding: nil -*-
 
 ;; these defaults attempt to turn Emacs into a nice application for
 ;; operating systems with a graphical user interface.

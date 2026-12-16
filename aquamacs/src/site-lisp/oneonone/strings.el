@@ -1,4 +1,4 @@
-;; Warning:
+;; Warning:  -*- lexical-binding: nil -*-
 ;; Aquamacs needs `read-buffer' disabled. (02/2010 dr.)
 
 

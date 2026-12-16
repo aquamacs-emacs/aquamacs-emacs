@@ -12731,7 +12731,7 @@ svg_load_image (struct frame *f, struct image *img, char *contents,
   viewbox_height = intrinsic.height;
 
 #ifdef HAVE_NATIVE_TRANSFORMS
-  compute_image_size (viewbox_width, viewbox_height, img,
+  compute_image_size (f, viewbox_width, viewbox_height, img,
                       &width, &height);
 
   width = scale_image_size (width, 1, FRAME_SCALE_FACTOR (f));

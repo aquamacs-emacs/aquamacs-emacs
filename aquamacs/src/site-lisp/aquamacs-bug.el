@@ -1,4 +1,4 @@
-;; Aquamacs-bug.el
+;; Aquamacs-bug.el  -*- lexical-binding: nil -*-
  
 ;; Maintainer: David Reitter
 ;; Keywords: mac bug report

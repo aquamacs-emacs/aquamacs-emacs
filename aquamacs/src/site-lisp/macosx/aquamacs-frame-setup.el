@@ -1,4 +1,4 @@
-;;; aquamacs-frame-setup  - Frames and Faces
+;;; aquamacs-frame-setup  - Frames and Faces  -*- lexical-binding: nil -*-
 ;;
 ;; Filename: aquamacs-frame-setup.el
 ;; Description: Emacs init file for use with libraries from Drew Adams

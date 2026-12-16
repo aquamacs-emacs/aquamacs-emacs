@@ -1,4 +1,4 @@
-;;; fit-frame.el --- Resize a frame.  In particular, fit a frame to its buffers.
+;;; fit-frame.el --- Resize a frame.  In particular, fit a frame to its buffers.  -*- lexical-binding: nil -*-
 ;;
 ;; Filename: fit-frame.el
 ;; Description: Resize a frame.  In particular, fit a frame to its buffers.

@@ -1,4 +1,4 @@
-;; -*-no-byte-compile: t; -*-
+;; -*- lexical-binding: nil; no-byte-compile: t; -*-
 ;; Aquamacs-tabbar.el --- "Look and feel" improvements to tabbar.el.  Uses
 ;;   Window Tabs by default: Tab-set is specific to each window, and tabbar
 ;;   is hidden when only a single tab exists for that window.

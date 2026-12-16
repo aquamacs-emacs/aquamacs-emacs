@@ -1,4 +1,4 @@
-;; Aquamacs startup file
+;; Aquamacs startup file  -*- lexical-binding: nil -*-
 
 ;; Author: David Reitter, david.reitter@gmail.com
 ;; Maintainer: David Reitter

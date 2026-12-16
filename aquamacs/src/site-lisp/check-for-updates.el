@@ -1,4 +1,4 @@
-;; check-for-updates.el
+;; check-for-updates.el  -*- lexical-binding: nil -*-
 ;; Checks for updates to Aquamacs - queries a remote server every 3 days.
 ;; If new version found, a new check will be forced next time
 ;; (to show message again!)

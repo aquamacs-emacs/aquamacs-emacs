@@ -1,4 +1,4 @@
-;; Aquamacs Emacs OS X defaults
+;; Aquamacs Emacs OS X defaults  -*- lexical-binding: nil -*-
 ;; these defaults attempt to turn Emacs into a nice application for
 ;; Mac OS X that adheres to at least some of the user interface
 ;; standards on the Mac

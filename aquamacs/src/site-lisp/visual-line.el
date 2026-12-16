@@ -1,4 +1,4 @@
-;;; visual-line.el
+;;; visual-line.el  -*- lexical-binding: nil -*-
 ;; Copyright (C) 2008 Free Software Foundation
 
 ;; Maintainer: David Reitter <david.reitter@gmail.com>

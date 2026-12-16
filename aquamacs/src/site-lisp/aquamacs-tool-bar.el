@@ -1,4 +1,4 @@
-;; This is the Aquamacs Toolbar package.
+;; This is the Aquamacs Toolbar package.  -*- lexical-binding: nil -*-
 
 ;; Author: David Reitter, david.reitter@gmail.com
 ;; Maintainer: David Reitter

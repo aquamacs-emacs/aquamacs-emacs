@@ -1,4 +1,4 @@
-;;; Smart-frame-positioning.el
+;;; Smart-frame-positioning.el  -*- lexical-binding: nil -*-
 ;; Author: David Reitter, david.reitter@gmail.com
 ;; Maintainer: David Reitter
 ;; Keywords: aquamacs frames
