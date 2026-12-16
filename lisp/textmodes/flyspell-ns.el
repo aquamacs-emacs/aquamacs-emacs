@@ -55,6 +55,9 @@
 (defvar flyspell-ns-session-words)
 (declare-function org-fold-show-context "org-fold" (&optional key))
 (declare-function outline-show-entry "outline" ())
+(declare-function flyspell-word "flyspell" (&optional following known-misspelling))
+(declare-function flyspell-unhighlight-at "flyspell" (pos))
+(declare-function flyspell-delete-region-overlays "flyspell" (beg end))
 
 (defcustom flyspell-mode-auto-on t
   "Non-nil means that executing `flyspell-region' or `flyspell-buffer'
