@@ -72,6 +72,19 @@ Changes in this code are ignored during the online version check.")
 
     (provide 'aquamacs-site-start)
 
+    ;; The gcc driver in libgccjit finds GCC's libraries through a
+    ;; gcc in PATH.  Apps started from the Finder don't have
+    ;; Homebrew's or MacPorts' bin in PATH, and the login shell's
+    ;; environment is read only later, so native compilation
+    ;; would fail with "error invoking gcc driver".
+    (when (and (fboundp 'native-comp-available-p)
+	       (native-comp-available-p))
+      (dolist (dir '("/usr/local/bin" "/opt/local/bin" "/opt/homebrew/bin"))
+	(when (and (file-directory-p dir)
+		   (not (member dir (split-string (or (getenv "PATH") "")
+						  path-separator))))
+	  (setenv "PATH" (concat dir path-separator (getenv "PATH"))))))
+
     (if (or init-file-user user-init-file)
         (require 'load-emacs-pre-plugins))
 

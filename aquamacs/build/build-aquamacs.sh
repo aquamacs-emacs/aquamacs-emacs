@@ -94,11 +94,10 @@ else
     export LDFLAGS="-L$PREFIX/lib";
 fi
 
-# Native compilation is still having trouble, so it's all turned off
-# for now.
-NATIVE_COMP=
-# Enable for faster compilation during development
-# NATIVE_COMP="--with-native-compilation=yes"
+# Native compilation needs libgccjit (brew install libgccjit).
+# Compile the preloaded files natively during the build, the rest
+# when first loaded.
+NATIVE_COMP="--with-native-compilation=yes"
 # Enable for compiling everything natively during the build
 # NATIVE_COMP="--with-native-compilation=aot"
 
