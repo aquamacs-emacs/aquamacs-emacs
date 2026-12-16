@@ -1,6 +1,6 @@
 /* This file implements an efficient interval data-structure.
 
-Copyright (C) 2017-2024 Free Software Foundation, Inc.
+Copyright (C) 2017-2026 Free Software Foundation, Inc.
 
 This file is part of GNU Emacs.
 
@@ -25,6 +25,8 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 
 #include "lisp.h"
 
+INLINE_HEADER_BEGIN
+
 /* The tree and node structs are mainly here, so they can be
    allocated.
 
@@ -39,7 +41,7 @@ along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.  */
 struct itree_node
 {
   /* The normal parent, left and right links found in binary trees.
-     See also `red`, below, which completes the Red-Black tree
+     See also 'red', below, which completes the Red-Black tree
      representation.  */
   struct itree_node *parent;
   struct itree_node *left;
@@ -114,6 +116,11 @@ extern void itree_node_set_region (struct itree_tree *, struct itree_node *,
 				   ptrdiff_t, ptrdiff_t);
 extern struct itree_tree *itree_create (void);
 extern void itree_destroy (struct itree_tree *);
+INLINE bool
+itree_empty_p (struct itree_tree *tree)
+{
+  return !tree || !tree->root;
+}
 extern intmax_t itree_size (struct itree_tree *);
 extern void itree_clear (struct itree_tree *);
 extern void itree_insert (struct itree_tree *, struct itree_node *,
@@ -140,13 +147,13 @@ struct itree_iterator
     struct itree_node *node;
     ptrdiff_t begin;
     ptrdiff_t end;
-    uintmax_t otick;    /* A copy of the tree's `otick`.  */
+    uintmax_t otick;    /* A copy of the tree's 'otick'.  */
     enum itree_order order;
   };
 
 /* Iterate over the intervals between BEG and END in the tree T.
-   N will hold successive nodes.  ORDER can be one of : `ASCENDING`,
-   `DESCENDING`, `POST_ORDER`, or `PRE_ORDER`.
+   N will hold successive nodes.  ORDER can be one of : 'ASCENDING',
+   'DESCENDING', 'POST_ORDER', or 'PRE_ORDER'.
    It should be used as:
 
       ITREE_FOREACH (n, t, beg, end, order)
@@ -160,12 +167,12 @@ struct itree_iterator
    - Don't modify the tree during the iteration.
  */
 #define ITREE_FOREACH(n, t, beg, end, order)                        \
-  /* FIXME: We'd want to declare `n` right here, but I can't figure out
-     how to make that work here: the `for` syntax only allows a single
+  /* FIXME: We'd want to declare 'n' right here, but I can't figure out
+     how to make that work here: the 'for' syntax only allows a single
      clause for the var declarations where we need 2 different types.
-     We could use the `struct {foo x; bar y; } p;` trick to declare two
-     vars `p.x` and `p.y` of unrelated types, but then none of the names
-     of the vars matches the `n` we receive :-(.  */             \
+     We could use the 'struct {foo x; bar y; } p;' trick to declare two
+     vars 'p.x' and 'p.y' of unrelated types, but then none of the names
+     of the vars matches the 'n' we receive :-(.  */             \
   if (!t)                                                        \
     { }                                                          \
   else                                                           \
@@ -177,5 +184,7 @@ struct itree_iterator
 
 #define ITREE_FOREACH_NARROW(beg, end) \
   itree_iterator_narrow (itree_iter_, beg, end)
+
+INLINE_HEADER_END
 
 #endif

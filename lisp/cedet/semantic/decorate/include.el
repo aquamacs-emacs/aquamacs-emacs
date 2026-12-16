@@ -1,6 +1,6 @@
 ;;; semantic/decorate/include.el --- Decoration modes for include statements  -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2008-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2008-2026 Free Software Foundation, Inc.
 
 ;; Author: Eric M. Ludlam <zappo@gnu.org>
 
@@ -48,7 +48,7 @@
 ;;; Includes that are in a happy state!
 ;;
 (defface semantic-decoration-on-includes
-  nil
+  '((t (:inherit default)))
   "Overlay Face used on includes that are not in some other state.
 Used by the decoration style: `semantic-decoration-on-includes'."
   :group 'semantic-faces)
@@ -352,9 +352,9 @@ Argument EVENT is the mouse clicked event."
 	 (file (semantic-dependency-tag-file tag))
 	 (table (when file
 		  (semanticdb-file-table-object file t))))
-    (with-output-to-temp-buffer (help-buffer) ; "*Help*"
-      (help-setup-xref (list #'semantic-decoration-include-describe)
-		       (called-interactively-p 'interactive))
+    (help-setup-xref (list #'semantic-decoration-include-describe)
+		     (called-interactively-p 'interactive))
+    (with-help-window (help-buffer) ; "*Help*"
       (princ "Include File: ")
       (princ (semantic-format-tag-name tag nil t))
       (princ "\n")
@@ -451,9 +451,9 @@ Argument EVENT is the mouse clicked event."
   (interactive)
   (let ((tag (semantic-current-tag))
 	(mm major-mode))
-    (with-output-to-temp-buffer (help-buffer) ; "*Help*"
-      (help-setup-xref (list #'semantic-decoration-unknown-include-describe)
-		       (called-interactively-p 'interactive))
+    (help-setup-xref (list #'semantic-decoration-unknown-include-describe)
+		     (called-interactively-p 'interactive))
+    (with-help-window (help-buffer) ; "*Help*"
       (princ "Include File: ")
       (princ (semantic-format-tag-name tag nil t))
       (princ "\n\n")
@@ -534,9 +534,9 @@ Argument EVENT is the mouse clicked event."
   (let* ((tag (semantic-current-tag))
 	 (table (semanticdb-find-table-for-include tag (current-buffer)))
 	 ) ;; (mm major-mode)
-    (with-output-to-temp-buffer (help-buffer) ; "*Help*"
-      (help-setup-xref (list #'semantic-decoration-fileless-include-describe)
-		       (called-interactively-p 'interactive))
+    (help-setup-xref (list #'semantic-decoration-fileless-include-describe)
+		     (called-interactively-p 'interactive))
+    (with-help-window (help-buffer) ; "*Help*"
       (princ "Include Tag: ")
       (princ (semantic-format-tag-name tag nil t))
       (princ "\n\n")
@@ -573,10 +573,9 @@ Argument EVENT describes the event that caused this function to be called."
 Argument EVENT is the mouse clicked event."
   (interactive)
   (let ((tag (semantic-current-tag)))
-    (with-output-to-temp-buffer (help-buffer); "*Help*"
-      (help-setup-xref (list #'semantic-decoration-unparsed-include-describe)
-		       (called-interactively-p 'interactive))
-
+    (help-setup-xref (list #'semantic-decoration-unparsed-include-describe)
+		     (called-interactively-p 'interactive))
+    (with-help-window (help-buffer); "*Help*"
       (princ "Include File: ")
       (princ (semantic-format-tag-name tag nil t))
       (princ "\n")
@@ -654,10 +653,9 @@ Argument EVENT describes the event that caused this function to be called."
 	 (tags (semantic-fetch-tags))
 	 (inc (semantic-find-tags-by-class 'include table))
 	 )
-    (with-output-to-temp-buffer (help-buffer) ;"*Help*"
-      (help-setup-xref (list #'semantic-decoration-all-include-summary)
-		       (called-interactively-p 'interactive))
-
+    (help-setup-xref (list #'semantic-decoration-all-include-summary)
+		     (called-interactively-p 'interactive))
+    (with-help-window (help-buffer) ;"*Help*"
       (princ "Include Summary for File: ")
       (princ (file-truename (buffer-file-name)))
       (princ "\n")
@@ -790,9 +788,7 @@ any decorated referring includes.")
     ;; This is a hack.  Add in something better?
     (semanticdb-notify-references
      table (lambda (tab _me)
-	     (semantic-decoration-unparsed-include-refrence-reset tab)
-	     ))
-    ))
+	     (semantic-decoration-unparsed-include-reference-reset tab)))))
 
 (cl-defmethod semanticdb-partial-synchronize ((cache semantic-decoration-unparsed-include-cache)
 					   new-tags)
@@ -805,7 +801,7 @@ any decorated referring includes.")
   "Synchronize a CACHE with some NEW-TAGS."
   (semantic-reset cache))
 
-(defun semantic-decoration-unparsed-include-refrence-reset (table)
+(defun semantic-decoration-unparsed-include-reference-reset (table)
   "Refresh any highlighting in buffers referred to by TABLE.
 If TABLE is not in a buffer, do nothing."
   ;; This cache removal may seem odd in that we are "creating one", but
@@ -835,6 +831,8 @@ If TABLE is not in a buffer, do nothing."
 	(semantic-decorate-add-decorations allinc)
 	))))
 
+(define-obsolete-function-alias 'semantic-decoration-unparsed-include-refrence-reset
+  #'semantic-decoration-unparsed-include-reference-reset "30.1")
 
 (provide 'semantic/decorate/include)
 

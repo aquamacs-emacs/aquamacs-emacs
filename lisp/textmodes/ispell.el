@@ -1,6 +1,6 @@
 ;;; ispell.el --- interface to spell checkers  -*- lexical-binding:t -*-
 
-;; Copyright (C) 1994-1995, 1997-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1994-1995, 1997-2026 Free Software Foundation, Inc.
 
 ;; Author: Ken Stevens <k.stevens@ieee.org>
 ;;         in Aquamacs: Nathaniel Cunningham <nathaniel.cunningham@gmail.com>
@@ -58,7 +58,7 @@
 ;; Commands in ispell-region:
 ;; Character replacement: Replace word with choice.  May query-replace.
 ;; ` ': Accept word this time.
-;; `i': Accept word and insert into private dictionary.
+;; `i': Accept word and insert into personal dictionary.
 ;; `a': Accept word for this session.
 ;; `A': Accept word and place in buffer-local dictionary.
 ;; `r': Replace word with typed-in value.  Rechecked.
@@ -166,6 +166,16 @@ may produce undesired results."
 Uses `query-replace' (\\[query-replace]) for corrections."
   :type 'boolean)
 
+(defcustom ispell-save-corrections-as-abbrevs nil
+  "Whether to save spelling corrections as abbrevs by default.
+Determines the default behavior of Ispell after correcting a misspelled
+word.  Non-nil means to save a global abbrev that expands the misspelled
+word to its correction.  This behavior may be toggled on a per-word
+basis by typing \\`C-u' immediately before selecting a replacement in
+the Ispell command loop."
+  :type 'boolean
+  :version "31.1")
+
 (defcustom ispell-skip-tib nil
   "Does not spell check `tib' bibliography references when non-nil.
 Skips any text between strings matching regular expressions
@@ -220,8 +230,9 @@ This is also used by `ispell-lookup-words' and `ispell-complete-word'."
   :type '(choice file (const :tag "None" nil)))
 
 (defcustom ispell-complete-word-dict nil
-  "Plain word-list dictionary used for word completion if
-different from `ispell-alternate-dictionary'.
+  "Plain word-list dictionary used for word completion.
+This word-list is used if it is different from
+`ispell-alternate-dictionary'.
 This is also used by `ispell-lookup-words' and `ispell-complete-word'."
   :type '(choice file (const :tag "None" nil)))
 
@@ -346,11 +357,10 @@ calling \\[ispell-change-dictionary] with that value.  This variable
 is automatically set when defined in the file with either
 `ispell-dictionary-keyword' or the Local Variable syntax."
   :type '(choice string
-                 (const :tag "default" nil)))
+                 (const :tag "default" nil))
+  :local t)
 ;;;###autoload
 (put 'ispell-local-dictionary 'safe-local-variable 'string-or-null-p)
-
-(make-variable-buffer-local 'ispell-local-dictionary)
 
 (defcustom ispell-dictionary nil
   "Default dictionary to use if `ispell-local-dictionary' is nil."
@@ -377,10 +387,8 @@ such as \"&amp;\".  See `ispell-html-skip-alists' for more details.
 
 This variable affects spell-checking of HTML, XML, and SGML files."
   :type '(choice (const :tag "always" t) (const :tag "never" nil)
-                 (const :tag "use-mode-name" use-mode-name)))
-
-(make-variable-buffer-local 'ispell-skip-html)
-
+                 (const :tag "use-mode-name" use-mode-name))
+  :local t)
 
 (defcustom ispell-local-dictionary-alist nil
   "List of local or customized dictionary definitions.
@@ -405,10 +413,10 @@ re-start Emacs."
  			       (const :tag "default" nil))
                        (coding-system :tag "Coding System"))))
 
-(defcustom ispell-help-timeout 5
+(defcustom ispell-help-timeout 30
   "The number of seconds to display the help text."
   :type 'number
-  :version "28.1")
+  :version "31.1")
 
 (defvar ispell-dictionary-base-alist
   '((nil                                ; default
@@ -640,8 +648,8 @@ this would require some extra guessing in `ispell-aspell-find-dictionary'.")
     ("slovenian"     "sl_SI")
     ("svenska"       "sv_SE")
     ("hebrew"        "he_IL"))
-  "Alist with known matching locales for standard dict names in
-`ispell-dictionary-base-alist'.")
+  "Alist with known matching locales for standard dict names.
+Standard dict names are defined in `ispell-dictionary-base-alist'.")
 
 
 ;; Aquamacs
@@ -995,8 +1003,8 @@ DICT-ABBREV."
 
 (defun ispell-check-version (&optional interactivep)
   "Ensure that `ispell-program-name' is valid and has the correct version.
-Returns version number if called interactively.
-Otherwise returns the library directory name, if that is defined."
+Return version number if called interactively, or if INTERACTIVEP is non-nil.
+Otherwise return the library directory name, if that is defined."
   ;; This is a little wasteful as we actually launch ispell twice: once
   ;; to make sure it's the right version, and once for real.  But people
   ;; get confused by version mismatches *all* the time (and I've got the
@@ -1113,14 +1121,16 @@ Otherwise returns the library directory name, if that is defined."
      ,@body))
 
 (defun ispell-call-process (&rest args)
-  "Like `call-process', but defend against bad `default-directory'."
+  "Like `call-process', but defend against bad `default-directory'.
+ARGS are passed to `call-process'."
   (ispell-with-safe-default-directory
-    (apply 'call-process args)))
+    (apply #'call-process args)))
 
 (defun ispell-call-process-region (&rest args)
-  "Like `call-process-region', but defend against bad `default-directory'."
+  "Like `call-process-region', but defend against bad `default-directory'.
+ARGS are passed to `call-process'."
   (ispell-with-safe-default-directory
-    (apply 'call-process-region args)))
+    (apply #'call-process-region args)))
 
 (defvar ispell-debug-buffer)
 
@@ -1215,10 +1225,9 @@ Assumes that value contains no whitespace."
     (car (split-string (buffer-string)))))
 
 (defun ispell-aspell-find-dictionary (dict-name)
-  "For Aspell dictionary DICT-NAME, return a list of parameters if an
-associated data file is found or nil otherwise.  List format is that
-of `ispell-dictionary-base-alist' elements."
-
+  "Return the list of parameters for an Aspell dictionary DICT-NAME.
+List format is that of `ispell-dictionary-base-alist' elements.  Return
+nil if no associated data file is found for the dictionary."
   ;; Make sure `ispell-aspell-dict-dir' is defined
   (or ispell-aspell-dict-dir
       (setq ispell-aspell-dict-dir
@@ -1860,156 +1869,156 @@ both existing buffers and buffers that you subsequently create."
     ;; Aquamacs: Ispell commands, shown in a submenu when the macOS
     ;; spell checker is in use.
     (define-key ispell-submenu [ispell-complete-word]
-                `(menu-item ,(purecopy "Complete Word") ispell-complete-word
-		            :help ,(purecopy "Complete word at cursor using dictionary")))
+                `(menu-item "Complete Word" ispell-complete-word
+		            :help "Complete word at cursor using dictionary"))
     (define-key ispell-submenu [ispell-complete-word-interior-frag]
-                `(menu-item ,(purecopy "Complete Word Fragment")
+                `(menu-item "Complete Word Fragment"
                             ispell-complete-word-interior-frag
-		            :help ,(purecopy "Complete word fragment at cursor")))
+		            :help "Complete word fragment at cursor"))
     (define-key ispell-submenu [ispell-continue]
-                `(menu-item ,(purecopy "Continue Spell-Checking") ispell-continue
+                `(menu-item "Continue Spell-Checking" ispell-continue
 		            :enable (and (boundp 'ispell-region-end)
 			                 (marker-position ispell-region-end)
 			                 (equal (marker-buffer ispell-region-end)
 				                (current-buffer)))
-		            :help ,(purecopy "Continue spell checking last region")))
+		            :help "Continue spell checking last region"))
     (define-key ispell-submenu [ispell-word]
-                `(menu-item ,(purecopy "Spell-Check Word") ispell-word
-		            :help ,(purecopy "Spell-check word at cursor")))
+                `(menu-item "Spell-Check Word" ispell-word
+		            :help "Spell-check word at cursor"))
     (define-key ispell-submenu [ispell-comments-and-strings]
-                `(menu-item ,(purecopy "Spell-Check Comments")
+                `(menu-item "Spell-Check Comments"
                             ispell-comments-and-strings
-		            :help ,(purecopy "Spell-check only comments and strings")))
+		            :help "Spell-check only comments and strings"))
     (define-key ispell-submenu [ispell-region]
-                `(menu-item ,(purecopy "Spell-Check Region") ispell-region
+                `(menu-item "Spell-Check Region" ispell-region
 		            :enable mark-active
-		            :help ,(purecopy "Spell-check text in marked region")))
+		            :help "Spell-check text in marked region"))
     (define-key ispell-submenu [ispell-message]
-                `(menu-item ,(purecopy "Spell-Check Message") ispell-message
+                `(menu-item "Spell-Check Message" ispell-message
 		            :visible (eq major-mode 'mail-mode)
-		            :help ,(purecopy "Skip headers and included message text")))
+		            :help "Skip headers and included message text"))
     (define-key ispell-submenu [ispell-buffer]
-                `(menu-item ,(purecopy "Spell-Check Buffer") ispell-buffer
-		            :help ,(purecopy "Check spelling of selected buffer")))
+                `(menu-item "Spell-Check Buffer" ispell-buffer
+		            :help "Check spelling of selected buffer"))
 
     ;; Aquamacs: choose the modes in which Flyspell is turned on.
     (define-key flyspell-modes [flyspell-no-modes]
-                `(menu-item ,(purecopy "No Modes") flyspell-no-modes
+                `(menu-item "No Modes" flyspell-no-modes
 		            :button (:radio . (and (not (memq 'turn-on-flyspell
 						              text-mode-hook))
 					           (not (bound-and-true-p
 						         global-flyspell-mode))))
-		            :help ,(purecopy "Turn off automatic spellchecking by mode")))
+		            :help "Turn off automatic spellchecking by mode"))
     (define-key flyspell-modes [flyspell-text-modes]
-                `(menu-item ,(purecopy "Text Modes") flyspell-text-modes
+                `(menu-item "Text Modes" flyspell-text-modes
 		            :button (:radio . (and (memq 'turn-on-flyspell text-mode-hook)
 					           (not (bound-and-true-p
 						         global-flyspell-mode))))
-		            :help ,(purecopy "Turn on flyspell in text modes only")))
+		            :help "Turn on flyspell in text modes only"))
     (define-key flyspell-modes [flyspell-all-modes]
-                `(menu-item ,(purecopy "All Modes") flyspell-all-modes
+                `(menu-item "All Modes" flyspell-all-modes
 		            :button (:radio . (bound-and-true-p global-flyspell-mode))
-		            :help ,(purecopy "Turn on flyspell in all modes")))
+		            :help "Turn on flyspell in all modes"))
 
     (define-key map [ispell-change-dictionary]
-                `(menu-item ,(purecopy "Change Dictionary...") ispell-change-dictionary
-		            :help ,(purecopy "Supply explicit dictionary file name")))
+                `(menu-item "Change Dictionary..." ispell-change-dictionary
+		            :help "Supply explicit dictionary file name"))
     (define-key map [ispell-kill-ispell]
-                `(menu-item ,(purecopy "Kill Process")
-		            (lambda () (interactive) (ispell-kill-ispell nil 'clear))
+                `(menu-item "Kill Process"
+		            ,(lambda () (interactive) (ispell-kill-ispell nil 'clear))
 		            :enable (and (boundp 'ispell-process) ispell-process
 			                 (eq (ispell-process-status) 'run))
 		            :visible ,not-ns
-		            :help ,(purecopy "Terminate Ispell subprocess")))
+		            :help "Terminate Ispell subprocess"))
     (define-key map [ispell-pdict-save]
-                `(menu-item ,(purecopy "Save Dictionary")
-		            (lambda () (interactive) (ispell-pdict-save t t))
+                `(menu-item "Save Dictionary"
+		            ,(lambda () (interactive) (ispell-pdict-save t t))
 		            :visible ,not-ns
-		            :help ,(purecopy "Save personal dictionary")))
+		            :help "Save personal dictionary"))
     (define-key map [ispell-customize]
-                `(menu-item ,(purecopy "Customize...")
-		            (lambda () (interactive) (customize-group 'ispell))
-		            :help ,(purecopy "Customize spell checking options")))
+                `(menu-item "Customize..."
+		            ,(lambda () (interactive) (customize-group 'ispell))
+		            :help "Customize spell checking options"))
     (define-key map [ispell-help]
                 ;; use (x-popup-menu last-nonmenu-event(list "" ispell-help-list)) ?
-                `(menu-item ,(purecopy "Help")
-		            (lambda () (interactive) (describe-function 'ispell-help))
-		            :help ,(purecopy "Show standard Ispell keybindings and commands")))
+                `(menu-item "Help"
+		            ,(lambda () (interactive) (describe-function 'ispell-help))
+		            :help "Show standard Ispell keybindings and commands"))
     ;; Aquamacs
     (define-key map [ispell-submenu]
-                `(menu-item ,(purecopy "Ispell") ,ispell-submenu
+                `(menu-item "Ispell" ,ispell-submenu
                             :visible ,ns))
     (define-key map [spellcheck-menu-separator]
-                `(menu-item ,(purecopy "--")))
+                `(menu-item "--"))
     (define-key map [flyspell-modes-submenu]
-                `(menu-item ,(purecopy "Check Spelling While Typing in Modes")
+                `(menu-item "Check Spelling While Typing in Modes"
                             ,flyspell-modes))
     (define-key map [flyspell-mode]
-                `(menu-item ,(purecopy "Check Spelling While Typing (in this buffer)")
+                `(menu-item "Check Spelling While Typing (in this buffer)"
 		            flyspell-mode
-		            :help ,(purecopy "Check spelling while you edit the text")
+		            :help "Check spelling while you edit the text"
 		            :button (:toggle . (bound-and-true-p flyspell-mode))))
     ;; Aquamacs
     (define-key map [flyspell-buffer]
-                `(menu-item ,(purecopy "Mark All Misspellings") flyspell-buffer
-		            :help ,(purecopy "Scan full buffer for misspellings")))
+                `(menu-item "Mark All Misspellings" flyspell-buffer
+		            :help "Scan full buffer for misspellings"))
     (define-key map [ispell-complete-word]
-                `(menu-item ,(purecopy "Complete Word") ispell-complete-word
+                `(menu-item "Complete Word" ispell-complete-word
 		            :visible ,not-ns
-		            :help ,(purecopy "Complete word at cursor using dictionary")))
+		            :help "Complete word at cursor using dictionary"))
     (define-key map [ispell-complete-word-interior-frag]
-                `(menu-item ,(purecopy "Complete Word Fragment")
+                `(menu-item "Complete Word Fragment"
                             ispell-complete-word-interior-frag
 		            :visible ,not-ns
-		            :help ,(purecopy "Complete word fragment at cursor")))
+		            :help "Complete word fragment at cursor"))
 
     (define-key map [ispell-continue]
-                `(menu-item ,(purecopy "Continue Spell-Checking") ispell-continue
+                `(menu-item "Continue Spell-Checking" ispell-continue
 		            :enable (and (boundp 'ispell-region-end)
 			                 (marker-position ispell-region-end)
 			                 (equal (marker-buffer ispell-region-end)
 				                (current-buffer)))
 		            :visible ,not-ns
-		            :help ,(purecopy "Continue spell checking last region")))
+		            :help "Continue spell checking last region"))
     (define-key map [ispell-word]
-                `(menu-item ,(purecopy "Spell-Check Word") ispell-word
+                `(menu-item "Spell-Check Word" ispell-word
 		            :visible ,not-ns
-		            :help ,(purecopy "Spell-check word at cursor")))
+		            :help "Spell-check word at cursor"))
     (define-key map [ispell-comments-and-strings]
-                `(menu-item ,(purecopy "Spell-Check Comments")
+                `(menu-item "Spell-Check Comments"
                             ispell-comments-and-strings
 		            :visible ,not-ns
-		            :help ,(purecopy "Spell-check only comments and strings")))
+		            :help "Spell-check only comments and strings"))
 
     (define-key map [ispell-region]
-                `(menu-item ,(purecopy "Spell-Check Region") ispell-region
+                `(menu-item "Spell-Check Region" ispell-region
 		            :enable mark-active
 		            :visible ,not-ns
-		            :help ,(purecopy "Spell-check text in marked region")))
+		            :help "Spell-check text in marked region"))
     (define-key map [ispell-message]
-                `(menu-item ,(purecopy "Spell-Check Message") ispell-message
+                `(menu-item "Spell-Check Message" ispell-message
 		            :visible (and (eq major-mode 'mail-mode) ,not-ns)
-		            :help ,(purecopy "Skip headers and included message text")))
+		            :help "Skip headers and included message text"))
     (define-key map [ispell-buffer]
-                `(menu-item ,(purecopy "Spell-Check Buffer") ispell-buffer
+                `(menu-item "Spell-Check Buffer" ispell-buffer
 		            :visible ,not-ns
-		            :help ,(purecopy "Check spelling of selected buffer")))
+		            :help "Check spelling of selected buffer"))
 
     ;; Aquamacs: the macOS spelling panel.
     (define-key map [nsspellchecker-panel-hide]
-                `(menu-item ,(purecopy "Hide Spelling Panel")
+                `(menu-item "Hide Spelling Panel"
                             spellchecker-panel-or-ispell
 		            :visible (and ,ns (ns-spellchecker-panel-visible-p))
-		            :help ,(purecopy "Hide the macOS spelling panel")))
+		            :help "Hide the macOS spelling panel"))
     (define-key map [nsspellchecker-panel-show]
-                `(menu-item ,(purecopy "Show Spelling Panel")
+                `(menu-item "Show Spelling Panel"
                             spellchecker-panel-or-ispell
 		            :visible (and ,ns (not (ns-spellchecker-panel-visible-p)))
-		            :help ,(purecopy "Show the macOS spelling panel")))
+		            :help "Show the macOS spelling panel"))
     (define-key map [nsspellcheck]
-                `(menu-item ,(purecopy "Spellcheck Now") spellcheck-now
+                `(menu-item "Spellcheck Now" spellcheck-now
 		            :visible ,ns
-		            :help ,(purecopy "Check spelling with the macOS spell checker")))
+		            :help "Check spelling with the macOS spell checker"))
     map)
   "Key map for ispell menu.")
 ;;;###autoload
@@ -2039,23 +2048,30 @@ This is passed to the Ispell process using the `-p' switch.")
         (decode-coding-string str (ispell-get-coding-system) t))))
 
 (defun ispell-get-casechars ()
+  "Return CASECHARS of a dictionary."
   (ispell-get-decoded-string 1))
 (defun ispell-get-not-casechars ()
+  "Return NOT-CASECHARS of a dictionary."
   (ispell-get-decoded-string 2))
 (defun ispell-get-otherchars ()
+  "Return OTHERCHARS of a dictionary."
   (ispell-get-decoded-string 3))
 (defun ispell-get-many-otherchars-p ()
+  "Return MANY-OTHERCHARS of a dictionary."
   (nth 4 (or (assoc ispell-current-dictionary ispell-local-dictionary-alist)
 	     (assoc ispell-current-dictionary ispell-dictionary-alist))))
 (defun ispell-get-ispell-args ()
+  "Return ARGS of a dictionary."
   (nth 5 (or (assoc ispell-current-dictionary ispell-local-dictionary-alist)
 	     (assoc ispell-current-dictionary ispell-dictionary-alist))))
 (defun ispell-get-extended-character-mode ()
+  "Return extended character mode of a dictionary."
   (if ispell-really-hunspell     ;; hunspell treats ~word as ordinary words
       nil                        ;; in pipe mode. Disable extended-char-mode
     (nth 6 (or (assoc ispell-current-dictionary ispell-local-dictionary-alist)
 	       (assoc ispell-current-dictionary ispell-dictionary-alist)))))
 (defun ispell-get-coding-system ()
+  "Return encoding of a dictionary."
   (nth 7 (or (assoc ispell-current-dictionary ispell-local-dictionary-alist)
 	     (assoc ispell-current-dictionary ispell-dictionary-alist))))
 
@@ -2129,8 +2145,8 @@ a `~' followed by an extended-character mode -- such as `~.tex'.
 The last occurring definition in the buffer will be used.")
 
 (defun ispell--\\w-filter (char)
-  "Return CHAR in a string when CHAR doesn't have \"word\" syntax,
-nil otherwise.  CHAR must be a character."
+  "Return CHAR as a string when CHAR doesn't have \"word\" syntax.
+CHAR must be a valid character.  Return nil otherwise."
   (let ((str (string char)))
     (and
      (not (string-match "\\w" str))
@@ -2175,21 +2191,21 @@ objects as practicable, without too many false matches happening."
 
 ;;;###autoload
 (defvar ispell-skip-region-alist
-  `((ispell-words-keyword	   forward-line)
+  '((ispell-words-keyword	   forward-line)
     (ispell-dictionary-keyword	   forward-line)
     (ispell-pdict-keyword	   forward-line)
     (ispell-parsing-keyword	   forward-line)
-    (,(purecopy "^---*BEGIN PGP [A-Z ]*--*")
-     . ,(purecopy "^---*END PGP [A-Z ]*--*"))
+    ("^---*BEGIN PGP [A-Z ]*--*"
+     . "^---*END PGP [A-Z ]*--*")
     ;; assume multiline uuencoded file? "\nM.*$"?
-    (,(purecopy "^begin [0-9][0-9][0-9] [^ \t]+$") . ,(purecopy "\nend\n"))
-    (,(purecopy "^%!PS-Adobe-[123].0")	 . ,(purecopy "\n%%EOF\n"))
-    (,(purecopy "^---* \\(Start of \\)?[Ff]orwarded [Mm]essage")
-     . ,(purecopy "^---* End of [Ff]orwarded [Mm]essage"))
+    ("^begin [0-9][0-9][0-9] [^ \t]+$" . "\nend\n")
+    ("^%!PS-Adobe-[123].0" . "\n%%EOF\n")
+    ("^---* \\(Start of \\)?[Ff]orwarded [Mm]essage"
+     . "^---* End of [Ff]orwarded [Mm]essage")
     ;; Matches e-mail addresses, file names, http addresses, etc.  The
     ;; `-+' `_+' patterns are necessary for performance reasons when
     ;; `-' or `_' part of word syntax.
-                                        ;    (,(purecopy "\\(--+\\|_+\\|\\(/\\w\\|\\(\\(\\w\\|[-_]\\)+[.:@]\\)\\)\\(\\w\\|[-_]\\)*\\([.:/@]+\\(\\w\\|[-_~=?&]\\)+\\)+\\)"))
+;    ("\\(--+\\|_+\\|\\(/\\w\\|\\(\\(\\w\\|[-_]\\)+[.:@]\\)\\)\\(\\w\\|[-_]\\)*\\([.:/@]+\\(\\w\\|[-_~=?&]\\)+\\)+\\)")
     ;; above checks /.\w sequences
     ;;("\\(--+\\|\\(/\\|\\(\\(\\w\\|[-_]\\)+[.:@]\\)\\)\\(\\w\\|[-_]\\)*\\([.:/@]+\\(\\w\\|[-_~=?&]\\)+\\)+\\)")
     ;; This is a pretty complex regexp.  It can be simplified to the following:
@@ -2212,26 +2228,25 @@ Valid forms include:
 
 ;;;###autoload
 (defvar ispell-tex-skip-alists
-  (purecopy
-   '((;;("%\\[" . "%\\]") ; AMStex block comment...
-      ;; All the standard LaTeX keywords from L. Lamport's guide:
-      ;; \cite, \hspace, \hspace*, \hyphenation, \include, \includeonly, \input,
-      ;; \label, \nocite, \rule (in ispell - rest included here)
-      ("\\\\addcontentsline"              ispell-tex-arg-end 2)
-      ("\\\\add\\(tocontents\\|vspace\\)" ispell-tex-arg-end)
-      ("\\\\\\([aA]lph\\|arabic\\)"	 ispell-tex-arg-end)
-      ;;("\\\\author"			 ispell-tex-arg-end)
-      ("\\\\cref"			 ispell-tex-arg-end)
-      ("\\\\bibliographystyle"		 ispell-tex-arg-end)
-      ("\\\\makebox"			 ispell-tex-arg-end 0)
-      ("\\\\e?psfig"			 ispell-tex-arg-end)
-      ("\\\\document\\(class\\|style\\)" . "\\\\begin[ \t\n]*{document}"))
-     (;; delimited with \begin.  In ispell: displaymath, eqnarray, eqnarray*,
-      ;; equation, minipage, picture, tabular, tabular* (ispell)
-      ("\\(figure\\|table\\)\\*?"	 ispell-tex-arg-end 0)
-      ("list"				 ispell-tex-arg-end 2)
-      ("program"      . "\\\\end[ \t]*{program}")
-      ("verbatim\\*?" . "\\\\end[ \t]*{verbatim\\*?}"))))
+  '((;;("%\\[" . "%\\]") ; AMStex block comment...
+     ;; All the standard LaTeX keywords from L. Lamport's guide:
+     ;; \cite, \hspace, \hspace*, \hyphenation, \include, \includeonly, \input,
+     ;; \label, \nocite, \rule (in ispell - rest included here)
+     ("\\\\addcontentsline"              ispell-tex-arg-end 2)
+     ("\\\\add\\(tocontents\\|vspace\\)" ispell-tex-arg-end)
+     ("\\\\\\([aA]lph\\|arabic\\)"	 ispell-tex-arg-end)
+     ;;("\\\\author"			 ispell-tex-arg-end)
+     ("\\\\cref"			 ispell-tex-arg-end)
+     ("\\\\bibliographystyle"		 ispell-tex-arg-end)
+     ("\\\\makebox"			 ispell-tex-arg-end 0)
+     ("\\\\e?psfig"			 ispell-tex-arg-end)
+     ("\\\\document\\(class\\|style\\)" . "\\\\begin[ \t\n]*{document}"))
+    (;; delimited with \begin.  In ispell: displaymath, eqnarray, eqnarray*,
+     ;; equation, minipage, picture, tabular, tabular* (ispell)
+     ("\\(figure\\|table\\)\\*?"	 ispell-tex-arg-end 0)
+     ("list"				 ispell-tex-arg-end 2)
+     ("program"      . "\\\\end[ \t]*{program}")
+     ("verbatim\\*?" . "\\\\end[ \t]*{verbatim\\*?}")))
   "Lists of regions to be skipped in TeX mode.
 First list is used raw.
 Second list has key placed inside \\begin{}.
@@ -2278,6 +2293,7 @@ Ispell is then restarted because the local words could conflict.")
 
 (defvar-local ispell-buffer-session-localwords nil
   "List of words accepted for session in this buffer.")
+(put 'ispell-buffer-session-localwords 'safe-local-variable #'list-of-strings-p)
 
 (defvar ispell-parser 'use-mode-name
   "Indicates whether ispell should parse the current buffer as TeX Code.
@@ -2319,7 +2335,8 @@ and pass it the output of the last Ispell invocation."
     (if (null ispell-process)
 	(error "No Ispell process to read output from!")
       (let ((buf ispell-output-buffer)
-	    ispell-output)
+	    (ispell-output nil))
+
 	(if (not (bufferp buf))
 	    (setq ispell-filter nil)
 	  (with-current-buffer buf
@@ -2336,6 +2353,28 @@ Only works for Aspell and Enchant."
   (and (or ispell-really-aspell ispell-really-enchant)
        (ispell-send-string (concat "$$ra " misspelled "," replacement "\n"))))
 
+(defvar ispell--abbrev-saving-allowed nil
+  "Non-nil means the current `ispell-command-loop' supports abbrev saving.
+Dynamically bound around calls to `ispell-command-loop' for which it
+makes sense to allow abbrev saving.  This includes calls from functions
+like `ispell-word' and `ispell-region', but excludes calls from
+functions like `ispell-complete-word'.")
+
+(defvar ispell--save-correction-as-abbrev nil
+  "Non-nil means save the current correction as an abbrev.
+Dynamically bound to the value of `ispell-save-corrections-as-abbrevs'
+around calls to `ispell-command-loop'.  The command loop can toggle
+this, via `C-u', to control abbrev saving for an immediately subsequent
+replacement command (a selection from the suggestion list, or
+\\`r'/\\`R').")
+
+(defun ispell--maybe-save-correction-abbrev (misspelled replacement)
+  "Save MISSPELLED -> REPLACEMENT as an abbrev, if enabled.
+This is controlled by the variable `ispell--save-correction-as-abbrev'."
+  (require 'abbrev)
+  (when ispell--save-correction-as-abbrev
+    (define-abbrev global-abbrev-table misspelled replacement)
+    (message "\"%s\" now expands to \"%s\" globally" misspelled replacement)))
 
 (defun ispell-send-string (string)
   "Send the string STRING to the Ispell process."
@@ -2430,6 +2469,7 @@ resume interrupted spell-checking of a buffer or region.
 
 Interactively, in Transient Mark mode when the mark is active, call
 `ispell-region' to check the active region for spelling errors.
+Non-interactively, this happens if REGION is non-nil.
 
 Word syntax is controlled by the definition of the chosen dictionary,
 which is in `ispell-local-dictionary-alist' or `ispell-dictionary-alist'.
@@ -2485,38 +2525,42 @@ quit          spell session exited."
 	       (message "%s is incorrect"
                         (funcall ispell-format-word-function word))))
 	    (t				; prompt for correct word.
-	     (save-window-excursion
-	       (setq replace (ispell-command-loop
-			      (car (cdr (cdr poss)))
-			      (car (cdr (cdr (cdr poss))))
-			      (car poss) start end)))
-	     (cond ((equal 0 replace)
-		    (ispell-add-per-file-word-list (car poss)))
-		   (replace
-		    (setq new-word (if (atom replace) replace (car replace))
-			  cursor-location (+ (- (length word) (- end start))
-					     cursor-location))
-		    (if (not (equal new-word (car poss)))
-			(progn
-			  (goto-char start)
-			  ;; Insert first and then delete,
-			  ;; to avoid collapsing markers before and after
-			  ;; into a single place.
-			  (insert new-word)
-			  (delete-region (point) end)
-			  ;; It is meaningless to preserve the cursor position
-			  ;; inside a word that has changed.
-			  (setq cursor-location (point))
-			  (setq end (point))))
-		    (if (not (atom replace)) ;recheck spelling of replacement
-			(progn
-			  (if (car (cdr replace)) ; query replace requested
-			      (save-window-excursion
-				(query-replace word new-word t)))
-			  (goto-char start)
-			  ;; single word could be split into multiple words
-			  (setq ispell-quit (not (ispell-region start end)))
-			  ))))
+	     (let ((ispell--abbrev-saving-allowed t)
+	           (ispell--save-correction-as-abbrev
+	            ispell-save-corrections-as-abbrevs))
+	       (save-window-excursion
+		 (setq replace (ispell-command-loop
+				(car (cdr (cdr poss)))
+				(car (cdr (cdr (cdr poss))))
+				(car poss) start end)))
+	       (cond ((equal 0 replace)
+		      (ispell-add-per-file-word-list (car poss)))
+		     (replace
+		      (setq new-word (if (atom replace) replace (car replace))
+			    cursor-location (+ (- (length word) (- end start))
+					       cursor-location))
+		      (ispell--maybe-save-correction-abbrev (car poss) new-word)
+		      (if (not (equal new-word (car poss)))
+			  (progn
+			    (goto-char start)
+			    ;; Insert first and then delete,
+			    ;; to avoid collapsing markers before and after
+			    ;; into a single place.
+			    (insert new-word)
+			    (delete-region (point) end)
+			    ;; It is meaningless to preserve the cursor position
+			    ;; inside a word that has changed.
+			    (setq cursor-location (point))
+			    (setq end (point))))
+		      (if (not (atom replace)) ;recheck spelling of replacement
+			  (progn
+			    (if (car (cdr replace)) ; query replace requested
+				(save-window-excursion
+				  (query-replace word new-word t)))
+			    (goto-char start)
+			    ;; single word could be split into multiple words
+			    (setq ispell-quit (not (ispell-region start end)))
+			    )))))
 	     ;; keep if rechecking word and we keep choices win.
 	     (if (get-buffer ispell-choices-buffer)
 		 (kill-buffer ispell-choices-buffer))))
@@ -2576,7 +2620,9 @@ many times (see the doc string of `ispell-dictionary-alist' for details
 about otherchars).
 
 Word syntax is controlled by the definition of the chosen dictionary,
-which is in `ispell-local-dictionary-alist' or `ispell-dictionary-alist'."
+which is in `ispell-local-dictionary-alist' or `ispell-dictionary-alist'.
+EXTRA-OTHERCHARS, if non-nil, is the set of extra characters to add
+to the dictionary's OTHERCHARS."
   (ispell-set-spellchecker-params)    ; Initialize variables and dicts alists
   (let* ((ispell-casechars (ispell-get-casechars))
 	 (ispell-not-casechars (ispell-get-not-casechars))
@@ -2640,7 +2686,11 @@ which is in `ispell-local-dictionary-alist' or `ispell-dictionary-alist'."
 ;;;###autoload
 (defun ispell-pdict-save (&optional no-query force-save)
   "Check to see if the personal dictionary has been modified.
-If so, ask if it needs to be saved."
+If so, ask if it needs to be saved.
+If NO-QUERY is non-nil, save the personal dictionary without asking.
+Interactively, if `ispell-silently-savep' is non-nil, don't ask.
+If FORCE-SAVE is non-nil, suggest to save the personal dictionary even
+if not modified; this always happens interactively."
   (interactive (list ispell-silently-savep t))
   (if (and ispell-pdict-modified-p (listp ispell-pdict-modified-p))
       (setq ispell-pdict-modified-p (car ispell-pdict-modified-p)))
@@ -2659,26 +2709,30 @@ It is called once per iteration, before displaying a prompt to
 the user.")
 
 (defun ispell-command-loop (miss guess word start end)
-  "Display possible corrections from list MISS.
+  "Display possible corrections from MISS using GUESS for WORD in START..END.
+MISS lists possible corrections.
 GUESS lists possibly valid affix construction of WORD.
-Returns nil to keep word.
-Returns 0 to insert locally into buffer-local dictionary.
-Returns string for new chosen word.
-Returns list for new replacement word (will be rechecked).
-  Query-replace when list length is 2.
-  Automatic query-replace when second element is `query-replace'.
-Highlights the word, which is assumed to run from START to END.
+Return nil to keep the word unchanged.
+Return 0 to insert locally into buffer-local dictionary.
+Return a string for the chosen replacement word.
+Return a list for new replacement word (will be rechecked).
+  Use `query-replace' when list length is 2.
+  Automatic `query-replace' when second element is `query-replace'.
+Highlight the word, which is assumed to run from START to END.
 Global `ispell-pdict-modified-p' becomes a list where the only value
 indicates whether the dictionary has been modified when option `a'
 or `i' is used.
-Global `ispell-quit' set to start location to continue spell session."
+Global `ispell-quit' is set to start location to continue spell session."
   (let ((count ?0)
 	(choices miss)
 	(window-min-height (min window-min-height
 				ispell-choices-win-default-height))
-	(command-characters '( ?  ?i ?a ?A ?r ?R ?? ?x ?X ?q ?l ?u ?m ))
+	(command-characters
+	 (append '( ?  ?i ?a ?A ?r ?R ?? ?x ?X ?q ?l ?u ?m )
+		 (and ispell--abbrev-saving-allowed
+		      '(?\C-u))))
 	(skipped 0)
-	char num result textwin)
+	char num result textwin abbrev-prefix)
 
     ;; setup the *Choices* buffer with valid data.
     (with-current-buffer (get-buffer-create ispell-choices-buffer)
@@ -2702,7 +2756,7 @@ Global `ispell-quit' set to start location to continue spell session."
 	      (insert (car guess) "    ")
 	      (setq guess (cdr guess)))
 	    (insert (substitute-command-keys
-		     "\nUse option `i' to accept this spelling and put it in your private dictionary.\n"))))
+		     "\nUse option `i' to accept this spelling and put it in your personal dictionary.\n"))))
       (while choices
 	(when (> (+ 7 (current-column)
 		    (length (car choices))
@@ -2744,8 +2798,14 @@ Global `ispell-quit' set to start location to continue spell session."
 		(progn
 		  (undo-boundary)
 		  (let (message-log-max)
-		    (message (concat "C-h or ? for more options; SPC to leave "
-				     "unchanged, Character to replace word")))
+		    (message
+		     (concat
+		      "C-h or ? for more options; SPC to leave "
+		      "unchanged, Character to replace word"
+		      (and ispell--abbrev-saving-allowed abbrev-prefix
+			   (if ispell--save-correction-as-abbrev
+			       " [won't save as abbrev]"
+			     " [will save as abbrev]")))))
 		  (let ((inhibit-quit t)
 			(input-valid t))
 		    (setq char nil skipped 0)
@@ -2770,6 +2830,22 @@ Global `ispell-quit' set to start location to continue spell session."
 			  (setq skipped (1+ skipped)))
 		      (setq com-chars (cdr com-chars)))
 		    (setq num (- char ?0 skipped)))
+
+		  (if (and abbrev-prefix
+			   (or (memq char '(?r ?R))
+			       (and (>= num 0) (< num count))))
+		      ;; If the user typed `C-u' before this replacement
+		      ;; command, then toggle abbrev saving for this
+		      ;; correction.
+		      (setq ispell--save-correction-as-abbrev
+			    (not ispell--save-correction-as-abbrev)
+			    abbrev-prefix nil)
+		    ;; If the user typed `C-u' but not before a
+		    ;; replacement command, then nullify the effect of
+		    ;; `C-u' for subsequent commands.
+		    (when (and abbrev-prefix
+			       (not (= char ?\C-u)))
+		      (setq abbrev-prefix nil)))
 
 		  (cond
 		   ((= char ? ) nil)	; accept word this time only
@@ -2929,11 +3005,14 @@ Global `ispell-quit' set to start location to continue spell session."
 			    (progn
 			      (set-marker ispell-recursive-edit-marker nil)
 			      (error
-			       "Cannot continue ispell from this buffer.")))
+                               "Cannot continue ispell from this buffer")))
 			(set-marker ispell-recursive-edit-marker nil)))
 		    (list word nil))	; recheck starting at this word.
 		   ((= char ?\C-z)
 		    (funcall (key-binding "\C-z"))
+		    t)
+		   ((and (= char ?\C-u) ispell--abbrev-saving-allowed)
+		    (setq abbrev-prefix (not abbrev-prefix))
 		    t)
 		   (t (ding) t))))))
 	  result)
@@ -2963,23 +3042,24 @@ Global `ispell-quit' set to start location to continue spell session."
 Selections are:
 
 \\`0'..\\`9'  Replace the word with a digit offered in the *Choices* buffer.
-\\`SPC'   Accept word this time.
-\\`i'     Accept word and insert into private dictionary.
-\\`a'     Accept word for this session.
-\\`A'     Accept word and place in `buffer-local dictionary'.
-\\`r'     Replace word with typed-in value.  Rechecked.
-\\`R'     Replace word with typed-in value.  Query-replaced in buffer.  Rechecked.
-\\`?'     Show these commands.
-\\`x'     Exit spelling buffer.  Move cursor to original point.
-\\`X'     Exit spelling buffer.  Leaves cursor at the current point, and permits
-        the aborted check to be completed later.
-\\`q'     Quit spelling session (Kills ispell process).
-\\`l'     Look up typed-in replacement in alternate dictionary.  Wildcards okay.
-\\`u'     Like \\`i', but the word is lower-cased first.
-\\`m'     Place typed-in value in personal dictionary, then recheck current word.
-\\`C-l'   Redraw screen.
-\\`C-r'   Recursive edit.
-\\`C-z'   Suspend Emacs or iconify frame."
+\\`SPC' Accept word this time.
+\\`i'   Accept word and insert into personal dictionary.
+\\`a'   Accept word for this session.
+\\`A'   Accept word and place in `buffer-local dictionary'.
+\\`r'   Replace word with typed-in value.  Rechecked.
+\\`R'   Replace word with typed-in value.  Query-replaced in buffer.  Rechecked.
+\\`?'   Show these commands.
+\\`x'   Exit spelling buffer.  Move cursor to original point.
+\\`X'   Exit spelling buffer.  Leaves cursor at the current point, and permits
+         the aborted check to be completed later.
+\\`q'   Quit spelling session (Kills ispell process).
+\\`l'   Look up typed-in replacement in alternate dictionary.  Wildcards okay.
+\\`u'   Like \\`i', but the word is lower-cased first.
+\\`m'   Place typed-in value in personal dictionary, then recheck current word.
+\\`C-l' Redraw screen.
+\\`C-r' Recursive edit.
+\\`C-u' Toggle abbrev saving for an immediately subsequent replacement command.
+\\`C-z' Suspend Emacs or iconify frame."
 
   (if (equal ispell-help-in-bufferp 'electric)
       (progn
@@ -2998,7 +3078,7 @@ Selections are:
 
 \\`0'..\\`9'  Replace the word with a digit offered in the *Choices* buffer.
 \\`SPC'   Accept word this time.
-\\`i'     Accept word and insert into private dictionary.
+\\`i'     Accept word and insert into personal dictionary.
 \\`a'     Accept word for this session.
 \\`A'     Accept word and place in `buffer-local dictionary'.
 \\`r'     Replace word with typed-in value.  Rechecked.
@@ -3013,23 +3093,26 @@ Selections are:
 \\`m'     Place typed-in value in personal dictionary, then recheck current word.
 \\`C-l'   Redraw screen.
 \\`C-r'   Recursive edit.
+\\`C-u'   Toggle abbrev saving for an immediately subsequent replacement command.
 \\`C-z'   Suspend Emacs or iconify frame."))
            nil)))
 
 
     (let ((help-1 (concat "[r/R]eplace word; [a/A]ccept for this session; "
-			  "[i]nsert into private dictionary"))
+			  "[i]nsert into personal dictionary"))
 	  (help-2 (concat "[l]ook a word up in alternate dictionary;  "
 			  "e[x/X]it;  [q]uit session"))
 	  (help-3 (concat "[u]ncapitalized insert into dict.  "
-			  "Type `x C-h f ispell-help' for more help")))
+			  (and ispell--abbrev-saving-allowed
+			       "C-u toggles abbrev saving (next replacement).")))
+	  (help-4 (concat "Type `x C-h f ispell-help' for more help")))
       (save-window-excursion
 	(if ispell-help-in-bufferp
 	    (let ((buffer (get-buffer-create "*Ispell Help*")))
 	      (with-current-buffer buffer
-		(insert (concat help-1 "\n" help-2 "\n" help-3)))
+		(insert (concat help-1 "\n" help-2 "\n" help-3 "\n" help-4)))
 	      (ispell-display-buffer buffer)
-	      (sit-for ispell-help-timeout)
+	      (sit-for (max 0.5 ispell-help-timeout))
 	      (kill-buffer "*Ispell Help*"))
 	  (unwind-protect
 	      (let ((resize-mini-windows 'grow-only))
@@ -3038,8 +3121,8 @@ Selections are:
 		(message nil)
 		;;(set-minibuffer-window (selected-window))
 		(enlarge-window 2)
-		(insert (concat help-1 "\n" help-2 "\n" help-3))
-		(sit-for ispell-help-timeout))
+		(insert (concat help-1 "\n" help-2 "\n" help-3 "\n" help-4))
+		(sit-for (max 0.5 ispell-help-timeout)))
 	    (erase-buffer)))))))
 
 (define-obsolete-function-alias 'lookup-words 'ispell-lookup-words "24.4")
@@ -3130,7 +3213,9 @@ this function signals an error."
 ;;   in this case treats the next input received as fresh input.
 
 (defun ispell-filter (_process output)
-  "Output filter function for ispell, grep, and look."
+  "Filter function for ispell, grep, and look, process OUTPUT from subprocess.
+OUTPUT can contain multiple lines, part of a single line, or both.
+OUTPUT must end with a newline."
   (let ((start 0)
 	(continue t)
 	end)
@@ -3235,6 +3320,10 @@ The variable `ispell-highlight-face' selects the face to use for highlighting."
 
 
 (defun ispell-highlight-spelling-error (start end &optional highlight refresh)
+  "Highlight spelling error between START and END.
+Optional argument HIGHLIGHT, if non-nil, means to highlight mis-spelling.
+See `ispell-highlight-spelling-error-generic' for the meaning of optional
+argument REFRESH, which is passed to that function as the 4th argument."
   (if (display-color-p)
       (ispell-highlight-spelling-error-overlay start end highlight)
     (ispell-highlight-spelling-error-generic start end highlight refresh)))
@@ -3557,16 +3646,17 @@ With CLEAR, buffer session localwords are cleaned."
 ;;;###autoload
 (defun ispell-change-dictionary (dict &optional arg)
   "Change to dictionary DICT for Ispell.
-With a prefix arg, set it \"globally\", for all buffers.
-Without a prefix arg, set it \"locally\", just for this buffer.
+If ARG is non-nil (interactively, the prefix arg), set it \"globally\",
+for all buffers.  Otherwise, set it \"locally\", just for this buffer.
 
-By just answering RET you can find out what the current dictionary is."
-  (interactive (let ((completion-ignore-case t))
-                 (list (completing-read
-                        "Use new dictionary (RET for current, SPC to complete): "
-                        (mapcar #'list (ispell-valid-dictionary-list))
-                        nil t)
-                       current-prefix-arg)))
+By just answering RET you can find out the name of the current dictionary."
+  (interactive
+   (let ((completion-ignore-case t))
+     (list (completing-read
+	    "Use new dictionary (RET for current, SPC to complete): "
+	    (mapcar #'list (ispell-valid-dictionary-list))
+	    nil t)
+	   current-prefix-arg)))
   (ispell-set-spellchecker-params) ; Initialize variables and dicts alists
   (unless arg (ispell-buffer-local-dict 'no-reload))
   (if (equal dict "default") (setq dict nil))
@@ -3626,7 +3716,7 @@ when needed."
 
 ;;;###autoload
 (defun ispell-region (reg-start reg-end &optional recheckp shift)
-  "Interactively check a region for spelling errors.
+  "Interactively check region between REG-START and REG-END for spelling errors.
 Leave the mark at the last misspelled word that the user was queried about.
 
 Return nil if spell session was terminated, otherwise returns shift offset
@@ -3831,15 +3921,11 @@ otherwise, the current line is skipped."
 Generated from `ispell-tex-skip-alists'."
   (concat
    ;; raw tex keys
-   (mapconcat (lambda (lst) (car lst))
-	      (car ispell-tex-skip-alists)
-	      "\\|")
+   (mapconcat #'car (car ispell-tex-skip-alists) "\\|")
    "\\|"
    ;; keys wrapped in begin{}
    (mapconcat (lambda (lst)
-                (concat "\\\\begin[ \t\n]*{[ \t\n]*"
-                        (car lst)
-                        "[ \t\n]*}"))
+                (concat "\\\\begin[ \t\n]*{" (car lst) "}"))
 	      (car (cdr ispell-tex-skip-alists))
 	      "\\|")))
 
@@ -3881,10 +3967,12 @@ Must be called after `ispell-buffer-local-parsing' due to dependence on mode."
 
 
 (defun ispell-ignore-fcc (start end)
-  "Delete the Fcc: message header when large attachments are included.
-Return value nil if file with large attachments is saved.
+  "Query whether to delete Fcc header due to attachment between START and END.
+Query the user whether Fcc header should be deleted when large attachments are
+included in the message.
+Return nil if email with large attachments should be saved.
 This can be used to avoid multiple questions for multiple large attachments.
-Returns point to starting location afterwards."
+Return point to starting location afterwards."
   (let ((result t))
     (if (and ispell-checking-message ispell-message-fcc-skip)
 	(if (< ispell-message-fcc-skip (- end start))
@@ -3960,8 +4048,8 @@ Point is placed at end of skipped region."
 
 
 (defun ispell-get-line (start end in-comment)
-  "Grab the next line of data.
-Returns a string with the line data."
+  "Grab the next line of text between START and END.
+Return a string with the line data."
   (let ((ispell-casechars (ispell-get-casechars))
 	string)
     (cond				; LOOK AT THIS LINE AND SKIP OR PROCESS
@@ -4035,7 +4123,9 @@ word that was queried about."
 		(word-len (length (car poss)))
 		(line-end (copy-marker ispell-end))
 		(line-start (copy-marker ispell-start))
-		recheck-region replace)
+		recheck-region replace
+		(ispell--abbrev-saving-allowed t)
+		(ispell--save-correction-as-abbrev ispell-save-corrections-as-abbrevs))
 	    (goto-char word-start)
 	    ;; Adjust the horizontal scroll & point
 	    (ispell-horiz-scroll)
@@ -4103,11 +4193,13 @@ word that was queried about."
                   (progn
                     (insert replace)    ; Insert dictionary word.
                     (ispell-send-replacement (car poss) replace)
+                    (ispell--maybe-save-correction-abbrev (car poss) replace)
                     (setq accept-list (cons replace accept-list)))
                 (let ((replace-word (car replace)))
                   ;; Recheck hand entered replacement word.
                   (insert replace-word)
                   (ispell-send-replacement (car poss) replace-word)
+                  (ispell--maybe-save-correction-abbrev (car poss) replace-word)
                   (if (car (cdr replace))
                       (save-window-excursion
                         (delete-other-windows) ; to correctly show help.
@@ -4237,6 +4329,27 @@ If APPEND is non-nil, don't erase previous debugging output."
 	  (if (>= column (- (window-width) 2))
 	      (scroll-left (max (- column (window-width) -3) 10)))))))
 
+;;;###autoload
+(defun ispell-completion-at-point ()
+  "Word completion function for use in `completion-at-point-functions'."
+  (pcase (bounds-of-thing-at-point 'word)
+    (`(,beg . ,end)
+     (when (and (< beg (point)) (<= (point) end))
+       (let* ((word (buffer-substring-no-properties beg end))
+              (len (length word))
+              (inhibit-message t)
+              (all (cons word (ispell-lookup-words word)))
+              (cur all))
+         (while cur
+           (unless (string-prefix-p word (car cur))
+             (setcar cur (concat word (substring (car cur) len))))
+           (while (when-let* ((next (cadr cur)))
+                    (not (string-prefix-p word next t)))
+             (setcdr cur (cddr cur)))
+           (setq cur (cdr cur)))
+         (list beg end (cdr all)
+               :exclusive 'no))))))
+
 
 ;;; Interactive word completion.
 ;; Forces "previous-word" processing.  Do we want to make this selectable?
@@ -4253,7 +4366,6 @@ This command uses a word-list file specified
 by `ispell-alternate-dictionary' or by `ispell-complete-word-dict';
 if none of those name an existing word-list file, this command
 signals an error."
-  ;; FIXME: completion-at-point-function.
   (interactive "P")
   (let ((case-fold-search-val case-fold-search)
 	(word (ispell-get-word nil "\\*")) ; force "previous-word" processing.
@@ -4327,12 +4439,10 @@ available on the net."
 ;;; 			Ispell Minor Mode
 ;;; **********************************************************************
 
-(defvar ispell-minor-keymap
-  (let ((map (make-sparse-keymap)))
-    (define-key map " " 'ispell-minor-check)
-    (define-key map "\r" 'ispell-minor-check)
-    map)
-  "Keymap used for Ispell minor mode.")
+(defvar-keymap ispell-minor-keymap
+  :doc "Keymap used for Ispell minor mode."
+  "SPC" #'ispell-minor-check
+  "RET" #'ispell-minor-check)
 
 ;;;###autoload
 (define-minor-mode ispell-minor-mode
@@ -4396,7 +4506,8 @@ Otherwise, it must be a function which is called to get the limit.")
 
 
 (defun ispell-mime-multipartp (&optional limit)
-  "Return multipart message start boundary or nil if none."
+  "Return the start boundary of a multipart message, or nil if none.
+LIMIT is passed to `re-search-forward', which see."
   ;; caller must ensure `case-fold-search' is set to t
   (and
    (re-search-forward
@@ -4420,10 +4531,12 @@ Otherwise, it must be a function which is called to get the limit.")
 
 
 (defun ispell-mime-skip-part (boundary)
-  "Move point across header, or entire MIME part if message is encoded.
+  "Move point across text that matches BOUNDARY, or across entire message.
+BOUNDARY, if non-nil, specifies the part of the message to skip, either
+the header, or entire MIME part if the message is encoded.
 All specified types except `7bit' `8bit' and `quoted-printable' are considered
 encoded and therefore skipped.  See rfc 1521, 2183, ...
-If no boundary is given, then entire message is skipped.
+If BOUNDARY is nil, the entire message is skipped.
 
 This starts one line ABOVE the MIME content messages, on the boundary marker,
 for operation with the generic region-skipping code.
@@ -4504,7 +4617,7 @@ in your init file:
    (add-hook \\='mail-send-hook  #\\='ispell-message)
    (add-hook \\='mh-before-send-letter-hook #\\='ispell-message)
 
-You can bind this to the key C-c i in GNUS or mail by adding to
+You can bind this to a key in GNUS or mail by adding to
 `news-reply-mode-hook' or `mail-mode-hook' the following lambda expression:
    (lambda () (local-set-key \"\\C-ci\" \\='ispell-message))"
   (interactive)
@@ -4793,6 +4906,14 @@ Both should not be used to define a buffer-local dictionary."
 ;; If comment-normalize-vars is defined, newcomment must be loaded.
 (declare-function comment-normalize-vars "newcomment" (&optional noerror))
 
+(defun ispell--comment-prefix ()
+  "Return the comment marker for the current mode."
+  (progn
+    (comment-normalize-vars)
+    (comment-padright comment-start
+                      (comment-add nil))
+    comment-start))
+
 (defun ispell-add-per-file-word-list (word)
   "Add WORD to the per-file word list."
   (or ispell-buffer-local-name
@@ -4803,37 +4924,34 @@ Both should not be used to define a buffer-local dictionary."
       (while (not done)
         (let ((case-fold-search nil))
           (setq search (search-forward ispell-words-keyword nil t)
-	        found (or found search)
-	        line-okay (< (+ (length word) 1 ; 1 for space after word..
-			        (progn (end-of-line) (current-column)))
+                found (or found search)
+                line-okay (< (+ (length word) 1 ; 1 for space after word..
+                                (progn (end-of-line) (current-column)))
                              fill-column)))
-	(if (or (and search line-okay)
-		(null search))
-	    (progn
-	      (setq done t)
-	      (if (null search)
-		  (progn
-		    (if found (insert "\n")  ;; after an existing LocalWords
-                      (goto-char (point-max)) ;; no LocalWords, go to end of file
-                      (open-line 1)
-                      (newline))
-		    (insert (if comment-start
-                                (concat
-                                 (progn
-                                   ;; Try and use the proper comment marker,
-                                   ;; e.g. ";;" rather than ";".
-                                   (comment-normalize-vars)
-                                   (comment-padright comment-start
-                                                     (comment-add nil))
-                                   comment-start)
-                                 " ")
-                              "")
-                            ispell-words-keyword)
-                    (if (and comment-end (> (length comment-end) 0))
-			(save-excursion
-			  (newline)
-			  (insert comment-end)))))
-	      (insert (concat " " word))))))))
+        (if (or (and search line-okay)
+                (null search))
+            (progn
+              (setq done t)
+              (if (null search)
+                  (progn
+                    (let ((empty-comment-end (or (not comment-end) (= (length comment-end) 0))))
+                      (progn
+                        (if found (progn ;; after an existing LocalWords
+                                    (insert "\n")
+                                    (when (and empty-comment-end comment-start)
+                                      (insert (ispell--comment-prefix) " ")))
+                          (goto-char (point-max)) ;; no LocalWords, go to end of file
+                          (open-line 1)
+                          (newline)
+                          ;; Insert an end marker if needed, preceded by a newline.
+                          (if (not empty-comment-end)
+                              (save-excursion
+                                (newline)
+                                (insert comment-end)))
+                          (when comment-start
+                            (insert (ispell--comment-prefix) (if (not empty-comment-end) "\n" " "))))
+                        (insert ispell-words-keyword)))))
+              (insert (concat " " word))))))))
 
 ;;; Aquamacs
 ;;; Add support for using the Mac OS spellchecker

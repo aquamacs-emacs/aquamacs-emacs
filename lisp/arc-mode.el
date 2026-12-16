@@ -1,6 +1,6 @@
 ;;; arc-mode.el --- simple editing of archives  -*- lexical-binding: t; -*-
 
-;; Copyright (C) 1995, 1997-1998, 2001-2024 Free Software Foundation,
+;; Copyright (C) 1995, 1997-1998, 2001-2026 Free Software Foundation,
 ;; Inc.
 
 ;; Author: Morten Welinder <terra@gnu.org>
@@ -231,13 +231,27 @@ Archive and member name will be added."
   :group 'archive)
 
 (defcustom archive-zip-extract
-  (cond ((executable-find "unzip")   '("unzip" "-qq" "-c"))
+  (cond ((executable-find "unzip")
+         (if (and (eq system-type 'android)
+                  ;; Mind that the unzip provided by Android
+                  ;; does not understand -qq or -c, their
+                  ;; functions being assumed by -q and -p
+                  ;; respectively.  Furthermore, the user
+                  ;; might install an unzip executable
+                  ;; distinct from the system-provided unzip,
+                  ;; and such situations must be detected as
+                  ;; well.
+                  (member (executable-find "unzip")
+                          '("/bin/unzip"
+                            "/system/bin/unzip")))
+             '("unzip" "-q" "-p")
+           '("unzip" "-qq" "-c")))
 	(archive-7z-program          `(,archive-7z-program "x" "-so"))
 	((executable-find "pkunzip") '("pkunzip" "-e" "-o-"))
 	(t                           '("unzip" "-qq" "-c")))
   "Program and its options to run in order to extract a zip file member.
-Extraction should happen to standard output.  Archive and member name will
-be added."
+Extraction should happen to standard output.  Archive and member
+name will be added."
   :type '(list (string :tag "Program")
 	       (repeat :tag "Options"
 		       :inline t
@@ -430,7 +444,6 @@ be added."
     ;; Let mouse-1 follow the link.
     (define-key map [follow-link] 'mouse-face)
 
-    (define-key map [remap advertised-undo] #'archive-undo)
     (define-key map [remap undo] #'archive-undo)
 
     (define-key map [mouse-2] 'archive-extract)
@@ -549,6 +562,8 @@ Its value is an `archive--file-desc'.")
 (defvar-local archive-files nil
   "Vector of `archive--file-desc' objects.")
 
+(defvar tar-archive-from-tar nil)
+
 ;; -------------------------------------------------------------------------
 ;;; Section: Support functions.
 
@@ -645,6 +660,49 @@ Does not signal an error if optional argument NOERROR is non-nil."
       (if (not noerror)
           (error "Line does not describe a member of the archive")))))
 ;; -------------------------------------------------------------------------
+;;; Section: Helper functions for requiring filename extensions
+
+(defun archive--act-files (command files)
+  (lambda (archive)
+    (apply #'call-process (car command)
+           nil nil nil (append (cdr command) (cons archive files)))))
+
+(defun archive--need-rename-p (&optional archive)
+  (let ((archive
+         (file-name-nondirectory (or archive buffer-file-name))))
+    (cl-case archive-subtype
+      ((zip) (not (seq-contains-p archive ?. #'eq))))))
+
+(defun archive--ensure-extension (archive ensure-extension)
+  (if ensure-extension
+      (make-temp-name (expand-file-name (concat archive "_tmp.")))
+    archive))
+
+(defun archive--maybe-rename (newname need-rename-p)
+  ;; Operating with archive as current buffer, and protect
+  ;; `default-directory' from being modified in `rename-visited-file'.
+  (when need-rename-p
+    (let ((default-directory default-directory))
+      (rename-visited-file newname))))
+
+(defun archive--with-ensure-extension (archive proc-fn)
+  (let ((saved default-directory))
+    (with-current-buffer (find-buffer-visiting archive)
+      (let ((ensure-extension (archive--need-rename-p))
+            (default-directory saved))
+        (unwind-protect
+            ;; Some archive programs (like zip) expect filenames to
+            ;; have an extension, so if necessary, temporarily rename
+            ;; an extensionless file for write accesses.
+            (let ((archive (archive--ensure-extension
+                            archive ensure-extension)))
+              (archive--maybe-rename archive ensure-extension)
+              (let ((exitcode (funcall proc-fn archive)))
+                (or (zerop exitcode)
+                    (error "Updating was unsuccessful (%S)" exitcode))))
+          (progn (archive--maybe-rename archive ensure-extension)
+                 (revert-buffer nil t)))))))
+;; -------------------------------------------------------------------------
 ;;; Section: the mode definition
 
 ;;;###autoload
@@ -697,7 +755,8 @@ archive.
 	;; on local filesystem.  Treat such archives as remote.
 	(or archive-remote
 	    (setq archive-remote
-		  (or (string-match archive-remote-regexp (buffer-file-name))
+		  (or tar-archive-from-tar ; was included in a tar archive
+                      (string-match archive-remote-regexp (buffer-file-name))
 		      (string-match file-name-invalid-regexp
 				    (buffer-file-name)))))
 
@@ -733,7 +792,15 @@ archive.
   ;; The funny [] here make it unlikely that the .elc file will be treated
   ;; as an archive by other software.
   (let (case-fold-search)
-    (cond ((looking-at "\\(PK00\\)?[P]K\003\004") 'zip)
+    ;;       See APPNOTE.txt (version 6.3.10) from PKWARE for the zip
+    ;;       file signatures:
+    ;;       - PK\003\004 == 0x04034b50: local file header signature
+    ;;         (section 4.3.7)
+    ;;       - PK\007\010 == 0x08074b50 (followed by local header):
+    ;;         spanned/split archive signature (section 8.5.3)
+    ;;       - PK00 == 0x30304b50 (followed by local header): temporary
+    ;;         spanned/split archive signature (section 8.5.4)
+    (cond ((looking-at "\\(?:PK\007\010\\|PK00\\)?[P]K\003\004") 'zip)
 	  ((looking-at "..-l[hz][0-9ds]-") 'lzh)
 	  ((looking-at "....................[\334]\247\304\375") 'zoo)
 	  ((and (looking-at "\C-z")	; signature too simple, IMHO
@@ -830,7 +897,7 @@ when parsing the archive."
   "Toggle alternative display.
 To avoid very long lines archive mode does not show all information.
 This function changes the set of information shown for each files."
-  (interactive)
+  (interactive nil archive-mode)
   (setq archive-alternate-display (not archive-alternate-display))
   (setq-local archive-hidden-columns
               (if archive-alternate-display
@@ -846,7 +913,8 @@ This function changes the set of information shown for each files."
    (list (intern
           (completing-read "Toggle visibility of: "
                            '(Mode Ids Ratio Date&Time)
-                           nil t))))
+                           nil t)))
+   archive-mode)
   (setq-local archive-hidden-columns
               (if (memq column archive-hidden-columns)
                   (remove column archive-hidden-columns)
@@ -863,6 +931,9 @@ If FNAME can be uniquely created in DIR, it is returned unaltered.
 If FNAME is something our underlying filesystem can't grok, or if another
 file by that name already exists in DIR, a unique new name is generated
 using `make-temp-file', and the generated name is returned."
+  (if (file-name-absolute-p fname)
+      ;; We need a file name relative to the filesystem root.
+      (setq fname (substring fname (1+ (string-search "/" fname)))))
   (let ((fullname (expand-file-name fname dir))
 	(alien (string-match file-name-invalid-regexp fname))
 	(tmpfile
@@ -941,7 +1012,7 @@ using `make-temp-file', and the generated name is returned."
     (while again
       (setq name (directory-file-name (file-name-directory name)))
       (condition-case nil
-	  (delete-directory name)
+	  (delete-directory name t)
 	(error nil))
       (if (string= name top) (setq again nil)))))
 ;; -------------------------------------------------------------------------
@@ -996,8 +1067,19 @@ using `make-temp-file', and the generated name is returned."
         (setq coding
               (coding-system-change-text-conversion coding 'raw-text)))
       (unless (memq coding '(nil no-conversion))
+        ;; If CODING specifies a certain EOL conversion, reset that, to
+        ;; force 'decode-coding-region' below determine EOL conversion
+        ;; from the file's data...
+        (if (numberp (coding-system-eol-type coding))
+            (setq coding (coding-system-change-eol-conversion coding nil)))
         (decode-coding-region (point-min) (point-max) coding)
-	(setq last-coding-system-used coding))
+        ;; ...then augment CODING with the actual EOL conversion
+        ;; determined from the file's data.
+        (let ((eol-type (coding-system-eol-type last-coding-system-used)))
+          (if (numberp eol-type)
+	      (setq last-coding-system-used
+                    (coding-system-change-eol-conversion coding eol-type))
+            (setq last-coding-system-used coding))))
       (set-buffer-modified-p nil)
       (kill-local-variable 'buffer-file-coding-system)
       (after-insert-file-set-coding (- (point-max) (point-min))))))
@@ -1012,7 +1094,7 @@ return nil.  Otherwise point is returned."
     (while (and (not found)
                 (not (eobp)))
       (forward-line 1)
-      (when-let ((descr (archive-get-descr t)))
+      (when-let* ((descr (archive-get-descr t)))
         (when (equal (archive--file-desc-ext-file-name descr) file)
           (setq found t))))
     (if (not found)
@@ -1034,7 +1116,7 @@ return nil.  Otherwise point is returned."
                          (beginning-of-line)
                          (bobp)))))
       (archive-next-line n)
-      (when-let ((descr (archive-get-descr t)))
+      (when-let* ((descr (archive-get-descr t)))
         (let ((candidate (archive--file-desc-ext-file-name descr))
               (buffer (current-buffer)))
           (when (and candidate
@@ -1063,7 +1145,8 @@ NEW-NAME."
            (or (archive-get-marked ?*) (list (archive-get-descr))))))
      (list names
            (read-file-name (format "Copy %s to: " (string-join names ", "))
-                           nil default-directory))))
+                           nil default-directory)))
+   archive-mode)
   (unless (consp files)
     (setq files (list files)))
   (when (and (> (length files) 1)
@@ -1101,7 +1184,7 @@ NEW-NAME."
 
 (defun archive-extract (&optional other-window-p event)
   "In archive mode, extract this entry of the archive into its own buffer."
-  (interactive (list nil last-input-event))
+  (interactive (list nil last-input-event) archive-mode)
   (if event (posn-set-point (event-end event)))
   (let* ((view-p (eq other-window-p 'view))
 	 (descr (archive-get-descr))
@@ -1122,6 +1205,9 @@ NEW-NAME."
          (buffer (get-buffer bufname))
          (just-created nil)
 	 (file-name-coding archive-file-name-coding-system))
+      (or archive-remote
+          (and (local-variable-p 'tar-archive-from-tar)
+               (setq archive-remote tar-archive-from-tar)))
       (if (and buffer
 	       (string= (buffer-file-name buffer) arcfilename))
           nil
@@ -1275,17 +1361,17 @@ NEW-NAME."
 
 (defun archive-extract-other-window ()
   "In archive mode, find this member in another window."
-  (interactive)
+  (interactive nil archive-mode)
   (archive-extract t))
 
 (defun archive-display-other-window ()
   "In archive mode, display this member in another window."
-  (interactive)
+  (interactive nil archive-mode)
   (archive-extract 'display))
 
 (defun archive-view ()
   "In archive mode, view the member on this line."
-  (interactive)
+  (interactive nil archive-mode)
   (archive-extract 'view))
 
 (defun archive-add-new-member (arcbuf name)
@@ -1378,16 +1464,9 @@ NEW-NAME."
 	  (setq ename
 		(encode-coding-string ename archive-file-name-coding-system))
           (let* ((coding-system-for-write 'no-conversion)
-		 (default-directory (file-name-as-directory archive-tmpdir))
-		 (exitcode (apply #'call-process
-				  (car command)
-				  nil
-				  nil
-				  nil
-				  (append (cdr command)
-					  (list archive ename)))))
-            (or (zerop exitcode)
-		(error "Updating was unsuccessful (%S)" exitcode))))
+                 (default-directory (file-name-as-directory archive-tmpdir)))
+            (archive--with-ensure-extension
+             archive (archive--act-files command (list ename)))))
       (archive-delete-local tmpfile))))
 
 (defun archive-write-file (&optional file)
@@ -1403,7 +1482,7 @@ NEW-NAME."
 (defun archive-flag-deleted (p &optional type)
   "In archive mode, mark this member to be deleted from the archive.
 With a prefix argument, mark that many files."
-  (interactive "p")
+  (interactive "p" archive-mode)
   (or type (setq type ?D))
   (beginning-of-line)
   (let ((sign (if (>= p 0) +1 -1))
@@ -1422,18 +1501,18 @@ With a prefix argument, mark that many files."
 (defun archive-unflag (p)
   "In archive mode, un-mark this member if it is marked to be deleted.
 With a prefix argument, un-mark that many files forward."
-  (interactive "p")
+  (interactive "p" archive-mode)
   (archive-flag-deleted p ?\s))
 
 (defun archive-unflag-backwards (p)
   "In archive mode, un-mark this member if it is marked to be deleted.
 With a prefix argument, un-mark that many members backward."
-  (interactive "p")
+  (interactive "p" archive-mode)
   (archive-flag-deleted (- p) ?\s))
 
 (defun archive-unmark-all-files ()
   "Remove all marks."
-  (interactive)
+  (interactive nil archive-mode)
   (let ((modified (buffer-modified-p))
 	(inhibit-read-only t))
     (save-excursion
@@ -1448,7 +1527,7 @@ With a prefix argument, un-mark that many members backward."
   "In archive mode, mark this member for group operations.
 With a prefix argument, mark that many members.
 Use \\[archive-unmark-all-files] to remove all marks."
-  (interactive "p")
+  (interactive "p" archive-mode)
   (archive-flag-deleted p ?*))
 
 (defun archive-get-marked (mark &optional default)
@@ -1466,20 +1545,20 @@ Use \\[archive-unmark-all-files] to remove all marks."
 ;;; Section: Operate
 
 (defun archive-next-line (p)
-  (interactive "p")
+  (interactive "p" archive-mode)
   (forward-line p)
   (or (eobp)
       (forward-char archive-file-name-indent)))
 
 (defun archive-previous-line (p)
-  (interactive "p")
+  (interactive "p" archive-mode)
   (archive-next-line (- p)))
 
 (defun archive-chmod-entry (new-mode)
   "Change the protection bits associated with all marked or this member.
 The new protection bits can either be specified as an octal number or
 as a relative change like \"g+rw\" as for chmod(2)."
-  (interactive "sNew mode (octal or symbolic): ")
+  (interactive "sNew mode (octal or symbolic): " archive-mode)
   (if archive-read-only (error "Archive is read-only"))
   (let ((func (archive-name "chmod-entry")))
     (if (fboundp func)
@@ -1490,7 +1569,7 @@ as a relative change like \"g+rw\" as for chmod(2)."
 
 (defun archive-chown-entry (new-uid)
   "Change the owner of all marked or this member."
-  (interactive "nNew uid: ")
+  (interactive "nNew uid: " archive-mode)
   (if archive-read-only (error "Archive is read-only"))
   (let ((func (archive-name "chown-entry")))
     (if (fboundp func)
@@ -1501,7 +1580,7 @@ as a relative change like \"g+rw\" as for chmod(2)."
 
 (defun archive-chgrp-entry (new-gid)
   "Change the group of all marked or this member."
-  (interactive "nNew gid: ")
+  (interactive "nNew gid: " archive-mode)
   (if archive-read-only (error "Archive is read-only"))
   (let ((func (archive-name "chgrp-entry")))
     (if (fboundp func)
@@ -1510,9 +1589,7 @@ as a relative change like \"g+rw\" as for chmod(2)."
 	  (archive-resummarize))
       (error "Setting group is not supported for this archive type"))))
 
-(defun archive-expunge ()
-  "Do the flagged deletions."
-  (interactive)
+(defun archive--expunge-maybe-force (force)
   (let (files)
     (save-excursion
       (goto-char archive-file-list-start)
@@ -1526,7 +1603,8 @@ as a relative change like \"g+rw\" as for chmod(2)."
     (and files
 	 (or (not archive-read-only)
 	     (error "Archive is read-only"))
-	 (or (yes-or-no-p (format "Really delete %d member%s? "
+         (or force
+             (yes-or-no-p (format "Really delete %d member%s? "
 				  (length files)
 				  (if (null (cdr files)) "" "s")))
 	     (error "Operation aborted"))
@@ -1540,17 +1618,18 @@ as a relative change like \"g+rw\" as for chmod(2)."
 	       (archive-resummarize)
 	     (revert-buffer))))))
 
+(defun archive-expunge ()
+  "Do the flagged deletions."
+  (interactive nil archive-mode)
+  (archive--expunge-maybe-force nil))
+
 (defun archive-*-expunge (archive files command)
-  (apply #'call-process
-	 (car command)
-	 nil
-	 nil
-	 nil
-	 (append (cdr command) (cons archive files))))
+  (archive--with-ensure-extension
+   archive (archive--act-files command files)))
 
 (defun archive-rename-entry (newname)
   "Change the name associated with this entry in the archive file."
-  (interactive "sNew name: ")
+  (interactive "sNew name: " archive-mode)
   (if archive-read-only (error "Archive is read-only"))
   (if (string= newname "")
       (error "Archive members may not be given empty names"))
@@ -1569,6 +1648,12 @@ as a relative change like \"g+rw\" as for chmod(2)."
 (defun archive--mode-revert (orig-fun &rest args)
   (let ((no (archive-get-lineno)))
     (setq archive-files nil)
+    ;; 'orig-fun' will indirectly call 'archive-desummarize', which will
+    ;; delete the region between point-min and
+    ;; 'archive-proper-file-start'.  But the latter will be invalidated
+    ;; by 'orig-fun' (which actually reverts the buffer), so by setting
+    ;; it to 1 we prevent the damage from that deletion.
+    (setq archive-proper-file-start 1)
     (let ((coding-system-for-read 'no-conversion))
       (apply orig-fun t t (cddr args)))
     (archive-mode)
@@ -1578,7 +1663,7 @@ as a relative change like \"g+rw\" as for chmod(2)."
 (defun archive-undo ()
   "Undo in an archive buffer.
 This doesn't recover lost files, it just undoes changes in the buffer itself."
-  (interactive)
+  (interactive nil archive-mode)
   (let ((inhibit-read-only t))
     (undo)))
 
@@ -1633,7 +1718,7 @@ This doesn't recover lost files, it just undoes changes in the buffer itself."
                        (t (+ (string-width uid) (string-width gid) 1)))))
             (if (> len maxidlen) (setq maxidlen len))))
         (let ((size (archive--file-desc-size desc)))
-          (cl-incf totalsize size)
+          (incf totalsize size)
           (if (> size maxsize) (setq maxsize size))))
       (let* ((sizelen (length (number-to-string maxsize)))
              (dash
@@ -2024,6 +2109,25 @@ This doesn't recover lost files, it just undoes changes in the buffer itself."
                           ;; an 8-byte uncompressed size.
                           (archive-l-e (+ p 46 fnlen 4) 8)
                         ucsize))
+             (up-len  (if (and (> exlen 9) ; 0x7075 Tag: 2 bytes,
+                                           ; TSize:      2 bytes,
+                                           ; Version:    1 byte,
+                                           ; CRC32:      4 bytes
+                               ;; UPath extension tag 0x7075 ("up")
+                               (eq (char-after (+ p 46 fnlen)) ?u)
+                               (eq (char-after (+ p 46 fnlen 1)) ?p))
+                          ;; Subtract 1 byte for version and 4 more
+                          ;; bytes for file-name's CRC-32
+                          (- (archive-l-e (+ p 46 fnlen 2) 2) 5)))
+             (upath   (if up-len
+                          ;; FIXME: Should verify UPath is up-to-date by
+                          ;; computing CRC-32 and comparing with the
+                          ;; value stored before UPath
+                          (decode-coding-region (+ p 46 fnlen 9)
+                                                (+ p 46 fnlen 9 up-len)
+                                                'utf-8-unix
+                                                t)))
+             (efnname (or upath efnname))
 	     (isdir   (and (= ucsize 0)
 			   (string= (file-name-nondirectory efnname) "")))
 	     (mode    (cond ((memq creator '(2 3)) ; Unix
@@ -2031,8 +2135,7 @@ This doesn't recover lost files, it just undoes changes in the buffer itself."
 			    ((memq creator '(0 5 6 7 10 11 15)) ; Dos etc.
 			     (logior ?\444
 				     (if isdir (logior 16384 ?\111) 0)
-				     (if (zerop
-					  (logand 1 (get-byte (+ p 38))))
+				     (if (evenp (get-byte (+ p 38)))
 					 ?\222 0)))
 			    (t nil)))
 	     (fiddle  (and archive-zip-case-fiddle
@@ -2058,16 +2161,14 @@ This doesn't recover lost files, it just undoes changes in the buffer itself."
    (t
     (archive-extract-by-stdout
      archive
-     ;; unzip expands wildcards in NAME, so we need to quote it.  But
-     ;; not on DOS/Windows, since that fails extraction on those
-     ;; systems (unless w32-quote-process-args is nil), and file names
-     ;; with wildcards in zip archives don't work there anyway.
-     ;; FIXME: Does pkunzip need similar treatment?
-     (if (and (or (not (memq system-type '(windows-nt ms-dos)))
-		  (and (boundp 'w32-quote-process-args)
-		       (null w32-quote-process-args)))
-	      (equal (car archive-zip-extract) "unzip"))
-	 (shell-quote-argument name)
+     ;; unzip expands wildcard characters in NAME, so we need to quote
+     ;; wildcard characters in a special way: replace each such
+     ;; character C with a single-character alternative [C].  We
+     ;; cannot use 'shell-quote-argument' here because that doesn't
+     ;; protect wildcard characters from being expanded by unzip
+     ;; itself.
+     (if (equal (car archive-zip-extract) "unzip")
+         (replace-regexp-in-string "[[?*]" "[\\&]" name)
        name)
      archive-zip-extract))))
 
@@ -2352,7 +2453,21 @@ NAME is expected to be the 16-bytes part of an ar record."
   (unless file
     (setq file buffer-file-name))
   (let ((copy (file-local-copy file))
-        (files ()))
+        (files ())
+        to-delete)
+    ;; Similar to 'archive-maybe-copy'.
+    (unless (or (and copy (null file))
+                (file-readable-p file))
+      (setq archive-local-name
+            (archive-unique-fname (or file copy (buffer-name))
+                                  archive-tmpdir)
+            file archive-local-name
+            to-delete t)
+      (save-restriction
+        (widen)
+        (let ((coding-system-for-write 'no-conversion))
+          (write-region (point-min) (point-max)
+                        archive-local-name nil 'nomessage))))
     (with-temp-buffer
       (call-process "unsquashfs" nil t nil "-ll" (or file copy))
       (when copy
@@ -2399,6 +2514,8 @@ NAME is expected to be the 16-bytes part of an ar record."
                                       date-time :uid uid :gid gid)
                   files)))
         (goto-char (match-end 0))))
+    (if to-delete
+        (archive-delete-local archive-local-name))
     (archive--summarize-descs (nreverse files))))
 
 (defun archive-squashfs-extract-by-stdout (archive name command

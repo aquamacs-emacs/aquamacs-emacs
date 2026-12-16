@@ -1,6 +1,6 @@
 /* Subtract two struct timespec values.
 
-   Copyright (C) 2011-2024 Free Software Foundation, Inc.
+   Copyright (C) 2011-2026 Free Software Foundation, Inc.
 
    This program is free software: you can redistribute it and/or modify
    it under the terms of the GNU General Public License as published by
@@ -24,33 +24,23 @@
 #include <config.h>
 #include "timespec.h"
 
+#include <stdckdint.h>
 #include "intprops.h"
 
 struct timespec
 timespec_sub (struct timespec a, struct timespec b)
 {
-  time_t rs = a.tv_sec;
-  time_t bs = b.tv_sec;
-  int ns = a.tv_nsec - b.tv_nsec;
-  int rns = ns;
-
-  if (ns < 0)
+  int nsdiff = a.tv_nsec - b.tv_nsec;
+  int borrow = nsdiff < 0;
+  time_t rs;
+  bool v = ckd_sub (&rs, a.tv_sec, b.tv_sec);
+  int rns;
+  if (v == ckd_sub (&rs, rs, borrow))
+    rns = nsdiff + TIMESPEC_HZ * borrow;
+  else
     {
-      rns = ns + TIMESPEC_HZ;
-      time_t bs1;
-      if (!INT_ADD_WRAPV (bs, 1, &bs1))
-        bs = bs1;
-      else if (- TYPE_SIGNED (time_t) < rs)
-        rs--;
-      else
-        goto low_overflow;
-    }
-
-  if (INT_SUBTRACT_WRAPV (rs, bs, &rs))
-    {
-      if (0 < bs)
+      if ((TYPE_MINIMUM (time_t) + TYPE_MAXIMUM (time_t)) / 2 < rs)
         {
-        low_overflow:
           rs = TYPE_MINIMUM (time_t);
           rns = 0;
         }

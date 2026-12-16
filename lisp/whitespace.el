@@ -1,9 +1,9 @@
 ;;; whitespace.el --- minor mode to visualize TAB, (HARD) SPACE, NEWLINE -*- lexical-binding: t -*-
 
-;; Copyright (C) 2000-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2000-2026 Free Software Foundation, Inc.
 
 ;; Author: Vinicius Jose Latorre <viniciusjl.gnu@gmail.com>
-;; Keywords: data, wp
+;; Keywords: data, text
 ;; Version: 13.2.2
 ;; URL: https://www.emacswiki.org/cgi-bin/wiki/ViniciusJoseLatorre
 
@@ -155,6 +155,9 @@
 ;;
 ;; `global-whitespace-newline-mode'
 ;;    Toggle NEWLINE global minor mode visualization ("NL" on mode line).
+;;
+;; `whitespace-page-delimiters-mode'
+;;    Display page delimiters characters as horizontal lines ("pd" on mode line).
 ;;
 ;; `whitespace-report'
 ;;    Report some blank problems in buffer.
@@ -326,6 +329,11 @@ The value is a list containing one or more of the following symbols:
                         This has effect only if `face' (see above)
                         is present in `whitespace-style'.
 
+   page-delimiters       visualize page-break delimiter characters (^L)
+                         as horizontal lines.
+                         This has effect only if `face' (see above)
+                         is present in `whitespace-style'.
+
    empty                visualize empty lines at beginning and/or
                         end of buffer via faces.
                         This has effect only if `face' (see above)
@@ -440,6 +448,7 @@ See also `whitespace-display-mappings' for documentation."
               (const :tag "(Face) NEWLINEs" newline)
               (const :tag "(Face) Missing newlines at EOB"
                      missing-newline-at-eof)
+              (const :tag "(Face) Page delimiters" page-delimiters)
               (const :tag "(Face) Empty Lines At BOB And/Or EOB" empty)
               (const :tag "(Face) Indentation SPACEs" indentation::tab)
               (const :tag "(Face) Indentation TABs"
@@ -459,7 +468,7 @@ See also `whitespace-display-mappings' for documentation."
               (const :tag "(Mark) SPACEs and HARD SPACEs" space-mark)
               (const :tag "(Mark) TABs" tab-mark)
               (const :tag "(Mark) NEWLINEs" newline-mark))
-  :group 'whitespace)
+  :version "31.1")
 
 (defvar whitespace-space 'whitespace-space
   "Symbol face used to visualize SPACE.
@@ -475,8 +484,7 @@ Used when `whitespace-style' includes the value `spaces'.")
     (t :inverse-video t))
   "Face used to visualize SPACE.
 
-See `whitespace-space-regexp'."
-  :group 'whitespace)
+See `whitespace-space-regexp'.")
 
 
 (defvar whitespace-hspace 'whitespace-hspace
@@ -492,8 +500,7 @@ Used when `whitespace-style' includes the value `spaces'.")
     (t :inverse-video t))
   "Face used to visualize HARD SPACE.
 
-See `whitespace-hspace-regexp'."
-  :group 'whitespace)
+See `whitespace-hspace-regexp'.")
 
 
 (defvar whitespace-tab 'whitespace-tab
@@ -510,8 +517,7 @@ Used when `whitespace-style' includes the value `tabs'.")
     (t :inverse-video t))
   "Face used to visualize TAB.
 
-See `whitespace-tab-regexp'."
-  :group 'whitespace)
+See `whitespace-tab-regexp'.")
 
 
 (defvar whitespace-newline 'whitespace-newline
@@ -531,8 +537,7 @@ and `newline'.")
     (t :underline t))
   "Face used to visualize NEWLINE char mapping.
 
-See `whitespace-display-mappings'."
-  :group 'whitespace)
+See `whitespace-display-mappings'.")
 
 
 (defvar whitespace-trailing 'whitespace-trailing
@@ -546,8 +551,7 @@ Used when `whitespace-style' includes the value `trailing'.")
     (t :background "red1" :foreground "yellow"))
   "Face used to visualize trailing blanks.
 
-See `whitespace-trailing-regexp'."
-  :group 'whitespace)
+See `whitespace-trailing-regexp'.")
 
 
 (defvar whitespace-line 'whitespace-line
@@ -561,8 +565,7 @@ Used when `whitespace-style' includes the value `line'.")
     (t :background "gray20" :foreground "violet"))
   "Face used to visualize \"long\" lines.
 
-See `whitespace-line-column'."
-  :group 'whitespace)
+See `whitespace-line-column'.")
 
 
 (defvar whitespace-space-before-tab 'whitespace-space-before-tab
@@ -576,8 +579,7 @@ Used when `whitespace-style' includes the value `space-before-tab'.")
     (t :background "DarkOrange" :foreground "firebrick"))
   "Face used to visualize SPACEs before TAB.
 
-See `whitespace-space-before-tab-regexp'."
-  :group 'whitespace)
+See `whitespace-space-before-tab-regexp'.")
 
 
 (defvar whitespace-indentation 'whitespace-indentation
@@ -590,16 +592,14 @@ Used when `whitespace-style' includes the value `indentation'.")
     (t :background "yellow" :foreground "firebrick"))
   "Face used to visualize `tab-width' or more SPACEs at beginning of line.
 
-See `whitespace-indentation-regexp'."
-  :group 'whitespace)
+See `whitespace-indentation-regexp'.")
 
 (defface whitespace-big-indent
   '((((class mono)) :inverse-video t :weight bold :underline t)
     (t :background "red" :foreground "firebrick"))
   "Face used to visualize big indentation.
 
-See `whitespace-big-indent-regexp'."
-  :group 'whitespace)
+See `whitespace-big-indent-regexp'.")
 
 (defface whitespace-missing-newline-at-eof
   '((((class mono)) :inverse-video t :weight bold :underline t)
@@ -616,8 +616,7 @@ Used when `whitespace-style' includes the value `empty'.")
     (t :background "yellow" :foreground "firebrick" :extend t))
   "Face used to visualize empty lines at beginning and/or end of buffer.
 
-See `whitespace-empty-at-bob-regexp' and `whitespace-empty-at-eob-regexp."
-  :group 'whitespace)
+See `whitespace-empty-at-bob-regexp' and `whitespace-empty-at-eob-regexp.")
 
 
 (defvar whitespace-space-after-tab 'whitespace-space-after-tab
@@ -631,9 +630,17 @@ Used when `whitespace-style' includes the value `space-after-tab'.")
     (t :background "yellow" :foreground "firebrick"))
   "Face used to visualize `tab-width' or more SPACEs after TAB.
 
-See `whitespace-space-after-tab-regexp'."
-  :group 'whitespace)
+See `whitespace-space-after-tab-regexp'.")
 
+(defface whitespace-page-delimiter
+  '((((supports :underline (:color foreground-color  :style double-line)))
+     :underline (:color foreground-color :style double-line)
+     :height 0.1 :extend t :inherit shadow)
+    (((supports :strike-through t))
+     :height 0.1 :strike-through t :extend t :inherit shadow)
+    (t :height 0.1 :extend t :inherit shadow :inverse-video t))
+  "Face used to visualize page delimiter characters."
+  :version "31.1")
 
 (defcustom whitespace-hspace-regexp
   "\\(\u00A0+\\)"
@@ -655,8 +662,7 @@ NOTE: Always enclose the elements to highlight in \\\\(...\\\\).
       Use exactly one pair of enclosing \\\\( and \\\\).
 
 This variable is used when `whitespace-style' includes `spaces'."
-  :type '(regexp :tag "HARD SPACE Chars")
-  :group 'whitespace)
+  :type '(regexp :tag "HARD SPACE Chars"))
 
 
 (defcustom whitespace-space-regexp "\\( +\\)"
@@ -679,8 +685,7 @@ NOTE: Always enclose the elements to highlight in \\\\(...\\\\).
       Use exactly one pair of enclosing \\\\( and \\\\).
 
 This variable is used when `whitespace-style' includes `spaces'."
-  :type '(regexp :tag "SPACE Chars")
-  :group 'whitespace)
+  :type '(regexp :tag "SPACE Chars"))
 
 
 (defcustom whitespace-tab-regexp "\\(\t+\\)"
@@ -703,8 +708,7 @@ NOTE: Always enclose the elements to highlight in \\\\(...\\\\).
       Use exactly one pair of enclosing \\\\( and \\\\).
 
 This variable is used when `whitespace-style' includes `tabs'."
-  :type '(regexp :tag "TAB Chars")
-  :group 'whitespace)
+  :type '(regexp :tag "TAB Chars"))
 
 
 (defcustom whitespace-trailing-regexp
@@ -722,8 +726,7 @@ NOTE: Always enclose the elements to highlight in \"\\\\(\"...\"\\\\)$\".
       Use exactly one pair of enclosing elements above.
 
 This variable is used when `whitespace-style' includes `trailing'."
-  :type '(regexp :tag "Trailing Chars")
-  :group 'whitespace)
+  :type '(regexp :tag "Trailing Chars"))
 
 
 (defcustom whitespace-space-before-tab-regexp "\\( +\\)\\(\t+\\)"
@@ -733,13 +736,12 @@ The SPACE characters are highlighted using the `whitespace-space-before-tab'
 face.
 This variable is used when `whitespace-style' includes
 `space-before-tab', `space-before-tab::tab' or `space-before-tab::space'."
-  :type '(regexp :tag "SPACEs Before TAB")
-  :group 'whitespace)
+  :type '(regexp :tag "SPACEs Before TAB"))
 
 
 (defcustom whitespace-indentation-regexp
   '("^\t*\\(\\( \\{%d\\}\\)+\\)[^\n\t]"
-    . "^ *\\(\t+\\)[^\n]")
+    . "^ *\\(\t+\\).")
   "Regexps to match indentation whitespace that should be visualized.
 
 The value should be a cons whose car specifies the regexp to match
@@ -751,8 +753,7 @@ face.
 This variable is used when `whitespace-style' includes `indentation',
 `indentation::tab' or  `indentation::space'."
   :type '(cons (string :tag "Indentation SPACEs")
-	       (regexp :tag "Indentation TABs"))
-  :group 'whitespace)
+	       (regexp :tag "Indentation TABs")))
 
 
 (defcustom whitespace-empty-at-bob-regexp "\\`\\([ \t\n]*\\(?:\n\\|$\\)\\)"
@@ -760,8 +761,7 @@ This variable is used when `whitespace-style' includes `indentation',
 
 The empty lines are highlighted using the `whitespace-empty' face.
 This variable is used when `whitespace-style' includes `empty'."
-  :type '(regexp :tag "Empty Lines At Beginning Of Buffer")
-  :group 'whitespace)
+  :type '(regexp :tag "Empty Lines At Beginning Of Buffer"))
 
 
 (defcustom whitespace-empty-at-eob-regexp "^\\([ \t\n]+\\)\\'"
@@ -769,8 +769,7 @@ This variable is used when `whitespace-style' includes `empty'."
 
 The empty lines are highlighted using the `whitespace-empty' face.
 This variable is used when `whitespace-style' includes `empty'."
-  :type '(regexp :tag "Empty Lines At End Of Buffer")
-  :group 'whitespace)
+  :type '(regexp :tag "Empty Lines At End Of Buffer"))
 
 
 (defcustom whitespace-space-after-tab-regexp
@@ -788,8 +787,7 @@ face.
 This variable is used when `whitespace-style' includes `space-after-tab',
 `space-after-tab::tab' or `space-after-tab::space'."
   :type '(cons (string :tag "SPACEs After TAB")
-	       string)
-  :group 'whitespace)
+	       string))
 
 (defcustom whitespace-big-indent-regexp
   "^\\(\\(?:\t\\{4,\\}\\| \\{32,\\}\\)[\t ]*\\)"
@@ -805,8 +803,7 @@ NOTE: Always enclose the elements to highlight in \\\\(...\\\\).
 
 This variable is used when `whitespace-style' includes `big-indent'."
   :version "25.1"
-  :type '(regexp :tag "Detect too much indentation at the beginning of a line")
-  :group 'whitespace)
+  :type '(regexp :tag "Detect too much indentation at the beginning of a line"))
 
 
 (defcustom whitespace-line-column 80
@@ -823,8 +820,7 @@ This variable is used when `whitespace-style' includes `lines',
   :type '(choice :tag "Line Length Limit"
 		 (integer :tag "Line Length")
 		 (const :tag "Use fill-column" nil))
-  :safe  'integerp
-  :group 'whitespace)
+  :safe  #'integerp)
 
 
 ;; Hacked from `visible-whitespace-mappings' in visws.el
@@ -887,12 +883,11 @@ This variable is used when `whitespace-style' includes `tab-mark',
 			(vector :tag ""
 				(repeat :inline t
 					:tag "Vector Characters"
-					(character :tag "Char"))))))
-  :group 'whitespace)
+					(character :tag "Char")))))))
 
 
 (defcustom whitespace-global-modes t
-  "Modes for which global `whitespace-mode' is automagically turned on.
+  "Modes for which global `whitespace-mode' is automatically turned on.
 
 Global `whitespace-mode' is controlled by the command
 `global-whitespace-mode'.
@@ -909,7 +904,12 @@ of the list is negated if it begins with `not'.  For example:
    (c-mode c++-mode)
 
 means that `whitespace-mode' is turned on for buffers in C and
-C++ modes only."
+C++ modes only.
+
+Global `whitespace-mode' will not automatically turn on in internal
+buffers (whose names start with a space) and special buffers (whose
+names start with \"*\"), with the exception of the \"*scratch*\" buffer.
+Use `whitespace-global-mode-buffers' to customize this behavior."
   :type '(choice :tag "Global Modes"
 		 (const :tag "None" nil)
 		 (const :tag "All" t)
@@ -917,9 +917,14 @@ C++ modes only."
 		      :value (not)
 		      (const :tag "Except" not)
 		      (repeat :inline t
-			      (symbol :tag "Mode"))))
-  :group 'whitespace)
+			      (symbol :tag "Mode")))))
 
+(defcustom whitespace-global-mode-buffers (list (rx bos "*scratch*" eos))
+  "Buffer name regexps where global `whitespace-mode' can be auto-enabled.
+The value is a list of regexps.  Set this custom option when you need
+`whitespace-mode' in special buffers like \"*Org Src*\"."
+  :type '(repeat (regexp :tag "Regexp matching buffer name"))
+  :version "31.1")
 
 (defcustom whitespace-action nil
   "Specify which action is taken when a buffer is visited or written.
@@ -957,8 +962,18 @@ Any other value is treated as nil."
 			  (const :tag "Report On Bogus" report-on-bogus)
 			  (const :tag "Auto Cleanup" auto-cleanup)
 			  (const :tag "Abort On Bogus" abort-on-bogus)
-			  (const :tag "Warn If Read-Only" warn-if-read-only))))
-  :group 'whitespace)
+			  (const :tag "Warn If Read-Only" warn-if-read-only)))))
+
+(defvar whitespace--page-delimiters-keyword
+  `((,(lambda (bound)
+        (re-search-forward (concat page-delimiter "\n") bound t))
+     0
+     (prog1 nil
+       (put-text-property (match-beginning 0) (1- (match-end 0)) 'display " ")
+       (add-text-properties (match-beginning 0) (match-end 0)
+                            '( face whitespace-page-delimiter
+                               display-line-numbers-disable t)))))
+  "Used to add page delimiters keywords to `whitespace-font-lock-keywords'.")
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -975,9 +990,6 @@ See also `whitespace-style', `whitespace-newline' and
 This mode uses a number of faces to visualize the whitespace; see
 the customization group `whitespace' for details."
   :lighter    " ws"
-  :init-value nil
-  :global     nil
-  :group      'whitespace
   (cond
    (noninteractive			; running a batch job
     (setq whitespace-mode nil))
@@ -999,14 +1011,20 @@ use `whitespace-mode'.
 
 See also `whitespace-newline' and `whitespace-display-mappings'."
   :lighter    " nl"
-  :init-value nil
-  :global     nil
-  :group      'whitespace
   (let ((whitespace-style '(face newline-mark newline)))
     (whitespace-mode (if whitespace-newline-mode
 			 1 -1)))
   ;; sync states (running a batch job)
   (setq whitespace-newline-mode whitespace-mode))
+
+;;;###autoload
+(define-minor-mode whitespace-page-delimiters-mode
+  "Display page-break delimiter characters as horizontal lines."
+  :lighter " pd"
+  :group 'whitespace
+  (let ((whitespace-style '(face page-delimiters)))
+    (whitespace-mode (if whitespace-page-delimiters-mode
+                         1 -1))))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1014,34 +1032,10 @@ See also `whitespace-newline' and `whitespace-display-mappings'."
 
 
 ;;;###autoload
-(define-minor-mode global-whitespace-mode
-  "Toggle whitespace visualization globally (Global Whitespace mode).
-
-See also `whitespace-style', `whitespace-newline' and
-`whitespace-display-mappings'."
-  :lighter    " WS"
-  :init-value nil
-  :global     t
-  :group      'whitespace
-  (cond
-   (noninteractive			; running a batch job
-    (setq global-whitespace-mode nil))
-   (global-whitespace-mode		; global-whitespace-mode on
-    (save-current-buffer
-      (add-hook 'find-file-hook 'whitespace-turn-on-if-enabled)
-      (add-hook 'after-change-major-mode-hook 'whitespace-turn-on-if-enabled)
-      (dolist (buffer (buffer-list))	; adjust all local mode
-	(set-buffer buffer)
-	(unless whitespace-mode
-	  (whitespace-turn-on-if-enabled)))))
-   (t					; global-whitespace-mode off
-    (save-current-buffer
-      (remove-hook 'find-file-hook 'whitespace-turn-on-if-enabled)
-      (remove-hook 'after-change-major-mode-hook 'whitespace-turn-on-if-enabled)
-      (dolist (buffer (buffer-list))	; adjust all local mode
-	(set-buffer buffer)
-	(unless whitespace-mode
-	  (whitespace-turn-off)))))))
+(define-globalized-minor-mode global-whitespace-mode
+  whitespace-mode
+  whitespace-turn-on-if-enabled
+  :init-value nil)
 
 (defvar whitespace-enable-predicate
   (lambda ()
@@ -1049,17 +1043,19 @@ See also `whitespace-style', `whitespace-newline' and
           ((eq whitespace-global-modes t))
           ((listp whitespace-global-modes)
            (if (eq (car-safe whitespace-global-modes) 'not)
-               (not (apply #'derived-mode-p (cdr whitespace-global-modes)))
-             (apply #'derived-mode-p whitespace-global-modes)))
+               (not (derived-mode-p (cdr whitespace-global-modes)))
+             (derived-mode-p whitespace-global-modes)))
           (t nil))
          ;; ...we have a display (not running a batch job)
          (not noninteractive)
          ;; ...the buffer is not internal (name starts with a space)
-         (not (eq (aref (buffer-name) 0) ?\ ))
+         (not (eq (aref (buffer-name) 0) ?\s))
          ;; ...the buffer is not special (name starts with *)
          (or (not (eq (aref (buffer-name) 0) ?*))
-             ;; except the scratch buffer.
-             (string= (buffer-name) "*scratch*"))))
+             ;; except, e.g., the scratch buffer.
+             (any (lambda (re)
+                    (string-match-p re (buffer-name)))
+                  whitespace-global-mode-buffers))))
   "Predicate to decide which buffers obey `global-whitespace-mode'.
 This function is called with no argument and should return non-nil
 if the current buffer should obey `global-whitespace-mode'.
@@ -1067,7 +1063,7 @@ This variable is normally modified via `add-function'.")
 
 (defun whitespace-turn-on-if-enabled ()
   (when (funcall whitespace-enable-predicate)
-    (whitespace-turn-on)))
+    (whitespace-mode)))
 
 ;;;###autoload
 (define-minor-mode global-whitespace-newline-mode
@@ -1080,9 +1076,7 @@ please use `global-whitespace-mode'.
 
 See also `whitespace-newline' and `whitespace-display-mappings'."
   :lighter    " NL"
-  :init-value nil
   :global     t
-  :group      'whitespace
   (let ((whitespace-style '(newline-mark newline)))
     (global-whitespace-mode (if global-whitespace-newline-mode
                                 1 -1))
@@ -1102,6 +1096,7 @@ See also `whitespace-newline' and `whitespace-display-mappings'."
     tabs
     spaces
     trailing
+    page-delimiters
     lines
     lines-tail
     lines-char
@@ -1129,6 +1124,7 @@ See also `whitespace-newline' and `whitespace-display-mappings'."
   '((?f    . face)
     (?t    . tabs)
     (?s    . spaces)
+    (?p    . page-delimiters)
     (?r    . trailing)
     (?l    . lines)
     (?L    . lines-tail)
@@ -1214,6 +1210,7 @@ Interactively, it reads one of the following chars:
    t	toggle TAB visualization
    s	toggle SPACE and HARD SPACE visualization
    r	toggle trailing blanks visualization
+   p	toggle page delimiters visualization
    l	toggle \"long lines\" visualization
    L	toggle \"long lines\" tail visualization
    n	toggle NEWLINE visualization
@@ -1244,6 +1241,7 @@ The valid symbols are:
    tabs			toggle TAB visualization
    spaces		toggle SPACE and HARD SPACE visualization
    trailing		toggle trailing blanks visualization
+   page-delimiters	toggle page delimiters visualization
    lines		toggle \"long lines\" visualization
    lines-tail		toggle \"long lines\" tail visualization
    newline		toggle NEWLINE visualization
@@ -1295,6 +1293,7 @@ Interactively, it accepts one of the following chars:
    t	toggle TAB visualization
    s	toggle SPACE and HARD SPACE visualization
    r	toggle trailing blanks visualization
+   p	toggle page delimiters visualization
    l	toggle \"long lines\" visualization
    L	toggle \"long lines\" tail visualization
    C-l	toggle \"long lines\" one character visualization
@@ -1326,6 +1325,7 @@ The valid symbols are:
    tabs			toggle TAB visualization
    spaces		toggle SPACE and HARD SPACE visualization
    trailing		toggle trailing blanks visualization
+   page-delimiters	toggle page delimiters visualization
    lines		toggle \"long lines\" visualization
    lines-tail		toggle \"long lines\" tail visualization
    lines-char		toggle \"long lines\" one character visualization
@@ -1488,6 +1488,11 @@ The problems cleaned up are:
    If `whitespace-style' includes the value
    `space-after-tab::space', replace TABs by SPACEs.
 
+5. missing newline at end of file.
+   If `whitespace-style' includes the value `missing-newline-at-eof',
+   and the cleanup region includes the end of file, add a final newline
+   if it is not there already.
+
 See `whitespace-style', `indent-tabs-mode' and `tab-width' for
 documentation."
   (interactive "@r")
@@ -1568,7 +1573,16 @@ documentation."
          ((memq 'space-before-tab::space whitespace-style)
           (whitespace-replace-action
            'untabify rstart rend
-           whitespace-space-before-tab-regexp 2))))
+           whitespace-space-before-tab-regexp 2)))
+        ;; PROBLEM 5: missing newline at end of file
+        (and (memq 'missing-newline-at-eof whitespace-style)
+             (> (point-max) (point-min))
+             (= (point-max) (without-restriction (point-max)))
+             (/= (char-before (point-max)) ?\n)
+             (not (and (eq selective-display t)
+                       (= (char-before (point-max)) ?\r)))
+             (goto-char (point-max))
+             (ignore-errors (insert "\n"))))
       (set-marker rend nil))))		; point marker to nowhere
 
 
@@ -1761,7 +1775,7 @@ cleaning up these problems."
                        ((eq (car option) 'space-after-tab::space)
                         (whitespace-space-after-tab-regexp 'space))
                        ((eq (car option) 'missing-newline-at-eof)
-                        "[^\n]\\'")
+                        ".\\'")
                        (t
                         (cdr option)))))
                  (when (re-search-forward regexp rend t)
@@ -1797,10 +1811,10 @@ cleaning up these problems."
               (when has-bogus
                 (goto-char (point-max))
                 (insert (substitute-command-keys
-                         " Type `\\[whitespace-cleanup]'")
+                         " Type \\[whitespace-cleanup]")
                         " to cleanup the buffer.\n\n"
                         (substitute-command-keys
-                         " Type `\\[whitespace-cleanup-region]'")
+                         " Type \\[whitespace-cleanup-region]")
                         " to cleanup a region.\n\n"))
               (whitespace-display-window (current-buffer))))))
       has-bogus)))
@@ -2046,7 +2060,7 @@ resultant list will be returned."
 (defun whitespace-turn-on ()
   "Turn on whitespace visualization."
   ;; prepare local hooks
-  (add-hook 'write-file-functions 'whitespace-write-file-hook nil t)
+  (add-hook 'write-file-functions #'whitespace-write-file-hook nil t)
   ;; create whitespace local buffer environment
   (setq-local whitespace-font-lock-keywords nil)
   (setq-local whitespace-display-table nil)
@@ -2063,7 +2077,7 @@ resultant list will be returned."
 
 (defun whitespace-turn-off ()
   "Turn off whitespace visualization."
-  (remove-hook 'write-file-functions 'whitespace-write-file-hook t)
+  (remove-hook 'write-file-functions #'whitespace-write-file-hook t)
   (when whitespace-active-style
     (whitespace-color-off)
     (whitespace-display-char-off)))
@@ -2079,6 +2093,7 @@ resultant list will be returned."
 	   (memq 'lines-tail              whitespace-active-style)
 	   (memq 'lines-char              whitespace-active-style)
 	   (memq 'newline                 whitespace-active-style)
+           (memq 'page-delimiters         whitespace-active-style)
 	   (memq 'empty                   whitespace-active-style)
 	   (memq 'indentation             whitespace-active-style)
 	   (memq 'indentation::tab        whitespace-active-style)
@@ -2117,7 +2132,6 @@ resultant list will be returned."
     (whitespace--update-bob-eob)
     (setq-local whitespace-buffer-changed nil)
     (add-hook 'post-command-hook #'whitespace-post-command-hook nil t)
-    (add-hook 'before-change-functions #'whitespace-buffer-changed nil t)
     (add-hook 'after-change-functions #'whitespace--update-bob-eob
               ;; The -1 ensures that it runs before any
               ;; `font-lock-mode' hook functions.
@@ -2153,6 +2167,13 @@ resultant list will be returned."
                 ;; first overflowing character
                 ((memq 'lines-char whitespace-active-style) 3))
               whitespace-line prepend)))
+       ,@(when (memq 'page-delimiters whitespace-active-style)
+           (unless (and (memq 'display font-lock-extra-managed-props)
+                        (memq 'display-line-numbers-disable font-lock-extra-managed-props))
+             (setq-local font-lock-extra-managed-props
+                         `(,@font-lock-extra-managed-props display display-line-numbers-disable)))
+           ;; Show page delimiters characters
+           whitespace--page-delimiters-keyword)
        ,@(when (or (memq 'space-before-tab whitespace-active-style)
                    (memq 'space-before-tab::tab whitespace-active-style)
                    (memq 'space-before-tab::space whitespace-active-style))
@@ -2197,14 +2218,14 @@ resultant list will be returned."
               1 whitespace-space-after-tab t)))
        ,@(when (memq 'missing-newline-at-eof whitespace-active-style)
            ;; Show missing newline.
-           `(("[^\n]\\'" 0
-              ;; Don't mark the end of the buffer is point is there --
+           `((".\\'" 0
+              ;; Don't mark the end of the buffer if point is there --
               ;; it probably means that the user is typing something
               ;; at the end of the buffer.
               (and (/= whitespace-point (point-max))
                    'whitespace-missing-newline-at-eof)
-              t)))))
-    (font-lock-add-keywords nil whitespace-font-lock-keywords t)
+              prepend)))))
+    (font-lock-add-keywords nil whitespace-font-lock-keywords 'append)
     (font-lock-flush)))
 
 
@@ -2214,7 +2235,6 @@ resultant list will be returned."
   (kill-local-variable 'whitespace-point--used)
   (when (whitespace-style-face-p)
     (remove-hook 'post-command-hook #'whitespace-post-command-hook t)
-    (remove-hook 'before-change-functions #'whitespace-buffer-changed t)
     (remove-hook 'after-change-functions #'whitespace--update-bob-eob
                  t)
     (remove-hook 'clone-buffer-hook #'whitespace--clone t)
@@ -2282,11 +2302,11 @@ Highlighting those lines can be distracting.)"
                 whitespace-eob-marker
                 (save-excursion (goto-char whitespace-point)
                                 (line-beginning-position)))))
-    (when (= p 1)
+    (when (= p (point-min))
       (with-silent-modifications
         ;; See the comment in `whitespace--update-bob-eob' for why
         ;; this text property is added here.
-        (put-text-property 1 whitespace-bob-marker
+        (put-text-property (point-min) whitespace-bob-marker
                            'font-lock-multiline t)))
     (when (< p e)
       (set-match-data (list p e))
@@ -2307,7 +2327,7 @@ excluded from the match.  (The idea is that the user might be
 about to start typing, and if they do, that line and previous
 empty lines will no longer be EoB empty lines.  Highlighting
 those lines can be distracting.)"
-  (when (= limit (1+ (buffer-size)))
+  (when (= limit (point-max))
     (with-silent-modifications
       ;; See the comment in `whitespace--update-bob-eob' for why this
       ;; text property is added here.
@@ -2322,30 +2342,38 @@ those lines can be distracting.)"
       (set-match-data (list b limit))
       (goto-char limit))))
 
-(defun whitespace-buffer-changed (_beg _end)
-  "Set `whitespace-buffer-changed' variable to t."
-  (setq whitespace-buffer-changed t))
-
 (defun whitespace-post-command-hook ()
   "Save current point into `whitespace-point' variable.
 Also refontify when necessary."
-  (unless (and (eq whitespace-point (point))
-               (not whitespace-buffer-changed))
+  (when (or (not (eq whitespace-point (point)))
+            whitespace-buffer-changed)
     (when (and (not whitespace-buffer-changed)
                (memq 'empty whitespace-active-style))
       ;; No need to handle the `whitespace-buffer-changed' case here
       ;; because that is taken care of by the `font-lock-multiline'
       ;; text property.
       (when (<= (min (point) whitespace-point) whitespace-bob-marker)
-        (font-lock-flush 1 whitespace-bob-marker))
+        (font-lock-flush (point-min) whitespace-bob-marker))
       (when (>= (max (point) whitespace-point) whitespace-eob-marker)
-        (font-lock-flush whitespace-eob-marker (1+ (buffer-size)))))
+        (font-lock-flush whitespace-eob-marker (point-max))))
     (setq-local whitespace-buffer-changed nil)
     (setq whitespace-point (point))	; current point position
-    (let ((refontify (and (eolp) ; It is at end of line ...
-                          ;; ... with trailing SPACE or TAB
-                          (or (memq (preceding-char) '(?\s ?\t)))
-                          (line-beginning-position)))
+    (let ((refontify (or (and (eolp) ; It is at end of line ...
+                              ;; ... with trailing SPACE or TAB
+                              (or (memq (preceding-char) '(?\s ?\t)))
+                              (line-beginning-position))
+                         (and (memq 'missing-newline-at-eof
+                                    ;; If user requested to highlight
+                                    ;; EOB without a newline...
+                                    whitespace-active-style)
+                              ;; ...and the buffer is not empty...
+                              (not (= (point-min) (point-max)))
+                              (= (point-max) (without-restriction (point-max)))
+                              ;; ...and no newline at EOB...
+                              (not (eq (char-before (point-max)) ?\n))
+                              ;; ...then refontify the last character in
+                              ;; the buffer
+                              (max (1- (point-max)) (point-min)))))
           (ostart (overlay-start whitespace-point--used)))
       (cond
        ((not refontify)
@@ -2405,6 +2433,7 @@ Also apply `font-lock-multiline' text property.  If BEG and END
 are non-nil, assume that only characters in that range have
 changed since the last call to this function (for optimization
 purposes)."
+  (setq whitespace-buffer-changed t)
   (when (memq 'empty whitespace-active-style)
     ;; When a line is changed, `font-lock-mode' normally limits
     ;; re-processing to only the changed line.  That behavior is
@@ -2449,7 +2478,7 @@ purposes)."
                               ;; "x" from " x").
                               (forward-line 1)
                               (point))))
-            (goto-char 1)
+            (goto-char (point-min))
             (set-marker whitespace-bob-marker (point))
             (save-match-data
               (when (looking-at whitespace-empty-at-bob-regexp)
@@ -2463,7 +2492,7 @@ purposes)."
                               ;; See above comment for the BoB case.
                               (forward-line -1)
                               (point))))
-            (goto-char (1+ (buffer-size)))
+            (goto-char (point-max))
             (set-marker whitespace-eob-marker (point))
             (save-match-data
               (when (whitespace--looking-back
@@ -2497,7 +2526,7 @@ purposes)."
   (let ((i (length vec)))
     (when (> i 0)
       (while (and (>= (setq i (1- i)) 0)
-		  (whitespace-char-valid-p (aref vec i))))
+		  (whitespace-char-valid-p (glyph-char (aref vec i)))))
       (< i 0))))
 
 
@@ -2511,13 +2540,14 @@ purposes)."
 	(setq whitespace-display-table-was-local t)
         ;; Save the old table so we can restore it when
         ;; `whitespace-mode' is switched off again.
-        (when (or whitespace-mode global-whitespace-mode)
+        (when whitespace-mode
 	  (setq whitespace-display-table
 	        (copy-sequence buffer-display-table)))
 	;; Assure `buffer-display-table' is unique
 	;; when two or more windows are visible.
 	(setq buffer-display-table
-	      (copy-sequence buffer-display-table)))
+	      (copy-sequence (or buffer-display-table
+                                 standard-display-table))))
       (unless buffer-display-table
 	(setq buffer-display-table (make-display-table)))
       (dolist (entry whitespace-display-mappings)
@@ -2541,7 +2571,7 @@ purposes)."
 		(or (eq (aref vec i) ?\n)
 		    (aset vec i
 			  (make-glyph-code (aref vec i)
-					   whitespace-newline)))))
+					   'whitespace-newline)))))
 	    ;; Display mapping
 	    (aset buffer-display-table (cadr entry) vec)))))))
 

@@ -1,5 +1,5 @@
 /* Call a Lisp function interactively.
-   Copyright (C) 1985-1986, 1993-1995, 1997, 2000-2024 Free Software
+   Copyright (C) 1985-1986, 1993-1995, 1997, 2000-2026 Free Software
    Foundation, Inc.
 
 This file is part of GNU Emacs.
@@ -85,6 +85,7 @@ N -- Numeric prefix arg, or if none, do like code `n'.
 p -- Prefix arg converted to number.  Does not do I/O.
 P -- Prefix arg in raw form.  Does not do I/O.
 r -- Region: point and mark as 2 numeric args, smallest first.  Does no I/O.
+R -- Active region: as `r' but both nil unless `use-region-p'.  Does no I/O.
 s -- Any string.  Does not inherit the current input method.
 S -- Any symbol.
 U -- Mouse up event discarded by a previous k or K argument.
@@ -148,7 +149,8 @@ quotify_args (Lisp_Object exp)
 }
 
 static const char *callint_argfuns[]
-    = {"", "point", "mark", "region-beginning", "region-end"};
+    = {"", "point", "mark", "region-beginning", "region-end",
+       "use-region-beginning", "use-region-end"};
 
 static void
 check_mark (bool for_region)
@@ -228,7 +230,7 @@ static Lisp_Object
 read_file_name (Lisp_Object default_filename, Lisp_Object mustmatch,
 		Lisp_Object initial, Lisp_Object predicate)
 {
-  return CALLN (Ffuncall, intern ("read-file-name"),
+  return calln (Qread_file_name,
 		callint_message, Qnil, default_filename,
 		mustmatch, initial, predicate);
 }
@@ -242,7 +244,8 @@ usage: (funcall-interactively FUNCTION &rest ARGUMENTS)  */)
      (ptrdiff_t nargs, Lisp_Object *args)
 {
   specpdl_ref speccount = SPECPDL_INDEX ();
-  temporarily_switch_to_single_kboard (NULL);
+  if (!multiple_terminals_merge_keyboards)
+    temporarily_switch_to_single_kboard (NULL);
 
   /* Nothing special to do here, all the work is inside
      `called-interactively-p'.  Which will look for us as a marker in the
@@ -305,7 +308,7 @@ invoke it (via an `interactive' spec that contains, for instance, an
   Lisp_Object up_event = Qnil;
 
   /* Set SPECS to the interactive form, or barf if not interactive.  */
-  Lisp_Object form = call1 (Qinteractive_form, function);
+  Lisp_Object form = calln (Qinteractive_form, function);
   if (! CONSP (form))
     wrong_type_argument (Qcommandp, function);
   Lisp_Object specs = Fcar (XCDR (form));
@@ -319,10 +322,10 @@ invoke it (via an `interactive' spec that contains, for instance, an
     {
       Lisp_Object funval = Findirect_function (function, Qt);
       uintmax_t events = num_input_events;
+      Lisp_Object env = CLOSUREP (funval) && CONSP (AREF (funval, CLOSURE_CODE))
+		        ? AREF (funval, CLOSURE_CONSTANTS) : Qnil;
       /* Compute the arg values using the user's expression.  */
-      specs = Feval (specs,
- 		     CONSP (funval) && EQ (Qclosure, XCAR (funval))
-		     ? CAR_SAFE (XCDR (funval)) : Qnil);
+      specs = Feval (specs, env);
       if (events != num_input_events || !NILP (record_flag))
 	{
 	  /* We should record this command on the command history.
@@ -330,7 +333,7 @@ invoke it (via an `interactive' spec that contains, for instance, an
 	     and turn them into things we can eval.  */
 	  Lisp_Object values = quotify_args (Fcopy_sequence (specs));
 	  fix_command (function, values);
-          call4 (intern ("add-to-history"), intern ("command-history"),
+          calln (Qadd_to_history, Qcommand_history,
                  Fcons (function, values), Qnil, Qt);
 	}
 
@@ -375,7 +378,8 @@ invoke it (via an `interactive' spec that contains, for instance, an
 	      if (!NILP (record_flag))
 		{
 		  for (char *p = string + 1; p < string_end; p++)
-		    if (! (*p == 'r' || *p == 'p' || *p == 'P' || *p == '\n'))
+		    if (! (*p == 'r' || *p == 'R'
+                           || *p == 'p' || *p == 'P' || *p == '\n'))
 		      Fbarf_if_buffer_read_only (Qnil);
 		  record_then_fail = true;
 		}
@@ -417,9 +421,9 @@ invoke it (via an `interactive' spec that contains, for instance, an
   ptrdiff_t nargs = 2;
   for (char const *tem = string; tem < string_end; tem++)
     {
-      /* 'r' specifications ("point and mark as 2 numeric args")
+      /* 'r'/'R' specifications ("point and mark as 2 numeric args")
 	 produce *two* arguments.  */
-      nargs += 1 + (*tem == 'r');
+      nargs += 1 + (*tem == 'r' || *tem == 'R');
       tem = memchr (tem, '\n', string_len - (tem - string));
       if (!tem)
 	break;
@@ -450,7 +454,7 @@ invoke it (via an `interactive' spec that contains, for instance, an
   char const *tem = string;
   for (ptrdiff_t i = 2; tem < string_end; i++)
     {
-      char *pnl = memchr (tem + 1, '\n', string_len - (tem + 1 - string));
+      char const *pnl = memchr (tem + 1, '\n', string_len - (tem + 1 - string));
       ptrdiff_t sz = pnl ? pnl - (tem + 1) : string_end - (tem + 1);
 
       visargs[1] = make_string (tem + 1, sz);
@@ -537,7 +541,8 @@ invoke it (via an `interactive' spec that contains, for instance, an
 				make_fixnum (SCHARS (callint_message)),
 				Qface, Qminibuffer_prompt, callint_message);
 	    args[i] = Fread_key_sequence (callint_message,
-					  Qnil, Qnil, Qnil, Qnil);
+					  Qnil, Qnil, Qnil, Qnil,
+					  Qnil);
 	    unbind_to (speccount1, Qnil);
 	    visargs[i] = Fkey_description (args[i], Qnil);
 
@@ -567,7 +572,8 @@ invoke it (via an `interactive' spec that contains, for instance, an
 				make_fixnum (SCHARS (callint_message)),
 				Qface, Qminibuffer_prompt, callint_message);
 	    args[i] = Fread_key_sequence_vector (callint_message,
-						 Qnil, Qt, Qnil, Qnil);
+						 Qnil, Qt, Qnil, Qnil,
+						 Qnil);
 	    visargs[i] = Fkey_description (args[i], Qnil);
 	    unbind_to (speccount1, Qnil);
 
@@ -636,7 +642,7 @@ invoke it (via an `interactive' spec that contains, for instance, an
 	    goto have_prefix_arg;
 	  FALLTHROUGH;
 	case 'n':		/* Read number from minibuffer.  */
-	  args[i] = call1 (Qread_number, callint_message);
+	  args[i] = calln (Qread_number, callint_message);
 	  visargs[i] = Fnumber_to_string (args[i]);
 	  break;
 
@@ -653,6 +659,16 @@ invoke it (via an `interactive' spec that contains, for instance, an
 	  varies[i] = -1;
 	  break;
 
+        case 'R':		/* Active region, point and mark as 2 args.  */
+          if (NILP (calln (Quse_region_p)))
+            {
+              /* args[i] = args[i + 1] = visargs[i] = visargs[i + 1]
+                   = Qnil;  */
+              varies[i] = 5;
+              varies[++i] = 6;
+              break;
+            }
+          FALLTHROUGH;
 	case 'r':		/* Region, point and mark as 2 args.  */
 	  {
 	    check_mark (true);
@@ -660,9 +676,9 @@ invoke it (via an `interactive' spec that contains, for instance, an
 	    ptrdiff_t mark = marker_position (BVAR (current_buffer, mark));
 	    /* visargs[i] = visargs[i + 1] = Qnil; */
 	    args[i] = PT < mark ? point_marker : BVAR (current_buffer, mark);
-	    varies[i] = 3;
+	    varies[i] = *tem == 'R' ? 5 : 3;
 	    args[++i] = PT > mark ? point_marker : BVAR (current_buffer, mark);
-	    varies[i] = 4;
+	    varies[i] = *tem == 'R' ? 6 : 4;
 	  }
 	  break;
 
@@ -685,12 +701,12 @@ invoke it (via an `interactive' spec that contains, for instance, an
 	  break;
 
 	case 'x':		/* Lisp expression read but not evaluated.  */
-	  args[i] = call1 (intern ("read-minibuffer"), callint_message);
+	  args[i] = calln (Qread_minibuffer, callint_message);
 	  visargs[i] = last_minibuf_string;
 	  break;
 
 	case 'X':		/* Lisp expression read and evaluated.  */
-	  args[i] = call1 (intern ("eval-minibuffer"), callint_message);
+	  args[i] = calln (Qeval_minibuffer, callint_message);
 	  visargs[i] = last_minibuf_string;
  	  break;
 
@@ -764,7 +780,7 @@ invoke it (via an `interactive' spec that contains, for instance, an
 	visargs[i] = (varies[i] > 0
 		      ? list1 (intern (callint_argfuns[varies[i]]))
 		      : quotify_arg (args[i]));
-      call4 (intern ("add-to-history"), intern ("command-history"),
+      calln (Qadd_to_history, Qcommand_history,
              Flist (nargs - 1, visargs + 1), Qnil, Qt);
     }
 
@@ -820,10 +836,12 @@ syms_of_callint (void)
   callint_message = Qnil;
   staticpro (&callint_message);
 
-  preserved_fns = pure_list (intern_c_string ("region-beginning"),
-			     intern_c_string ("region-end"),
-			     intern_c_string ("point"),
-			     intern_c_string ("mark"));
+  preserved_fns = list (intern_c_string ("use-region-beginning"),
+                        intern_c_string ("use-region-end"),
+                        intern_c_string ("region-beginning"),
+			intern_c_string ("region-end"),
+			intern_c_string ("point"),
+			intern_c_string ("mark"));
   staticpro (&preserved_fns);
 
   DEFSYM (Qlist, "list");
@@ -910,4 +928,8 @@ use `event-start', `event-end', and `event-click-count'.  */);
   defsubr (&Sprefix_numeric_value);
 
   DEFSYM (Qinteractive_args, "interactive-args");
+  DEFSYM (Qread_file_name, "read-file-name");
+  DEFSYM (Qcommand_history, "command-history");
+  DEFSYM (Qeval_minibuffer, "eval-minibuffer");
+  DEFSYM (Quse_region_p, "use-region-p");
 }

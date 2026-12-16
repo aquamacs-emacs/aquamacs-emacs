@@ -1,6 +1,6 @@
 ;;; tramp-crypt.el --- Tramp crypt utilities  -*- lexical-binding:t -*-
 
-;; Copyright (C) 2020-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2020-2026 Free Software Foundation, Inc.
 
 ;; Author: Michael Albinus <michael.albinus@gmx.de>
 ;; Keywords: comm, processes
@@ -84,13 +84,15 @@
   "Name of the encfs program."
   :group 'tramp
   :version "28.1"
-  :type 'string)
+  :type 'string
+  :link '(info-link :tag "Tramp manual" "(tramp) Keeping files encrypted"))
 
 (defcustom tramp-crypt-encfsctl-program "encfsctl"
   "Name of the encfsctl program."
   :group 'tramp
   :version "28.1"
-  :type 'string)
+  :type 'string
+  :link '(info-link :tag "Tramp manual" "(tramp) Keeping files encrypted"))
 
 (defcustom tramp-crypt-encfs-option "--standard"
   "Configuration option for encfs.
@@ -100,7 +102,8 @@ initializing a new encrypted remote directory."
   :group 'tramp
   :version "28.1"
   :type '(choice (const "--standard")
-		 (const "--paranoia")))
+		 (const "--paranoia"))
+  :link '(info-link :tag "Tramp manual" "(tramp) Keeping files encrypted"))
 
 ;; We check only for encfs, assuming that encfsctl will be available
 ;; as well.  The autoloaded value is nil, the check will run when
@@ -112,12 +115,11 @@ initializing a new encrypted remote directory."
   "Non-nil when encryption support is available.")
 (setq tramp-crypt-enabled (executable-find tramp-crypt-encfs-program))
 
-;; This function takes action since Emacs 28.1, when
-;; `read-extended-command-predicate' is set to
-;; `command-completion-default-include-p'.
+;; This function takes action, when `read-extended-command-predicate'
+;; is set to `command-completion-default-include-p'.
 (defun tramp-crypt-command-completion-p (symbol _buffer)
   "A predicate for Tramp interactive commands.
-They are completed by \"M-x TAB\" only when encryption support is enabled."
+They are completed by `M-x TAB' only when encryption support is enabled."
   (and tramp-crypt-enabled
        ;; `tramp-crypt-remove-directory' needs to be completed only in
        ;; case we have already encrypted directories.
@@ -132,7 +134,8 @@ They are completed by \"M-x TAB\" only when encryption support is enabled."
   "Whether to keep the encfs configuration file in the encrypted remote directory."
   :group 'tramp
   :version "28.1"
-  :type 'boolean)
+  :type 'boolean
+  :link '(info-link :tag "Tramp manual" "(tramp) Keeping files encrypted"))
 
 ;;;###tramp-autoload
 (defvar tramp-crypt-directories nil
@@ -146,7 +149,7 @@ They are completed by \"M-x TAB\" only when encryption support is enabled."
 If NAME doesn't belong to an encrypted remote directory, return nil."
   (catch 'crypt-file-name-p
     (and tramp-crypt-enabled (stringp name)
-	 (not (tramp-compat-file-name-quoted-p name))
+	 (not (file-name-quoted-p name))
 	 (not (string-suffix-p tramp-crypt-encfs-config name))
 	 ;; No lock file name.
 	 (not (string-prefix-p ".#" (file-name-nondirectory name)))
@@ -183,6 +186,7 @@ If NAME doesn't belong to an encrypted remote directory, return nil."
     (file-equal-p . tramp-handle-file-equal-p)
     (file-executable-p . tramp-crypt-handle-file-executable-p)
     (file-exists-p . tramp-crypt-handle-file-exists-p)
+    ;; `file-group-gid' performed by default-handler.
     (file-in-directory-p . tramp-handle-file-in-directory-p)
     (file-local-copy . tramp-handle-file-local-copy)
     (file-locked-p . tramp-crypt-handle-file-locked-p)
@@ -206,6 +210,7 @@ If NAME doesn't belong to an encrypted remote directory, return nil."
     (file-symlink-p . tramp-handle-file-symlink-p)
     (file-system-info . tramp-crypt-handle-file-system-info)
     ;; `file-truename' performed by default handler.
+    ;; `file-user-uid' performed by default-handler.
     (file-writable-p . tramp-crypt-handle-file-writable-p)
     (find-backup-file-name . tramp-handle-find-backup-file-name)
     ;; `get-file-buffer' performed by default handler.
@@ -229,7 +234,7 @@ If NAME doesn't belong to an encrypted remote directory, return nil."
     (set-file-modes . tramp-crypt-handle-set-file-modes)
     (set-file-selinux-context . ignore)
     (set-file-times . tramp-crypt-handle-set-file-times)
-    (set-visited-file-modtime . tramp-handle-set-visited-file-modtime)
+    (set-visited-file-modtime . tramp-crypt-handle-set-visited-file-modtime)
     (shell-command . ignore)
     (start-file-process . ignore)
     ;; `substitute-in-file-name' performed by default handler.
@@ -242,7 +247,8 @@ If NAME doesn't belong to an encrypted remote directory, return nil."
     (unhandled-file-name-directory . ignore)
     (unlock-file . tramp-crypt-handle-unlock-file)
     (vc-registered . ignore)
-    (verify-visited-file-modtime . tramp-handle-verify-visited-file-modtime)
+    (verify-visited-file-modtime
+     . tramp-crypt-handle-verify-visited-file-modtime)
     (write-region . tramp-handle-write-region))
   "Alist of handler functions for crypt method.
 Operations not mentioned here will be handled by the default Emacs primitives.")
@@ -275,12 +281,14 @@ arguments to pass to the OPERATION."
   "Invoke the encrypted remote file related OPERATION.
 First arg specifies the OPERATION, second arg is a list of
 arguments to pass to the OPERATION."
-  (if-let ((filename
-	    (apply #'tramp-crypt-file-name-for-operation operation args))
-	   (fn (and (tramp-crypt-file-name-p filename)
-		    (assoc operation tramp-crypt-file-name-handler-alist))))
-      (save-match-data (apply (cdr fn) args))
-    (tramp-crypt-run-real-handler operation args)))
+  (if-let* ((filename
+	     (apply #'tramp-crypt-file-name-for-operation operation args))
+	    ((tramp-crypt-file-name-p filename))
+	    (fn (assoc operation tramp-crypt-file-name-handler-alist)))
+      (prog1 (save-match-data (apply (cdr fn) args))
+	(setq tramp-debug-message-fnh-function (cdr fn)))
+    (prog1 (tramp-crypt-run-real-handler operation args)
+      (setq tramp-debug-message-fnh-function operation))))
 
 ;;;###tramp-autoload
 (progn (defun tramp-register-crypt-file-name-handler ()
@@ -312,74 +320,75 @@ connection if a previous connection has died for some reason."
   ;; For password handling, we need a process bound to the connection
   ;; buffer.  Therefore, we create a dummy process.  Maybe there is a
   ;; better solution?
-  (unless (get-buffer-process (tramp-get-connection-buffer vec))
-    (let ((p (make-network-process
-	      :name (tramp-get-connection-name vec)
-	      :buffer (tramp-get-connection-buffer vec)
-	      :server t :host 'local :service t :noquery t)))
-      (process-put p 'tramp-vector vec)
-      (set-process-query-on-exit-flag p nil)))
+  (with-tramp-debug-message vec "Opening connection"
+    (unless (get-buffer-process (tramp-get-connection-buffer vec))
+      (let ((p (make-network-process
+		:name (tramp-get-connection-name vec)
+		:buffer (tramp-get-connection-buffer vec)
+		:server t :host 'local :service t :noquery t)))
+	(tramp-post-process-creation p vec)))
 
-  ;; The following operations must be performed without
-  ;; `tramp-crypt-file-name-handler'.
-  (let* (tramp-crypt-enabled
-	 ;; Don't check for a proper method.
-	 (non-essential t)
-	 (remote-config
-	  (expand-file-name
-	   tramp-crypt-encfs-config (tramp-crypt-get-remote-dir vec)))
-	 (local-config (tramp-crypt-config-file-name vec)))
-    ;; There is no local encfs6 config file.
-    (unless (file-exists-p local-config)
-      (if (and tramp-crypt-save-encfs-config-remote
-	       (file-exists-p remote-config))
-	  ;; Copy remote encfs6 config file if possible.
-	  (copy-file remote-config local-config 'ok 'keep)
+    ;; The following operations must be performed without
+    ;; `tramp-crypt-file-name-handler'.
+    (let* (tramp-crypt-enabled
+	   ;; Don't check for a proper method.
+	   (non-essential t)
+	   (remote-config
+	    (expand-file-name
+	     tramp-crypt-encfs-config (tramp-crypt-get-remote-dir vec)))
+	   (local-config (tramp-crypt-config-file-name vec)))
+      ;; There is no local encfs6 config file.
+      (unless (file-exists-p local-config)
+	(if (and tramp-crypt-save-encfs-config-remote
+		 (file-exists-p remote-config))
+	    ;; Copy remote encfs6 config file if possible.
+	    (copy-file remote-config local-config 'ok 'keep)
 
-	;; Create local encfs6 config file otherwise.
-	(let* ((default-directory tramp-compat-temporary-file-directory)
-	       (tmpdir1 (file-name-as-directory
-			 (tramp-compat-make-temp-file " .crypt" 'dir-flag)))
-	       (tmpdir2 (file-name-as-directory
-			 (tramp-compat-make-temp-file " .nocrypt" 'dir-flag))))
-	  ;; Enable `auth-source', unless "emacs -Q" has been called.
-	  (tramp-set-connection-property
-	   vec "first-password-request" tramp-cache-read-persistent-data)
-	  (with-temp-buffer
-	    (insert
-	     (tramp-read-passwd
-	      (tramp-get-connection-process vec)
-	      (format
-	       "New EncFS Password for %s " (tramp-crypt-get-remote-dir vec))))
-	    (when
-		(zerop
-		 (tramp-call-process-region
-		  vec (point-min) (point-max)
-		  tramp-crypt-encfs-program nil (tramp-get-connection-buffer vec)
-		  nil tramp-crypt-encfs-option "--extpass=cat" tmpdir1 tmpdir2))
-	      ;; Save the password.
-	      (ignore-errors
-		(and (functionp tramp-password-save-function)
-		     (funcall tramp-password-save-function)))))
+	  ;; Create local encfs6 config file otherwise.
+	  (let* ((default-directory tramp-compat-temporary-file-directory)
+		 (tmpdir1 (file-name-as-directory
+			   (tramp-compat-make-temp-file " .crypt" 'dir-flag)))
+		 (tmpdir2 (file-name-as-directory
+			   (tramp-compat-make-temp-file " .nocrypt" 'dir-flag))))
+	    ;; Enable `auth-source', unless "emacs -Q" has been called.
+	    (tramp-set-connection-property
+	     vec " first-password-request" tramp-cache-read-persistent-data)
+	    (with-temp-buffer
+	      (insert
+	       (tramp-read-passwd
+		(tramp-get-connection-process vec)
+		(format
+		 "New EncFS Password for %s " (tramp-crypt-get-remote-dir vec))))
+	      (when
+		  (zerop
+		   (tramp-call-process-region
+		    vec (point-min) (point-max)
+		    tramp-crypt-encfs-program nil
+		    (tramp-get-connection-buffer vec) nil
+		    tramp-crypt-encfs-option "--extpass=cat" tmpdir1 tmpdir2))
+		;; Save the password.
+		(ignore-errors
+		  (and (functionp tramp-password-save-function)
+		       (funcall tramp-password-save-function)))))
 
-	  ;; Write local config file.  Suppress file name IV chaining mode.
-	  (with-temp-file local-config
-	    (insert-file-contents
-	     (expand-file-name tramp-crypt-encfs-config tmpdir1))
-	    (when (search-forward
-		   "<chainedNameIV>1</chainedNameIV>" nil 'noerror)
-	      (replace-match "<chainedNameIV>0</chainedNameIV>")))
+	    ;; Write local config file.  Suppress file name IV chaining mode.
+	    (with-temp-file local-config
+	      (insert-file-contents
+	       (expand-file-name tramp-crypt-encfs-config tmpdir1))
+	      (when (search-forward
+		     "<chainedNameIV>1</chainedNameIV>" nil 'noerror)
+		(replace-match "<chainedNameIV>0</chainedNameIV>")))
 
-	  ;; Unmount encfs.  Delete temporary directories.
-	  (tramp-call-process
-	   vec tramp-crypt-encfs-program nil nil nil
-	   "--unmount" tmpdir1 tmpdir2)
-	  (delete-directory tmpdir1 'recursive)
-	  (delete-directory tmpdir2)
+	    ;; Unmount encfs.  Delete temporary directories.
+	    (tramp-call-process
+	     vec tramp-crypt-encfs-program nil nil nil
+	     "--unmount" tmpdir1 tmpdir2)
+	    (delete-directory tmpdir1 'recursive)
+	    (delete-directory tmpdir2)
 
-	  ;; Copy local encfs6 config file to remote.
-	  (when tramp-crypt-save-encfs-config-remote
-	    (copy-file local-config remote-config 'ok 'keep)))))))
+	    ;; Copy local encfs6 config file to remote.
+	    (when tramp-crypt-save-encfs-config-remote
+	      (copy-file local-config remote-config 'ok 'keep))))))))
 
 (defun tramp-crypt-send-command (vec &rest args)
   "Send encfsctl command to connection VEC.
@@ -399,7 +408,7 @@ ARGS are the arguments.  It returns t if ran successful, and nil otherwise."
 	   (args (delq nil args)))
       ;; Enable `auth-source', unless "emacs -Q" has been called.
       (tramp-set-connection-property
-       vec "first-password-request" tramp-cache-read-persistent-data)
+       vec " first-password-request" tramp-cache-read-persistent-data)
       (insert
        (tramp-read-passwd
 	(tramp-get-connection-process vec)
@@ -420,11 +429,11 @@ ARGS are the arguments.  It returns t if ran successful, and nil otherwise."
   "Return encrypted / decrypted NAME if NAME belongs to an encrypted directory.
 OP must be `encrypt' or `decrypt'.  Raise an error if this fails.
 Otherwise, return NAME."
-  (if-let ((tramp-crypt-enabled t)
-	   (dir (tramp-crypt-file-name-p name))
-	   ;; It must be absolute for the cache.
-	   (localname (substring name (1- (length dir))))
-	   (crypt-vec (tramp-crypt-dissect-file-name dir)))
+  (if-let* ((tramp-crypt-enabled t)
+	    (dir (tramp-crypt-file-name-p name))
+	    ;; It must be absolute for the cache.
+	    (localname (substring name (1- (length dir))))
+	    (crypt-vec (tramp-crypt-dissect-file-name dir)))
       ;; Preserve trailing "/".
       (funcall
        (if (directory-name-p name) #'file-name-as-directory #'identity)
@@ -437,7 +446,7 @@ Otherwise, return NAME."
 		     crypt-vec (if (eq op 'encrypt) "encode" "decode")
 		     tramp-compat-temporary-file-directory localname)
 	      (tramp-error
-	       crypt-vec 'file-error "%s of file name %s failed"
+	       crypt-vec 'remote-file-error "%s of file name %s failed"
 	       (if (eq op 'encrypt) "Encoding" "Decoding") name))
 	    (with-current-buffer (tramp-get-connection-buffer crypt-vec)
 	      (goto-char (point-min))
@@ -460,9 +469,9 @@ Otherwise, return NAME."
 Both files must be local files.  OP must be `encrypt' or `decrypt'.
 If OP is `decrypt', the basename of INFILE must be an encrypted file name.
 Raise an error if this fails."
-  (when-let ((tramp-crypt-enabled t)
-	     (dir (tramp-crypt-file-name-p root))
-	     (crypt-vec (tramp-crypt-dissect-file-name dir)))
+  (when-let* ((tramp-crypt-enabled t)
+	      (dir (tramp-crypt-file-name-p root))
+	      (crypt-vec (tramp-crypt-dissect-file-name dir)))
     (let ((coding-system-for-read
 	   (if (eq op 'decrypt) 'binary coding-system-for-read))
 	  (coding-system-for-write
@@ -472,7 +481,7 @@ Raise an error if this fails."
 	       (file-name-directory infile)
 	       (concat "/" (file-name-nondirectory infile)))
 	(tramp-error
-	 crypt-vec 'file-error "%s of file %s failed"
+	 crypt-vec 'remote-file-error "%s of file %s failed"
 	 (if (eq op 'encrypt) "Encrypting" "Decrypting") infile))
       (with-current-buffer (tramp-get-connection-buffer crypt-vec)
 	(write-region nil nil outfile)))))
@@ -499,7 +508,7 @@ directory.  File names will be also encrypted."
     (tramp-user-error nil "Feature is not enabled"))
   (unless (and (tramp-tramp-file-p name) (file-directory-p name))
     (tramp-user-error nil "%s must be an existing remote directory" name))
-  (when (tramp-compat-file-name-quoted-p name)
+  (when (file-name-quoted-p name)
     (tramp-user-error nil "%s must not be quoted" name))
   (setq name (file-name-as-directory (expand-file-name name)))
   (unless (member name tramp-crypt-directories)
@@ -516,7 +525,7 @@ directory.  File names will be also encrypted."
   "Unmark expanded remote directory NAME for encryption.
 Existing files in that directory and its subdirectories will be
 kept in their encrypted form."
-  ;; (declare (completion tramp-crypt-command-completion-p))
+  (declare (completion tramp-crypt-command-completion-p))
   (interactive "DRemote directory name: ")
   (unless tramp-crypt-enabled
     (tramp-user-error nil "Feature is not enabled"))
@@ -530,11 +539,6 @@ kept in their encrypted form."
     (setq tramp-crypt-directories (delete name tramp-crypt-directories))
     (tramp-register-file-name-handlers)))
 
-;; Starting with Emacs 28.1, this can be replaced by the "(declare ...)" form.
-(function-put
- #'tramp-crypt-remove-directory 'completion-predicate
- #'tramp-crypt-command-completion-p)
-
 ;; `auth-source' requires a user.
 (defun tramp-crypt-dissect-file-name (name)
   "Return a `tramp-file-name' structure for NAME.
@@ -542,7 +546,7 @@ The structure consists of the `tramp-crypt-method' method, the
 local user name, the hexlified directory NAME as host, and the
 localname."
   (save-match-data
-    (if-let ((dir (tramp-crypt-file-name-p name)))
+    (if-let* ((dir (tramp-crypt-file-name-p name)))
 	(make-tramp-file-name
 	 :method tramp-crypt-method :user (user-login-name)
 	 :host (url-hexify-string dir))
@@ -558,7 +562,7 @@ localname."
 (defun tramp-crypt-handle-access-file (filename string)
   "Like `access-file' for Tramp files."
   (let* ((encrypt-filename (tramp-crypt-encrypt-file-name filename))
-	 (encrypt-regexp (tramp-compat-rx (literal encrypt-filename) eos))
+	 (encrypt-regexp (rx (literal encrypt-filename) eos))
 	 tramp-crypt-enabled)
     (condition-case err
 	(access-file encrypt-filename string)
@@ -691,17 +695,17 @@ absolute file names."
     (directory &optional recursive _trash)
   "Like `delete-directory' for Tramp files."
   (with-parsed-tramp-file-name (expand-file-name directory) nil
-    (tramp-flush-directory-properties v localname)
     (let (tramp-crypt-enabled)
-      (delete-directory (tramp-crypt-encrypt-file-name directory) recursive))))
+      (delete-directory (tramp-crypt-encrypt-file-name directory) recursive))
+    (tramp-flush-directory-properties v localname)))
 
 ;; Encrypted files won't be trashed.
 (defun tramp-crypt-handle-delete-file (filename &optional _trash)
   "Like `delete-file' for Tramp files."
   (with-parsed-tramp-file-name (expand-file-name filename) nil
-    (tramp-flush-file-properties v localname)
     (let (tramp-crypt-enabled)
-      (delete-file (tramp-crypt-encrypt-file-name filename)))))
+      (delete-file (tramp-crypt-encrypt-file-name filename)))
+    (tramp-flush-file-properties v localname)))
 
 (defun tramp-crypt-handle-directory-files
     (directory &optional full match nosort count)
@@ -711,8 +715,7 @@ absolute file names."
       (mapcar
        (lambda (x)
 	 (replace-regexp-in-string
-	  (tramp-compat-rx bos (literal directory)) ""
-	  (tramp-crypt-decrypt-file-name x)))
+	  (rx bos (literal directory)) "" (tramp-crypt-decrypt-file-name x)))
        (directory-files (tramp-crypt-encrypt-file-name directory) 'full)))))
 
 (defun tramp-crypt-handle-file-attributes (filename &optional id-format)
@@ -738,18 +741,16 @@ absolute file names."
 (defun tramp-crypt-handle-file-name-all-completions (filename directory)
   "Like `file-name-all-completions' for Tramp files."
   (tramp-skeleton-file-name-all-completions filename directory
-    (all-completions
-     filename
-     (let* (completion-regexp-list
-	    tramp-crypt-enabled
-	    (directory (file-name-as-directory directory))
-	    (enc-dir (tramp-crypt-encrypt-file-name directory)))
-       (mapcar
-	(lambda (x)
-	  (substring
-	   (tramp-crypt-decrypt-file-name (concat enc-dir x))
-	   (length directory)))
-	(file-name-all-completions "" enc-dir))))))
+    (let* (completion-regexp-list
+	   tramp-crypt-enabled
+	   (directory (file-name-as-directory directory))
+	   (enc-dir (tramp-crypt-encrypt-file-name directory)))
+      (mapcar
+       (lambda (x)
+	 (substring
+	  (tramp-crypt-decrypt-file-name (concat enc-dir x))
+	  (length directory)))
+       (file-name-all-completions "" enc-dir)))))
 
 (defun tramp-crypt-handle-file-readable-p (filename)
   "Like `file-readable-p' for Tramp files."
@@ -764,9 +765,7 @@ absolute file names."
 (defun tramp-crypt-handle-file-system-info (filename)
   "Like `file-system-info' for Tramp files."
   (let (tramp-crypt-enabled)
-    ;; `file-system-info' exists since Emacs 27.1.
-    (tramp-compat-funcall
-     'file-system-info (tramp-crypt-encrypt-file-name filename))))
+    (file-system-info (tramp-crypt-encrypt-file-name filename))))
 
 (defun tramp-crypt-handle-file-writable-p (filename)
   "Like `file-writable-p' for Tramp files."
@@ -777,47 +776,40 @@ absolute file names."
   (filename switches &optional wildcard full-directory-p)
   "Like `insert-directory' for Tramp files.
 WILDCARD is not supported."
-  ;; This package has been added to Emacs 27.1.
-  (when (load "text-property-search" 'noerror 'nomessage)
-    (let (tramp-crypt-enabled)
-      (tramp-handle-insert-directory
-       (tramp-crypt-encrypt-file-name filename)
-       switches wildcard full-directory-p)
-      (let* ((filename (file-name-as-directory filename))
-	     (enc (tramp-crypt-encrypt-file-name filename))
-	     match string)
-	(goto-char (point-min))
-	(while (setq match (text-property-search-forward 'dired-filename t t))
-	  (setq string
-		(buffer-substring
-		 (prop-match-beginning match) (prop-match-end match))
-		string (if (file-name-absolute-p string)
-			   (tramp-crypt-decrypt-file-name string)
-			 (substring
-			  (tramp-crypt-decrypt-file-name (concat enc string))
-			  (length filename))))
-	  (delete-region (prop-match-beginning match) (prop-match-end match))
-	  (insert (propertize string 'dired-filename t)))))))
+  (require 'text-property-search)
+  (let (tramp-crypt-enabled)
+    (tramp-handle-insert-directory
+     (tramp-crypt-encrypt-file-name filename)
+     switches wildcard full-directory-p)
+    (let* ((filename (file-name-as-directory filename))
+	   (enc (tramp-crypt-encrypt-file-name filename))
+	   match string)
+      (goto-char (point-min))
+      (while (setq match (text-property-search-forward 'dired-filename t t))
+	(setq string
+	      (buffer-substring
+	       (prop-match-beginning match) (prop-match-end match))
+	      string (if (file-name-absolute-p string)
+			 (tramp-crypt-decrypt-file-name string)
+		       (substring
+			(tramp-crypt-decrypt-file-name (concat enc string))
+			(length filename))))
+	(delete-region (prop-match-beginning match) (prop-match-end match))
+	(insert (propertize string 'dired-filename t))))))
 
 (defun tramp-crypt-handle-lock-file (filename)
   "Like `lock-file' for Tramp files."
-  (let (tramp-crypt-enabled)
-    ;; `lock-file' exists since Emacs 28.1.
-    (tramp-compat-funcall
-     'lock-file (tramp-crypt-encrypt-file-name filename))))
+  ;; `tramp-handle-lock-file' calls `verify-visited-file-modtime', so
+  ;; we must care `buffer-file-name'.
+  (let (tramp-crypt-enabled
+	(buffer-file-name (tramp-crypt-encrypt-file-name (buffer-file-name))))
+    (lock-file (tramp-crypt-encrypt-file-name filename))))
 
 (defun tramp-crypt-handle-make-directory (dir &optional parents)
   "Like `make-directory' for Tramp files."
-  (with-parsed-tramp-file-name (expand-file-name dir) nil
-    (when (and (null parents) (file-exists-p dir))
-      (tramp-error v 'file-already-exists dir))
+  (tramp-skeleton-make-directory dir parents
     (let (tramp-crypt-enabled)
-      (make-directory (tramp-crypt-encrypt-file-name dir) parents))
-    ;; When PARENTS is non-nil, DIR could be a chain of non-existent
-    ;; directories a/b/c/...  Instead of checking, we simply flush the
-    ;; whole cache.
-    (tramp-flush-directory-properties
-     v (if parents "/" (file-name-directory localname)))))
+      (make-directory (tramp-crypt-encrypt-file-name dir) parents))))
 
 (defun tramp-crypt-handle-rename-file
   (filename newname &optional ok-if-already-exists)
@@ -837,15 +829,13 @@ WILDCARD is not supported."
   "Like `set-file-modes' for Tramp files."
   (tramp-skeleton-set-file-modes-times-uid-gid filename
     (let (tramp-crypt-enabled)
-      (tramp-compat-set-file-modes
-       (tramp-crypt-encrypt-file-name filename) mode flag))))
+      (set-file-modes (tramp-crypt-encrypt-file-name filename) mode flag))))
 
 (defun tramp-crypt-handle-set-file-times (filename &optional time flag)
   "Like `set-file-times' for Tramp files."
   (tramp-skeleton-set-file-modes-times-uid-gid filename
     (let (tramp-crypt-enabled)
-      (tramp-compat-set-file-times
-       (tramp-crypt-encrypt-file-name filename) time flag))))
+      (set-file-times (tramp-crypt-encrypt-file-name filename) time flag))))
 
 (defun tramp-crypt-handle-set-file-uid-gid (filename &optional uid gid)
   "Like `tramp-set-file-uid-gid' for Tramp files."
@@ -854,18 +844,34 @@ WILDCARD is not supported."
       (tramp-set-file-uid-gid
        (tramp-crypt-encrypt-file-name filename) uid gid))))
 
+(defun tramp-crypt-handle-set-visited-file-modtime (&optional time-list)
+  "Like `set-visited-file-modtime' for Tramp files."
+  (unless (buffer-file-name)
+    (error "Can't set-visited-file-modtime: buffer `%s' not visiting a file"
+	   (buffer-name)))
+  (let (tramp-crypt-enabled
+	(buffer-file-name (tramp-crypt-encrypt-file-name (buffer-file-name))))
+    (set-visited-file-modtime time-list)))
+
 (defun tramp-crypt-handle-unlock-file (filename)
   "Like `unlock-file' for Tramp files."
   (let (tramp-crypt-enabled)
-    ;; `unlock-file' exists since Emacs 28.1.
-    (tramp-compat-funcall
-     'unlock-file (tramp-crypt-encrypt-file-name filename))))
+    (unlock-file (tramp-crypt-encrypt-file-name filename))))
+
+(defun tramp-crypt-handle-verify-visited-file-modtime (&optional buf)
+  "Like `verify-visited-file-modtime' for Tramp files."
+  (with-current-buffer (or buf (current-buffer))
+    (let (tramp-crypt-enabled
+	  (buffer-file-name
+	   (tramp-crypt-encrypt-file-name (buffer-file-name buf))))
+      (verify-visited-file-modtime buf))))
 
 (defun tramp-crypt-cleanup-connection (vec)
   "Cleanup crypt resources determined by VEC."
   (let ((tramp-cleanup-connection-hook
 	 (remove
-	  #'tramp-crypt-cleanup-connection tramp-cleanup-connection-hook)))
+	  #'tramp-crypt-cleanup-connection tramp-cleanup-connection-hook))
+	(tramp-crypt-enabled t))
     (dolist (dir tramp-crypt-directories)
       (when (tramp-file-name-equal-p vec (tramp-dissect-file-name dir))
 	(tramp-cleanup-connection (tramp-crypt-dissect-file-name dir))))))

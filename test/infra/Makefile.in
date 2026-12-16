@@ -1,6 +1,6 @@
 ### @configure_input@
 
-# Copyright (C) 2021-2024 Free Software Foundation, Inc.
+# Copyright (C) 2021-2026 Free Software Foundation, Inc.
 
 # This file is part of GNU Emacs.
 
@@ -41,21 +41,37 @@ define subdir_template
   SUBDIR_TARGETS += $(target)
 
   $(eval
-    ifeq ($(findstring src, $(1)), src)
+    ifeq ($(findstring lib-src, $(1)), lib-src)
     define changes
 	@echo '        - $(1)/*.{h,c}' >>$(FILE)
     endef
-    else ifeq ($(findstring eieio, $(1)), eieio)
+    else ifeq ($(findstring src, $(1)), src)
     define changes
-	@echo '        - lisp/emacs-lisp/eieio*.el' >>$(FILE)
+	@echo '        - $(1)/treesit.{h,c}' >>$(FILE)
+	@echo '        - test/$(1)/treesit-tests.el' >>$(FILE)
+	@echo '      when: never' >>$(FILE)
+	@echo '    - changes:' >>$(FILE)
+	@echo '        - $(1)/*.{h,c}' >>$(FILE)
     endef
-    else ifeq ($(findstring faceup, $(1)), faceup)
+    else ifeq ($(findstring progmodes, $(1)), progmodes)
     define changes
-	@echo '        - lisp/emacs-lisp/faceup*.el' >>$(FILE)
+	@echo '        - $(1)/eglot.el' >>$(FILE)
+	@echo '        - $(1)/*-ts-mode.el' >>$(FILE)
+	@echo '        - test/$(1)/eglot-tests.el' >>$(FILE)
+	@echo '        - test/$(1)/*-ts-mode-resources/**' >>$(FILE)
+	@echo '        - test/$(1)/*-ts-mode-tests.el' >>$(FILE)
+	@echo '      when: never' >>$(FILE)
+	@echo '    - changes:' >>$(FILE)
+	@echo '        - $(1)/*.el' >>$(FILE)
     endef
-    else ifeq ($(findstring so-long, $(1)), so-long)
+    else ifeq ($(findstring textmodes, $(1)), textmodes)
     define changes
-	@echo '        - lisp/so-long*.el' >>$(FILE)
+	@echo '        - $(1)/*-ts-mode.el' >>$(FILE)
+	@echo '        - test/$(1)/*-ts-mode-resources/**' >>$(FILE)
+	@echo '        - test/$(1)/*-ts-mode-tests.el' >>$(FILE)
+	@echo '      when: never' >>$(FILE)
+	@echo '    - changes:' >>$(FILE)
+	@echo '        - $(1)/*.el' >>$(FILE)
     endef
     else ifeq ($(findstring misc, $(1)), misc)
     define changes
@@ -80,20 +96,36 @@ define subdir_template
 	@echo '      when: never' >>$(FILE)
 	@echo '    - changes:' >>$(FILE)
 	$(changes)
-	@echo '        - test/$(1)/*.el' >>$(FILE)
+	$(foreach subdir, $(notdir $(wildcard ../$(1)/*-tests)),
+	  @echo '        - test/$(1)/$(subdir)/*resources/**' >>$(FILE)
+	  @echo '        - test/$(1)/$(subdir)/*.el' >>$(FILE))
 	@echo '        - test/$(1)/*resources/**' >>$(FILE)
+	@echo '        - test/$(1)/*.el' >>$(FILE)
 	@echo '  variables:' >>$(FILE)
 	@echo '    target: emacs-inotify' >>$(FILE)
-	@echo '    make_params: "-k -C test $(target)"' >>$(FILE)
+	@echo '    make_params: -C test $(target)' >>$(FILE)
 endef
 
-$(foreach subdir, $(SUBDIRS), $(eval $(call subdir_template,$(subdir))))
+$(foreach subdir, $(filter-out %-tests,$(SUBDIRS)), \
+  $(eval $(call subdir_template,$(subdir))))
+
+TREE-SITTER-FILES ?= $(shell cd .. ; \
+  find lisp src -name "*-tests.el" | xargs grep -El "treesit.*-p" | \
+  sort | sed s/\\.el/.log/)
 
 all: generate-test-jobs
 
-.PHONY: generate-test-jobs $(FILE) $(SUBDIR_TARGETS)
+.PHONY: generate-test-jobs $(FILE) $(SUBDIR_TARGETS) tree-sitter-files
 
-generate-test-jobs: $(FILE) $(SUBDIR_TARGETS)
+generate-test-jobs: $(FILE) $(SUBDIR_TARGETS) tree-sitter-files
+
+tree-sitter-files:
+	@echo >>$(FILE)
+	@echo '.tree-sitter-files:' >>$(FILE)
+	@echo '  variables:' >>$(FILE)
+	@echo '    tree_sitter_files: >-' >>$(FILE)
+	@for name in $(TREE-SITTER-FILES) ; \
+		do echo "      $${name}" >>$(FILE) ; done
 
 $(FILE):
 	$(AM_V_GEN)

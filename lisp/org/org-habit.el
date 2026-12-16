@@ -1,9 +1,9 @@
 ;;; org-habit.el --- The habit tracking code for Org -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2009-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2009-2026 Free Software Foundation, Inc.
 
 ;; Author: John Wiegley <johnw at gnu dot org>
-;; Keywords: outlines, hypermedia, calendar, wp
+;; Keywords: outlines, hypermedia, calendar, text
 ;; URL: https://orgmode.org
 ;;
 ;; This file is part of GNU Emacs.
@@ -69,7 +69,7 @@ relative to the current effective date."
   :type 'boolean)
 
 (defcustom org-habit-show-all-today nil
-  "If non-nil, will show the consistency graph of all habits on
+  "If non-nil, show the consistency graph of all habits on
 today's agenda, even if they are not scheduled."
   :group 'org-habit
   :type 'boolean)
@@ -168,9 +168,10 @@ means of creating calendar-based reminders."
 			      ("m" . 30.4) ("y" . 365.25))))))
     (error "Invalid duration string: %s" ts)))
 
-(defun org-is-habit-p (&optional pom)
-  "Is the task at POM or point a habit?"
-  (string= "habit" (org-entry-get (or pom (point)) "STYLE")))
+(defun org-is-habit-p (&optional epom)
+  "Is the task at EPOM or point a habit?
+EPOM is an element, marker, or buffer position."
+  (string= "habit" (org-entry-get epom "STYLE" 'selective)))
 
 (defun org-habit-parse-todo (&optional pom)
   "Parse the TODO surrounding point for its habit-related data.
@@ -263,8 +264,8 @@ This list represents a \"habit\" for the rest of this module."
 (defsubst org-habit-repeat-type (habit)
   (nth 5 habit))
 
-(defsubst org-habit-get-priority (habit &optional moment)
-  "Determine the relative priority of a habit.
+(defsubst org-habit-get-urgency (habit &optional moment)
+  "Determine the relative urgency of a habit.
 This must take into account not just urgency, but consistency as well."
   (let ((pri 1000)
 	(now (if moment (time-to-days moment) (org-today)))
@@ -332,7 +333,8 @@ current time."
 	 (start (time-to-days starting))
 	 (now (time-to-days current))
 	 (end (time-to-days ending))
-	 (graph (make-string (1+ (- end start)) ?\s))
+	 (graph (make-vector (1+ (- end start)) ?\s))
+         (props nil)
 	 (index 0)
 	 last-done-date)
     (while (and done-dates (< (car done-dates) start))
@@ -410,17 +412,20 @@ current time."
 		   (not (eq face 'org-habit-overdue-face))
 		   (not markedp))
 	  (setq face (cdr faces)))
-	(put-text-property index (1+ index) 'face face graph)
-	(put-text-property index (1+ index)
-			   'help-echo
-			   (concat (format-time-string
-				    (org-time-stamp-format)
-				    (time-add starting (days-to-time (- start (time-to-days starting)))))
-				   (if donep " DONE" ""))
-			   graph))
+        (push (list index (1+ index) 'face face) props)
+	(push (list index (1+ index)
+		    'help-echo
+		    (concat (format-time-string
+			     (org-time-stamp-format)
+			     (time-add starting (days-to-time (- start (time-to-days starting)))))
+			    (if donep " DONE" "")))
+              props))
       (setq start (1+ start)
 	    index (1+ index)))
-    graph))
+    (let ((graph-str (concat graph)))
+      (dolist (p props)
+        (put-text-property (nth 0 p) (nth 1 p) (nth 2 p) (nth 3 p) graph-str))
+      graph-str)))
 
 (defun org-habit-insert-consistency-graphs (&optional line)
   "Insert consistency graph for any habitual tasks."

@@ -1,6 +1,6 @@
 ;;; fns-tests.el --- tests for src/fns.c  -*- lexical-binding:t -*-
 
-;; Copyright (C) 2014-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2014-2026 Free Software Foundation, Inc.
 
 ;; This file is part of GNU Emacs.
 
@@ -38,7 +38,10 @@
         (should (= (random 1) 0))
         (should (>= (random 10) 0))
         (should (< (random 10) 10))
-        (should (equal (random "seed") (random "seed")))
+        ;; On OpenBSD random is always non-deterministic.
+        (unless (and (eq system-type 'berkeley-unix)
+                     (string-match-p "openbsd" system-configuration))
+          (should (equal (random "seed") (random "seed"))))
         ;; The probability of four calls being the same is low.
         ;; This makes sure that the value isn't constant.
         (should (not (= (random t) (random t) (random t) (random t))))
@@ -52,7 +55,8 @@
   (should (= (length '(1 2 3)) 3))
   (should (= (length '[1 2 3]) 3))
   (should (= (length "foo") 3))
-  (should-error (length t)))
+  (should-error (length t))
+  (should (= (length (make-char-table 'fns-tests)) (1+ (max-char)))))
 
 (ert-deftest fns-tests-safe-length ()
   (should (= (safe-length '(1 2 3)) 3)))
@@ -98,6 +102,26 @@
   (should-not (equal-including-properties #("a" 0 1 (k "v"))
                                           #("b" 0 1 (k "v")))))
 
+(ert-deftest fns-tests-equal-symbols-with-position ()
+  "Test `eq' and `equal' on symbols with position."
+  (let ((foo1 (position-symbol 'foo 42))
+        (foo2 (position-symbol 'foo 666))
+        (foo3 (position-symbol 'foo 42)))
+    (let (symbols-with-pos-enabled)
+      (should (eq foo1 foo1))
+      (should (equal foo1 foo1))
+      (should-not (eq foo1 foo2))
+      (should-not (equal foo1 foo2))
+      (should-not (eq foo1 foo3))
+      (should (equal foo1 foo3)))
+    (let ((symbols-with-pos-enabled t))
+      (should (eq foo1 foo1))
+      (should (equal foo1 foo1))
+      (should (eq foo1 foo2))
+      (should (equal foo1 foo2))
+      (should (eq foo1 foo3))
+      (should (equal foo1 foo3)))))
+
 (ert-deftest fns-tests-reverse ()
   (should-error (reverse))
   (should-error (reverse 1))
@@ -114,22 +138,24 @@
   (should-error (nreverse 1))
   (should-error (nreverse (make-char-table 'foo)))
   (should (equal (nreverse (copy-sequence "xyzzy")) "yzzyx"))
-  (let ((A (vector)))
-    (nreverse A)
-    (should (equal A [])))
-  (let ((A (vector 0)))
-    (nreverse A)
-    (should (equal A [0])))
-  (let ((A (vector 1 2 3 4)))
-    (nreverse A)
-    (should (equal A [4 3 2 1])))
-  (let ((A (vector 1 2 3 4)))
-    (nreverse A)
-    (nreverse A)
-    (should (equal A [1 2 3 4])))
+  (let* ((A (vector))
+         (B (nreverse A)))
+    (should (equal A []))
+    (should (eq B A)))
+  (let* ((A (vector 0))
+         (B (nreverse A)))
+    (should (equal A [0]))
+    (should (eq B A)))
   (let* ((A (vector 1 2 3 4))
-	 (B (nreverse (nreverse A))))
-    (should (equal A B))))
+         (B (nreverse A)))
+    (should (equal A [4 3 2 1]))
+    (should (eq B A)))
+  (let* ((A (vector 1 2 3 4))
+         (B (nreverse A))
+         (C (nreverse A)))
+    (should (equal A [1 2 3 4]))
+    (should (eq B A))
+    (should (eq C A))))
 
 (ert-deftest fns-tests-reverse-bool-vector ()
   (let ((A (make-bool-vector 10 nil)))
@@ -140,9 +166,10 @@
 (ert-deftest fns-tests-nreverse-bool-vector ()
   (let ((A (make-bool-vector 10 nil)))
     (dotimes (i 5) (aset A i t))
-    (nreverse A)
-    (should (equal [nil nil nil nil nil t t t t t] (vconcat A)))
-    (should (equal [t t t t t nil nil nil nil nil] (vconcat (nreverse A))))))
+    (let ((B (nreverse A)))
+      (should (eq B A))
+      (should (equal [nil nil nil nil nil t t t t t] (vconcat A)))
+      (should (equal [t t t t t nil nil nil nil nil] (vconcat (nreverse A)))))))
 
 (defconst fns-tests--string-lessp-cases
   `(("abc" < "abd")
@@ -254,7 +281,7 @@
   (should (string-collate-equalp "xyzzy" "XYZZY" nil t))
 
   ;; Locale must be valid.
-  (should-error (string-collate-equalp "xyzzy" "xyzzy" "en_XY.UTF-8")))
+  (should-error (string-collate-equalp "xyzzy" "xyzzy" 'not-a-locale)))
 
 ;; There must be a check for valid codepoints.  (Check not implemented yet)
 ;  (should-error
@@ -322,7 +349,7 @@
          (counter 0)
          (my-counter (lambda ()
                        (if (< counter 500)
-                           (cl-incf counter)
+                           (incf counter)
                          (setq counter 0)
                          (garbage-collect))))
          (rand 1)
@@ -351,6 +378,70 @@
   ;; Bug#34104
   (should (equal (should-error (sort "cba" #'<) :type 'wrong-type-argument)
                  '(wrong-type-argument list-or-vector-p "cba"))))
+
+(defun fns-tests--shuffle-vector (vect)
+  "Shuffle VECT in place."
+  (let ((n (length vect)))
+    (dotimes (i (1- n))
+      (let* ((j (+ i (random (- n i))))
+             (vi (aref vect i)))
+        (aset vect i (aref vect j))
+        (aset vect j vi)))))
+
+(ert-deftest fns-tests-sort-kw ()
+  ;; Test the `sort' keyword calling convention by comparing with
+  ;; the results from using the old (positional) style tested above.
+  (random "my seed")
+  (dolist (size '(0 1 2 3 10 100 1000))
+    ;; Use a vector with both positive and negative numbers (asymmetric).
+    (let ((numbers (vconcat
+                    (number-sequence (- (/ size 3)) (- size 1 (/ size 3))))))
+      (fns-tests--shuffle-vector numbers)
+      ;; Test both list and vector input.
+      (dolist (input (list (append numbers nil) numbers))
+        (dolist (in-place '(nil t))
+          (dolist (reverse '(nil t))
+            (dolist (key '(nil abs))
+              (dolist (lessp '(nil >))
+                (let* ((seq (copy-sequence input))
+                       (res (sort seq :key key :lessp lessp
+                                  :in-place in-place :reverse reverse))
+                       (pred (or lessp #'value<))
+                       (exp-in (copy-sequence input))
+                       (exp-out
+                        (sort (if reverse (reverse exp-in) exp-in)
+                              (if key
+                                  (lambda (a b)
+                                    (funcall pred
+                                             (funcall key a) (funcall key b)))
+                                pred)))
+                       (expected (if reverse (reverse exp-out) exp-out)))
+                  (should (equal res expected))
+                  (if in-place
+                      (should (eq res seq))
+                    (should-not (and (> size 0) (eq res seq)))
+                    (should (equal seq input))))))))))))
+
+(ert-deftest fns-tests-sort-gc ()
+  ;; Make sure our temporary storage is traversed by the GC.
+  (let* ((n 1000)
+         (a (mapcar #'number-to-string (number-sequence 1 n)))
+         (i 0)
+         ;; Force frequent GCs in both the :key and :lessp functions.
+         (s (sort a
+                  :key (lambda (x)
+                         (setq i (1+ i))
+                         (when (> i 300)
+                           (garbage-collect)
+                           (setq i 0))
+                         (copy-sequence x))
+                  :lessp (lambda (a b)
+                           (setq i (1+ i))
+                           (when (> i 300)
+                             (garbage-collect)
+                             (setq i 0))
+                           (string< a b)))))
+    (should (equal (length s) (length a)))))
 
 (defvar w32-collate-ignore-punctuation)
 
@@ -622,7 +713,7 @@
                    (insert "foo")
                    (goto-char 2)
                    (insert " ")
-                   (backward-delete-char 1)
+                   (delete-char -1)
                    (buffer-hash))
                  (sha1 "foo"))))
 
@@ -858,8 +949,16 @@
   (should-error (reverse (dot2 1 2)) :type 'wrong-type-argument))
 
 (ert-deftest test-cycle-equal ()
-  (should-error (equal (cyc1 1) (cyc1 1)))
-  (should-error (equal (cyc2 1 2) (cyc2 1 2))))
+  (should (equal (cyc1 1) (cyc1 1)))
+  (should (equal (cyc2 1 2) (cyc2 1 2)))
+
+  (cl-labels ((cycle (x) (let ((y (copy-sequence x))) (nconc y y))))
+    (should-not (equal (cycle '(1 2 3)) '(1 2 3 1 2 3)))
+    (should-not (equal '(1 2 3 1 2 3) (cycle '(1 2 3))))
+    (should (equal (cycle '(1 2 3)) (cycle '(1 2 3 1 2 3))))
+    (should (equal (cycle '(1 2 3 1 2 3)) (cycle '(1 2 3))))
+    (should (equal (cycle '(1 2 3)) (append '(1 2) (cycle '(3 1 2 3 1 2)))))
+    (should (equal (append '(1 2) (cycle '(3 1 2 3 1 2))) (cycle '(1 2 3))))))
 
 (ert-deftest test-cycle-nconc ()
   (should-error (nconc (cyc1 1) 'tail) :type 'circular-list)
@@ -1046,6 +1145,216 @@
   (should (not (proper-list-p (make-bool-vector 0 nil))))
   (should (not (proper-list-p (make-symbol "a")))))
 
+(ert-deftest test-hash-table ()
+  (let ((h (make-hash-table))
+        (val "anything"))
+    (puthash 123 val h)
+    (should (eq (gethash 123 h) val)))
+  (let ((h (make-hash-table :test 'equal))
+        (val "anything"))
+    (puthash '("hello" 123) val h)
+    (should (eq (gethash '("hello" 123) h) val))))
+
+(ert-deftest test-hash-table-wrong-keywords ()
+  (should (make-hash-table :purecopy t))      ; obsolete and ignored
+  (should (make-hash-table :rehash-size 123)) ; obsolete and ignored
+  (should (make-hash-table :rehash-threshold 123)) ; obsolete and ignored
+  (should-error (make-hash-table :some-random-keyword 123)))
+
+(ert-deftest test-remhash ()
+  (let ((h (make-hash-table))
+        (val "anything"))
+    (puthash 'foo val h)
+    (remhash 'foo h)
+    (should-not (gethash 'foo h))))
+
+(ert-deftest test-clrhash ()
+  (let ((h (make-hash-table)))
+    (puthash 'foo1 'bar1 h)
+    (puthash 'foo2 'bar2 h)
+    (puthash 'foo3 'bar3 h)
+    (puthash 'foo4 'bar4 h)
+    (clrhash h)
+    (should-not (gethash 'foo h))))
+
+(ert-deftest test-hash-table-p ()
+  (let ((h (make-hash-table)))
+    (should (hash-table-p h)))
+  (should-not (hash-table-p 123))
+  (should-not (hash-table-p "foo"))
+  (should-not (hash-table-p [foo]))
+  (should-not (hash-table-p (list 'foo))))
+
+(ert-deftest test-hash-table-count ()
+  (let ((h (make-hash-table)))
+    (puthash 'foo1 'bar1 h)
+    (should (= (hash-table-count h) 1))
+    (puthash 'foo2 'bar2 h)
+    (should (= (hash-table-count h) 2))
+    (puthash 'foo3 'bar3 h)
+    (should (= (hash-table-count h) 3))
+    (puthash 'foo4 'bar4 h)
+    (should (= (hash-table-count h) 4))
+    (clrhash h)
+    (should (= (hash-table-count h) 0))))
+
+(ert-deftest test-maphash ()
+  (let ((h (make-hash-table))
+        (sum 0))
+    (puthash 'foo1 1 h)
+    (puthash 'foo2 22 h)
+    (puthash 'foo3 333 h)
+    (puthash 'foo4 4444 h)
+    (maphash (lambda (_key value) (incf sum value)) h)
+    (should (= sum 4800))))
+
+(ert-deftest test-copy-hash-table ()
+  (let* ((h1 (make-hash-table))
+         h2)
+    (puthash 'foo '(bar baz) h1)
+    (setq h2 (copy-hash-table h1))
+    (should-not (eq h1 h2))
+    (should (equal (gethash 'foo h2) '(bar baz)))))
+
+(ert-deftest ft-hash-table-weakness ()
+  (dolist (w '(nil key value key-or-value key-and-value t))
+    (let* ((h (make-hash-table :weakness w))
+           (w2 (hash-table-weakness h)))
+      (cond ((eq w t)
+             (should (eq w2 'key-and-value)))
+            (t
+             (should (eq w2 w)))))))
+
+
+;;; Weak hashtable tests
+
+(defun ft--init-rng () (random "weak-hashtable-tests"))
+(defun ft--nentries () 50)
+
+(defun ft--format-component (num key? dead?)
+  (format "%02d-%s-%s" num (if key? "key" "val") (if dead? "dead" "alive")))
+
+(defun ft--parse-component (string)
+  (or (string-match "^\\([0-9]+\\)-\\(key\\|val\\)-\\(dead\\|alive\\)$"
+                    string)
+      (error "Invalid argument: %S" string))
+  (vector (string-to-number (match-string 1 string))
+          (equal (match-string 2 string) "key")
+          (equal (match-string 3 string) "dead")))
+
+(defun ft--component-num (string) (aref (ft--parse-component string) 0))
+
+(defun ft--dead-component (string key?)
+  (ft--format-component (ft--component-num string) key? t))
+
+;; Create NENTRIES pairs of strings and put them into TABLE.  Randomly
+;; select a subset of the strings as "dead".  Return the list of pairs
+;; where the "dead" strings are replaced the with nil.
+(defun ft--populate-hashtable (table nentries)
+  (let ((pairs '()))
+    (dotimes (i nentries)
+      (let* ((r (random 4))
+             (key (cl-ecase r
+                    ((0 2) (ft--format-component i t nil))
+                    ((1 3) (ft--format-component i t t))))
+             (val (cl-ecase r
+                    ((0 1) (ft--format-component i nil nil))
+                    ((2 3) (ft--format-component i nil t)))))
+        (puthash key val table)
+        (cl-ecase r
+          (0 (push (cons key val) pairs))
+          (1 (push (cons nil val) pairs))
+          (2 (push (cons key nil) pairs))
+          (3 ))))
+    (nreverse pairs)))
+
+(defun ft--hash-table-entries (table)
+  (let ((entries '()))
+    (maphash (lambda (k v) (push (cons k v) entries))
+             table)
+    entries))
+
+(defun ft--check-entry (weakness key1 val1 key2 val2)
+  (cl-ecase weakness
+    (key
+     (should (eq key1 key2))
+     (cond (val1 (should (eq val1 val2)))
+           (t (should (equal (ft--dead-component key1 nil)
+                             val2)))))
+    (value
+     (should (eq val1 val2))
+     (cond (key1 (should (eq key1 key2)))
+           (t (should (equal (ft--dead-component val1 t)
+                             key2)))))
+    (key-and-value
+     (should (eq key1 key2))
+     (should (eq val1 val2)))
+    (key-or-value
+     (cond (key1 (should (eq key1 key2)))
+           (t (should (equal (ft--dead-component val1 t)
+                             key2))))
+     (cond (val1 (should (eq val1 val2)))
+           (t (should (equal (ft--dead-component key1 nil)
+                             val2)))))))
+
+(defun ft--check-entries (table pairs)
+  (let* ((w (hash-table-weakness table))
+         (expected (cl-ecase w
+                     (key (cl-remove nil pairs :key #'car))
+                     (value (cl-remove nil pairs :key #'cdr))
+                     (key-and-value
+                      (cl-remove-if (lambda (e)
+                                      (not (and (car e) (cdr e))))
+                                    pairs))
+                     (key-or-value
+                      (cl-remove-if (lambda (e)
+                                      (not (or (car e) (cdr e))))
+                                    pairs))))
+         (actual (sort (ft--hash-table-entries table)
+                       :key #'car :lessp #'string<)))
+    (cl-loop for (k1 . v1) in expected
+             for (k2 . v2) in actual
+             do (ft--check-entry w k1 v1 k2 v2))
+    (should (= (length expected) (length actual)))))
+
+(defun ft--gc () (garbage-collect))
+
+;; Test that weakly held objects are no longer in a hash table after a
+;; GC cycle.
+(defun ft--test-weak-removal (weakness)
+  ;; Use a separate thread to avoid stray references on the stack.
+  (unless (featurep 'threads)
+    (ert-skip '(not (featurep 'threads))))
+  (let* ((_ (ft--init-rng))
+         (table (make-hash-table :weakness weakness))
+         (f (lambda () (ft--populate-hashtable table (ft--nentries))))
+         (pairs (thread-join (make-thread f))))
+    (ft--gc)
+    (ft--check-entries table pairs)))
+
+(ert-deftest ft-weak-key-removal () (ft--test-weak-removal 'key))
+(ert-deftest ft-weak-value-removal () (ft--test-weak-removal 'value))
+(ert-deftest ft-weak-and-removal () (ft--test-weak-removal 'key-and-value))
+(ert-deftest ft-weak-or-removal () (ft--test-weak-removal 'key-or-value))
+
+(defun ft--test-puthash (weakness)
+  (let ((h (make-hash-table :weakness weakness))
+        (a (string ?a))
+        (b (string ?b))
+        (c (string ?c)))
+    (puthash a a h)
+    (should (eq (gethash a h) a))
+    (puthash a b h)
+    (should (eq (gethash a h) b))
+    (puthash a c h)
+    (should (eq (gethash a h) c))))
+
+(ert-deftest ft-puthash-weak ()
+  (dolist (w '(nil key value key-and-value key-or-value))
+    (ft--test-puthash w)))
+
+
+
 (ert-deftest test-hash-function-that-mutates-hash-table ()
   (define-hash-table-test 'badeq 'eq 'bad-hash)
   (let ((h (make-hash-table :test 'badeq :size 1 :rehash-size 1)))
@@ -1074,6 +1383,16 @@
   (should (= (sxhash-equal (record 'a (make-string 10 ?a)))
 	     (sxhash-equal (record 'a (make-string 10 ?a))))))
 
+(ert-deftest fns--define-hash-table-test ()
+  ;; Check that we can have two differently-named tests using the
+  ;; same functions (bug#68668).
+  (define-hash-table-test 'fns-tests--1 'my-cmp 'my-hash)
+  (define-hash-table-test 'fns-tests--2 'my-cmp 'my-hash)
+  (let ((h1 (make-hash-table :test 'fns-tests--1))
+        (h2 (make-hash-table :test 'fns-tests--2)))
+    (should (eq (hash-table-test h1) 'fns-tests--1))
+    (should (eq (hash-table-test h2) 'fns-tests--2))))
+
 (ert-deftest test-secure-hash ()
   (should (equal (secure-hash 'md5    "foobar")
                  "3858f62230ac3c915f300c664312c63f"))
@@ -1091,6 +1410,18 @@
                  (concat "0a50261ebd1a390fed2bf326f2673c145582a6342d5"
                          "23204973d0219337f81616a8069b012587cf5635f69"
                          "25f1b56c360230c19b273500ee013e030601bf2425")))
+  (should (equal (secure-hash 'sha3-224 "foobar")
+                 "1ad852ba147a715fe5a3df39a741fad08186c303c7d21cefb7be763b"))
+  (should (equal (secure-hash 'sha3-256 "foobar")
+                 (concat "09234807e4af85f17c66b48ee3bca89d"
+                         "ffd1f1233659f9f940a2b17b0b8c6bc5")))
+  (should (equal (secure-hash 'sha3-384 "foobar")
+                 (concat "0fa8abfbdaf924ad307b74dd2ed183b9a4a398891a2f6bac"
+                         "8fd2db7041b77f068580f9c6c66f699b496c2da1cbcc7ed8")))
+  (should (equal (secure-hash 'sha3-512 "foobar")
+                 (concat "ff32a30c3af5012ea395827a3e99a13073c3a8d8410"
+                         "a708568ff7e6eb85968fccfebaea039bc21411e9d43"
+                         "fdb9a851b529b9960ffea8679199781b8f45ca85e2")))
   ;; Test that a call to getrandom returns the right format.
   ;; This does not test randomness; it's merely a format check.
   (should (string-match "\\`[0-9a-f]\\{128\\}\\'"
@@ -1098,7 +1429,7 @@
 
 (ert-deftest test-vector-delete ()
   (let ((v1 (make-vector 1000 1)))
-    (should (equal (delete t [nil t]) [nil]))
+    (should (equal (delete t (vector nil t)) [nil]))
     (should (equal (delete 1 v1) (vector)))
     (should (equal (delete 2 v1) v1))))
 
@@ -1479,5 +1810,249 @@
                 :type 'wrong-type-argument)
   (should-error (copy-alist "abc")
                 :type 'wrong-type-argument))
+
+(ert-deftest fns-value<-ordered ()
+  ;; values (X . Y) where X<Y
+  (let* ((big (* 10 most-positive-fixnum))
+         (buf1 (get-buffer-create " *one*"))
+         (buf2 (get-buffer-create " *two*"))
+         (buf3 (get-buffer-create " *three*"))
+         (_ (progn (with-current-buffer buf1 (insert (make-string 20 ?a)))
+                   (with-current-buffer buf2 (insert (make-string 20 ?b)))))
+         (mark1 (set-marker (make-marker) 12 buf1))
+         (mark2 (set-marker (make-marker) 13 buf1))
+         (mark3 (set-marker (make-marker) 12 buf2))
+         (mark4 (set-marker (make-marker) 13 buf2))
+         (proc1 (make-pipe-process :name " *proc one*"))
+         (proc2 (make-pipe-process :name " *proc two*")))
+    (kill-buffer buf3)
+    (unwind-protect
+        (dolist (c
+                 `(
+                   ;; fixnums
+                   (1 . 2)  (-2 . -1) (-2 . 1) (-1 . 2)
+                   ;; bignums
+                   (,big . ,(1+ big)) (,(- big) . ,big)
+                   (,(- -1 big) . ,(- big))
+                   ;; fixnums/bignums
+                   (1 . ,big) (-1 . ,big) (,(- big) . -1) (,(- big) . 1)
+                   ;; floats
+                   (1.5 . 1.6) (-1.3 . -1.2) (-13.0 . 12.0)
+                   ;; floats/fixnums
+                   (1 . 1.1) (1.9 . 2) (-2.0 . 1) (-2 . 1.0)
+                   ;; fixnums that can't be represented as floats
+                   (72057594037927935 . 72057594037927936.0)
+                   (72057594037927936.0 . 72057594037927937)
+                   (-72057594037927936.0 . -72057594037927935)
+                   (-72057594037927937 . -72057594037927936.0)
+                   (2305843009213693951 . 2305843009213693952.0)
+
+                   ;; floats/bignums
+                   (,big . ,(float (* 2 big))) (,(float big) . ,(* 2 big))
+                   ;; symbols
+                   (a . b) (nil . nix) (b . ba) (## . a) (A . a)
+                   (#:a . #:b) (a . #:b) (#:a . b)
+                   ;; strings
+                   ("" . "a") ("a" . "b") ("A" . "a") ("abc" . "abd")
+                   ("b" . "ba")
+                   ;; strings again, but in a context where 3-way comparison
+                   ;; matters
+                   (("" . 2) . ("a" . 1))
+                   (("å" . 2) . ("åü" . 1))
+                   (("a" . 2) . ("aå" . 1))
+                   (("\x80" . 2) . ("\x80å" . 1))
+
+                   ;; lists
+                   ((1 2 3) . (2 3 4)) ((2) . (2 1)) (() . (0))
+                   ((1 2 3) . (1 3)) ((1 2 3) . (1 3 2))
+                   (((b a) (c d) e) . ((b a) (c d) f))
+                   (((b a) (c D) e) . ((b a) (c d) e))
+                   (((b a) (c d () x) e) . ((b a) (c d (1) x) e))
+                   ((1 . 2) . (1 . 3)) ((1 2 . 3) . (1 2 . 4))
+
+                   ;; vectors
+                   ([1 2 3] . [2 3 4]) ([2] . [2 1]) ([] . [0])
+                   ([1 2 3] . [1 3]) ([1 2 3] . [1 3 2])
+                   ([[b a] [c d] e] . [[b a] [c d] f])
+                   ([[b a] [c D] e] . [[b a] [c d] e])
+                   ([[b a] [c d [] x] e] . [[b a] [c d [1] x] e])
+
+                   ;; bool-vectors
+                   (,(bool-vector) . ,(bool-vector nil))
+                   (,(bool-vector nil) . ,(bool-vector t))
+                   (,(bool-vector t nil t nil) . ,(bool-vector t nil t t))
+                   (,(bool-vector t nil t) . ,(bool-vector t nil t nil))
+
+                   ;; records
+                   (#s(a 2 3) . #s(b 3 4)) (#s(b) . #s(b a))
+                   (#s(a 2 3) . #s(a 3)) (#s(a 2 3) . #s(a 3 2))
+                   (#s(#s(b a) #s(c d) e) . #s(#s(b a) #s(c d) f))
+                   (#s(#s(b a) #s(c D) e) . #s(#s(b a) #s(c d) e))
+                   (#s(#s(b a) #s(c d #s(u) x) e)
+                    . #s(#s(b a) #s(c d #s(v) x) e))
+
+                   ;; markers
+                   (,mark1 . ,mark2) (,mark1 . ,mark3) (,mark1 . ,mark4)
+                   (,mark2 . ,mark3) (,mark2 . ,mark4) (,mark3 . ,mark4)
+
+                   ;; buffers
+                   (,buf1 . ,buf2) (,buf3 . ,buf1) (,buf3 . ,buf2)
+
+                   ;; processes
+                   (,proc1 . ,proc2)
+                   ))
+          (let ((x (car c))
+                (y (cdr c)))
+            (should (value< x y))
+            (should-not (value< y x))
+            (should-not (value< x x))
+            (should-not (value< y y))
+            (should (value< (vector x 2) (vector y 1)))
+            (should-not (value< (vector y 1) (vector x 2)))
+            (should (value< (vector x 1) (vector x 2)))
+            (should (value< (vector y 1) (vector y 2)))))
+
+      (delete-process proc2)
+      (delete-process proc1)
+      (kill-buffer buf2)
+      (kill-buffer buf1))))
+
+(ert-deftest fns-value<-unordered ()
+  ;; values (X . Y) where neither X<Y nor Y<X
+
+  (let ((buf1 (get-buffer-create " *one*"))
+        (buf2 (get-buffer-create " *two*")))
+    (kill-buffer buf2)
+    (kill-buffer buf1)
+    (dolist (c `(
+                 ;; numbers
+                 (0 . 0.0) (0 . -0.0) (0.0 . -0.0)
+
+                 (72057594037927936 . 72057594037927936.0)
+                 (1 . 0.0e+NaN)
+
+                 ;; symbols
+                 (a . #:a)
+
+                 ;; (dead) buffers
+                 (,buf1 . ,buf2)
+
+                 ;; unordered types
+                 (,(make-hash-table) . ,(make-hash-table))
+                 (,(obarray-make) . ,(obarray-make))
+                 ;; FIXME: more?
+                 ))
+      (let ((x (car c))
+            (y (cdr c)))
+        (should-not (value< x y))
+        (should-not (value< y x))
+        (should (value< (cons x 1) (cons y 2)))
+        (should-not (value< (cons x 2) (cons y 1)))))))
+
+(ert-deftest fns-value<-type-mismatch ()
+  ;; values of disjoint (incomparable) types
+  (let ((incomparable
+         `( 1 a "a" (a b) [a b] ,(bool-vector nil t) #s(a b)
+            ,(make-char-table 'test)
+            ,(make-hash-table)
+            ,(obarray-make)
+            ;; FIXME: more?
+            )))
+    (let ((tail incomparable))
+      (while tail
+        (let ((x (car tail)))
+          (dolist (y (cdr tail))
+            (should-error (value< x y) :type 'type-mismatch)
+            (should-error (value< y x) :type 'type-mismatch)))
+        (setq tail (cdr tail))))))
+
+(ert-deftest fns-value<-symbol-with-pos ()
+  ;; values (X . Y) where X<Y
+  (let* ((a-sp-1 (position-symbol 'a 1))
+         (a-sp-2 (position-symbol 'a 2))
+         (b-sp-1 (position-symbol 'b 1))
+         (b-sp-2 (position-symbol 'b 2)))
+
+    (dolist (swp '(nil t))
+      (let ((symbols-with-pos-enabled swp))
+        ;; Enabled or not, they compare by name.
+        (dolist (c `((,a-sp-1 . ,b-sp-1) (,a-sp-1 . ,b-sp-2)
+                     (,a-sp-2 . ,b-sp-1) (,a-sp-2 . ,b-sp-2)))
+          (let ((x (car c))
+                (y (cdr c)))
+            (should (value< x y))
+            (should-not (value< y x))
+            (should-not (value< x x))
+            (should-not (value< y y))))
+        (should-not (value< a-sp-1 a-sp-2))
+        (should-not (value< a-sp-2 a-sp-1))))
+
+    ;; When disabled, symbol-with-pos and symbols do not compare.
+    (should-error (value< a-sp-1 'a) :type 'type-mismatch)
+    (should-error (value< 'a a-sp-1) :type 'type-mismatch)
+
+    (let ((symbols-with-pos-enabled t))
+      ;; When enabled, a symbol-with-pos compares as a plain symbol.
+      (dolist (c `((,a-sp-1 . b) (a . ,b-sp-1)))
+        (let ((x (car c))
+              (y (cdr c)))
+          (should (value< x y))
+          (should-not (value< y x))
+          (should-not (value< x x))
+          (should-not (value< y y))))
+      (should-not (value< a-sp-1 'a))
+      (should-not (value< 'a a-sp-1)))))
+
+(ert-deftest fns-value<-circle ()
+  ;; Check that we at least don't hang when comparing two circular lists.
+  (let ((a (number-sequence 1 5))
+        (b (number-sequence 1 5)))
+    (setcdr (last a) (nthcdr 2 a))
+    (setcdr (last b) (nthcdr 2 b))
+    (should-error (value< a b :type 'circular))
+    (should-error (value< b a :type 'circular))))
+
+(ert-deftest fns-value<-bool-vector ()
+  ;; More thorough test of `value<' for bool-vectors.
+  (random "my seed")
+  (dolist (na '(0 1 5 8 9 32 63 64 65 200 1001 1024))
+    (let ((a (make-bool-vector na nil)))
+      (dotimes (i na)
+        (aset a i (zerop (random 2))))
+      (dolist (nb '(0 1 5 8 9 32 63 64 65 200 1001 1024))
+        (when (<= nb na)
+          (let ((b (make-bool-vector nb nil)))
+            (dotimes (i nb)
+              (aset b i (aref a i)))
+            ;; `b' is now a prefix of `a'.
+            (should-not (value< a b))
+            (cond ((= nb na)
+                   (should (equal a b))
+                   (should-not (value< b a)))
+                  (t
+                   (should-not (equal a b))
+                   (should (value< b a))))
+            (unless (zerop nb)
+              ;; Flip random bits in `b' and check how it affects the order.
+              (dotimes (_ 3)
+                (let ((i (random nb)))
+                  (let ((val (aref b i)))
+                    (aset b i (not val))
+                    (should-not (equal a b))
+                    (cond
+                     (val
+                      ;; t -> nil: `b' is now always a proper prefix of `a'.
+                      (should-not (value< a b))
+                      (should (value< b a)))
+                     (t
+                      ;; nil -> t: `a' is now less than `b'.
+                      (should (value< a b))
+                      (should-not (value< b a))))
+                    ;; Undo the flip.
+                    (aset b i val)))))))))))
+
+;; Local Variables:
+;; read-symbol-shorthands: (("ft-" . "fns-tests-"))
+;; End:
 
 ;;; fns-tests.el ends here

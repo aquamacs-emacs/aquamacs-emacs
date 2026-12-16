@@ -1,12 +1,13 @@
 \input texinfo
 @setfilename ../../info/ede.info
 @settitle Emacs Development Environment
+@documentlanguage en
 @include docstyle.texi
 
 @copying
 This file describes EDE, the Emacs Development Environment.
 
-Copyright @copyright{} 1998--2001, 2004--2005, 2008--2024 Free Software
+Copyright @copyright{} 1998--2001, 2004--2005, 2008--2026 Free Software
 Foundation, Inc.
 
 @quotation
@@ -71,13 +72,21 @@ modify this GNU manual.''
 @top EDE
 @comment  node-name,  next,  previous,  up
 
-@ede{} is the Emacs Development Environment: an Emacs extension that
-simplifies building and debugging programs in Emacs.  It attempts to
-emulate a typical IDE (Integrated Development Environment).  @ede{}
+@ede{} (Emacs Development Environment) is an Emacs extension that
+simplifies building and debugging programs in Emacs.  @ede{}
 can manage or create your makefiles and other building environment
 duties, allowing you to concentrate on writing code rather than
 support files.  It aims to make it much easier for new programmers to
 learn and adopt GNU ways of doing things.
+
+In contrast to Emacs's built-in ``project'' support (@pxref{Projects,,,
+emacs, GNU Emacs Manual}), which provides lightweight project management
+features focused on file navigation and search, @ede{} offers a
+structured approach to managing build systems, configuration files, and
+project metadata.  While built-in projects are well-suited to
+general-purpose workflows, @ede{} is useful for projects using tools
+like @samp{make}, @samp{automake}, or @samp{autoconf}, or that involve
+managing multiple targets, include paths, and build configurations.
 
 @ifnottex
 @insertcopying
@@ -1027,13 +1036,13 @@ superclasses, specifically the PROJECT and TARGET@.  All commands in
 target.
 
 All specific projects in @ede{} derive subclasses of the @ede{}
-superclasses.  In this way, specific behaviors such as how a project
-is saved, or how a target is compiled can be customized by a project
-author in detail.  @ede{} communicates to these project objects via an
-API using methods.  The commands you use in @ede{} mode are high-level
+superclasses.  In this way, specific behaviors such as how a project is
+saved, or how a target is compiled can be customized by a project author
+in detail.  @ede{} communicates to these project objects via an API
+using methods.  The commands you use in @ede{} mode are high-level
 functional wrappers over these methods.  @xref{Top,,, eieio, EIEIO
-manual} for details on using @eieio{} to extending classes, and
-writing methods.
+manual}, for details on using @eieio{} to extending classes, and writing
+methods.
 
 If you intend to extend @ede{}, it is most likely that a new target type is
 needed in one of the existing project types.  The rest of this chapter
@@ -1120,7 +1129,7 @@ number.  It also holds a list of @code{ede-target} objects and a list
 of sub projects, or more @code{ede-project} objects.
 
 New project types must subclass @code{ede-project} to add special
-behavior. New project types also need to subclass @code{ede-target} to
+behavior.  New project types also need to subclass @code{ede-target} to
 add specialty behavior.
 
 In this way, the common @ede{} interface is designed to work against

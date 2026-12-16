@@ -1,9 +1,9 @@
 ;;; rng-valid.el --- real-time validation of XML using RELAX NG  -*- lexical-binding:t -*-
 
-;; Copyright (C) 2003, 2007-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2003, 2007-2026 Free Software Foundation, Inc.
 
 ;; Author: James Clark
-;; Keywords: wp, hypermedia, languages, XML, RelaxNG
+;; Keywords: text, hypermedia, languages, XML, RelaxNG
 
 ;; This file is part of GNU Emacs.
 
@@ -444,8 +444,7 @@ The schema is set like `rng-auto-set-schema'."
       (condition-case-unless-debug err
 	  (and (rng-validate-prepare)
 	       (let ((rng-dt-namespace-context-getter '(nxml-ns-get-context)))
-		 (with-silent-modifications
-		   (rng-do-some-validation-1 continue-p-function))))
+		 (rng-do-some-validation-1 continue-p-function)))
 	;; errors signaled from a function run by an idle timer
 	;; are ignored; if we don't catch them, validation
 	;; will get mysteriously stuck at a single place
@@ -546,7 +545,8 @@ Return t if there is work to do, nil otherwise."
 	      ((or (>= pos next-cache-point)
 		   (not continue))
 	       (setq next-cache-point (+ pos rng-state-cache-distance))
-	       (rng-clear-cached-state remove-start pos)
+	       (with-silent-modifications
+		 (rng-clear-cached-state remove-start pos))
 	       (when have-remaining-chars
 		 (rng-cache-state (1- pos)))
 	       (setq remove-start pos)
@@ -585,10 +585,8 @@ Return t if there is work to do, nil otherwise."
 
 (defun rng-cache-state (pos)
   "Save the current state in a text property on the character at pos."
-  (put-text-property pos
-		     (1+ pos)
-		     'rng-state
-		     (rng-get-state)))
+  (with-silent-modifications
+    (put-text-property pos (1+ pos) 'rng-state (rng-get-state))))
 
 (defun rng-state-matches-current (state)
   (and state

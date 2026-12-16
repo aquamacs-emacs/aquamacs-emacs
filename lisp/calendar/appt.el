@@ -1,6 +1,6 @@
 ;;; appt.el --- appointment notification functions  -*- lexical-binding:t -*-
 
-;; Copyright (C) 1989-1990, 1994, 1998, 2001-2024 Free Software
+;; Copyright (C) 1989-1990, 1994, 1998, 2001-2026 Free Software
 ;; Foundation, Inc.
 
 ;; Author: Neil Mager <neilm@juliet.ll.mit.edu>
@@ -81,8 +81,7 @@
 (defcustom appt-message-warning-time 12
   "Default time in minutes before an appointment that the warning begins.
 You probably want to make `appt-display-interval' a factor of this."
-  :type 'integer
-  :group 'appt)
+  :type 'integer)
 
 (defcustom appt-warning-time-regexp "warntime \\([0-9]+\\)"
   "Regexp matching a string giving the warning time for an appointment.
@@ -92,13 +91,11 @@ You may want to put this inside a diary comment (see `diary-comment-start').
 For example, to be warned 30 minutes in advance of an appointment:
    2011/06/01 12:00 Do something ## warntime 30"
   :version "24.1"
-  :type 'regexp
-  :group 'appt)
+  :type 'regexp)
 
 (defcustom appt-audible t
   "Non-nil means beep to indicate appointment."
-  :type 'boolean
-  :group 'appt)
+  :type 'boolean)
 
 ;; TODO - add popup.
 (defcustom appt-display-format 'window
@@ -112,7 +109,6 @@ See also `appt-audible' and `appt-display-mode-line'."
           (const :tag "Separate window" window)
           (const :tag "Echo-area" echo)
           (const :tag "No visible display" nil))
-  :group 'appt
   :version "24.1") ; no longer inherit from deleted obsolete variables
 
 (defcustom appt-display-mode-line t
@@ -120,21 +116,18 @@ See also `appt-audible' and `appt-display-mode-line'."
 This is in addition to any other display of appointment messages.
 The mode line updates every minute, independent of the value of
 `appt-display-interval'."
-  :type 'boolean
-  :group 'appt)
+  :type 'boolean)
 
 (defcustom appt-display-duration 10
   "The number of seconds an appointment message is displayed.
 Only relevant if reminders are to be displayed in their own window."
-  :type 'integer
-  :group 'appt)
+  :type 'integer)
 
 (defcustom appt-display-diary t
   "Non-nil displays the diary when the appointment list is first initialized.
 This occurs when this package is first activated, and then at
 midnight when the appointment list updates."
-  :type 'boolean
-  :group 'appt)
+  :type 'boolean)
 
 (defcustom appt-display-interval 3
   "Interval in minutes at which to display appointment reminders.
@@ -146,8 +139,7 @@ a final message displayed precisely when the appointment is due.
 Note that this variable controls the interval at which
 `appt-display-message' is called.  The mode line display (if active)
 always updates every minute."
-  :type 'integer
-  :group 'appt)
+  :type 'integer)
 
 (defcustom appt-disp-window-function #'appt-disp-window
   "Function called to display appointment window.
@@ -156,15 +148,19 @@ It should take three string arguments: the number of minutes till
 the appointment, the current time, and the text of the appointment.
 Each argument may also be a list, if multiple appointments are
 relevant at any one time."
-  :type 'function
-  :group 'appt)
+  :type 'function)
 
 (defcustom appt-delete-window-function #'appt-delete-window
   "Function called to remove appointment window and buffer.
 Only relevant if reminders are being displayed in a window."
-  :type 'function
-  :group 'appt)
+  :type 'function)
 
+(defface appt-notification
+  '((t :inherit mode-line-emphasis))
+  "Face for appointment notification on the modeline.
+Shown when `appt-display-mode-line' is non-nil."
+  :group 'mode-line-faces
+  :version "30.1")
 
 ;;; Internal variables below this point.
 
@@ -236,7 +232,7 @@ also calls `beep' for an audible reminder."
                         time string)
              (wrong-type-argument
               (if (not (listp mins))
-                  (signal (car err) (cdr err))
+                  (signal err)
                 (message "Argtype error in `appt-disp-window-function' - \
 update it for multiple appts?")
                 ;; Fallback to just displaying the first appt, as we used to.
@@ -406,10 +402,10 @@ displayed in a window:
                          (appt-mode-line (mapcar #'number-to-string
                                                  min-list)
                                          t)
-                         'face 'mode-line-emphasis)
+                         'face 'appt-notification)
                         " ")))
         ;; Reset count to 0 in case we display another appt on the next cycle.
-        (setq appt-display-count (if (eq '(0) min-list) 0
+        (setq appt-display-count (if (equal '(0) min-list) 0
                                    (1+ prev-appt-display-count))))
       ;; If we have changed the mode line string, redisplay all mode lines.
       (and appt-display-mode-line
@@ -453,8 +449,7 @@ separate appointment."
     ;; It repeatedly reminds you of the date?
     ;; It would make more sense if it was eg the time of the appointment.
     ;; Let's allow it to be a list or not independent of the other elements.
-    (or (listp new-time)
-        (setq new-time (list new-time)))
+    (setq new-time (ensure-list new-time))
     ;; FIXME Link to diary entry?
     (calendar-set-mode-line
      (format " %s. %s" (appt-mode-line min-to-app)
@@ -597,7 +592,7 @@ Any appointments made with `appt-add' are not affected by this function."
                    (not (eq diary-number-of-entries 1))
                    (not (memq (car (last diary-list-entries-hook))
                               '(diary-sort-entries sort-diary-entries)))
-                   (setq entry-list (sort entry-list 'diary-entry-compare)))
+                   (setq entry-list (sort entry-list #'diary-entry-compare)))
               ;; Skip diary entries for dates before today.
               (while (and entry-list
                           (calendar-date-compare
@@ -707,7 +702,7 @@ ARG is positive, otherwise off."
                         (not appt-active)))
     (remove-hook 'write-file-functions #'appt-update-list)
     (or global-mode-string (setq global-mode-string '("")))
-    (delq 'appt-mode-string global-mode-string)
+    (setq global-mode-string (delq 'appt-mode-string global-mode-string))
     (when appt-timer
       (cancel-timer appt-timer)
       (setq appt-timer nil))

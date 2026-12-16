@@ -499,7 +499,7 @@
   (let ((labelfn-base (lambda (_item _indent) (insert "foo")))
         (spy-count 0)
         (condition (lambda (_item _indent) nil)))
-    (cl-letf (((symbol-function 'hierarchy-labelfn-button) (lambda (_labelfn _actionfn) (lambda (_item _indent) (cl-incf spy-count)))))
+    (cl-letf (((symbol-function 'hierarchy-labelfn-button) (lambda (_labelfn _actionfn) (lambda (_item _indent) (incf spy-count)))))
       (funcall (hierarchy-labelfn-button-if labelfn-base condition #'identity) nil nil)
       (should (equal spy-count 0)))))
 
@@ -507,7 +507,7 @@
   (let ((labelfn-base (lambda (_item _indent) (insert "foo")))
         (spy-count 0)
         (condition (lambda (_item _indent) t)))
-    (cl-letf (((symbol-function 'hierarchy-labelfn-button) (lambda (_labelfn _actionfn) (lambda (_item _indent) (cl-incf spy-count)))))
+    (cl-letf (((symbol-function 'hierarchy-labelfn-button) (lambda (_labelfn _actionfn) (lambda (_item _indent) (incf spy-count)))))
       (funcall (hierarchy-labelfn-button-if labelfn-base condition #'identity) nil nil)
       (should (equal spy-count 1)))))
 
@@ -570,8 +570,9 @@ should fail as this function will crash."
 
 (defun hierarchy-examples-delayed--childrenfn (hier-elem)
   "Return the children of HIER-ELEM.
-Basially, feed the number, minus 1, to `hierarchy-examples-delayed--find-number'
-and then create a list of the number plus 0.0–0.9."
+Basically, feed the number, minus 1, to
+`hierarchy-examples-delayed--find-number' and then create a list of the
+number plus 0.0–0.9."
 
   (when (> hier-elem 1)
     (let ((next (hierarchy-examples-delayed--find-number (1- hier-elem))))

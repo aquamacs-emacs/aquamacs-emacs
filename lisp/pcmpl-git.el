@@ -1,6 +1,6 @@
 ;;; pcmpl-git.el --- Completions for Git -*- lexical-binding: t -*-
 
-;; Copyright (C) 2022-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2022-2026 Free Software Foundation, Inc.
 
 ;; Package: pcomplete
 
@@ -39,10 +39,10 @@
 (defun pcmpl-git--tracked-file-predicate (&rest args)
   "Return a predicate function determining the Git status of a file.
 Files listed by `git ls-files ARGS' satisfy the predicate."
-  (when-let ((files (mapcar #'expand-file-name
-                            (ignore-errors
-                              (apply #'process-lines
-                                     vc-git-program "ls-files" args)))))
+  (when-let* ((files (mapcar #'expand-file-name
+                             (ignore-errors
+                               (apply #'process-lines
+                                      vc-git-program "ls-files" args)))))
     (lambda (file)
       (setq file (expand-file-name file))
       (if (string-suffix-p "/" file)
@@ -82,13 +82,23 @@ Files listed by `git ls-files ARGS' satisfy the predicate."
                   (pcomplete-from-help `(,vc-git-program "help" ,subcmd)
                                        :argument
                                        "-+\\(?:\\[no-\\]\\)?[a-z-]+=?"))))
+               ;; Complete modified tracked files and untracked files and
+               ;; ignored files if -f or --force is specified.
+               ("add"
+                (pcomplete-here
+                 (pcomplete-entries
+                  nil
+                  (let ((flags (list "-o" "-m")))
+                    (unless (or (member "-f" pcomplete-args) (member "--force" pcomplete-args))
+                      (push "--exclude-standard" flags))
+                    (apply #'pcmpl-git--tracked-file-predicate flags)))))
                ;; Complete modified tracked files
-               ((or "add" "commit" "restore")
+               ((or "commit" "restore")
                 (pcomplete-here
                  (pcomplete-entries
                   nil (pcmpl-git--tracked-file-predicate "-m"))))
                ;; Complete all tracked files
-               ((or "mv" "rm" "grep" "status")
+               ((or "mv" "rm" "grep" "status" "blame")
                 (pcomplete-here
                  (pcomplete-entries nil (pcmpl-git--tracked-file-predicate))))
                ;; Complete revisions
@@ -104,7 +114,10 @@ Files listed by `git ls-files ARGS' satisfy the predicate."
                ;; Complete remotes and their revisions
                ((or "fetch" "pull" "push")
                 (pcomplete-here (process-lines vc-git-program "remote"))
-                (pcomplete-here (pcmpl-git--remote-refs (pcomplete-arg 1)))))))))
+                (pcomplete-here (pcmpl-git--remote-refs (pcomplete-arg 1))))
+               ;; Complete all files
+               ((or "apply" "am")
+                (pcomplete-here (pcomplete-entries))))))))
 
 (provide 'pcmpl-git)
 ;;; pcmpl-git.el ends here

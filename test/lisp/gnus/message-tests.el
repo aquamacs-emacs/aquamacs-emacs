@@ -1,6 +1,6 @@
 ;;; message-tests.el --- Tests for message-mode  -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2015-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2015-2026 Free Software Foundation, Inc.
 
 ;; Author: João Távora <joaotavora@gmail.com>
 
@@ -178,6 +178,31 @@ Hello.
       ;; That this isn't so is probably a bug from 1997.
       ;; (should-error (re-search-forward "Cc:"))
       )))
+
+(ert-deftest message-default-buffer-type ()
+  (let ((buf (get-buffer-create (md5 (current-time-string)) 'inhibit)))
+    (unwind-protect
+        (ert-with-test-buffer (:name "message")
+          (insert "From: dang@gnus.org
+To: user1
+--text follows this line--
+")
+          ;; Any mode.
+          (save-excursion
+            (ert-simulate-keys (concat (buffer-name buf) "\r\r\r\r")
+              (call-interactively 'mml-attach-buffer)))
+          (save-excursion
+            (should (re-search-forward "type=\"text/plain\"" nil 'noerror)))
+          ;; Diff mode.
+          (with-current-buffer buf (diff-mode))
+          (save-excursion
+            (ert-simulate-keys (concat (buffer-name buf) "\r\r\r\r")
+              (call-interactively 'mml-attach-buffer)))
+          (save-excursion
+            (should (re-search-forward "type=\"text/x-patch\"" nil 'noerror))))
+      ;; Cleanup.
+      (kill-buffer buf)
+      (ert-kill-all-test-buffers))))
 
 (provide 'message-mode-tests)
 

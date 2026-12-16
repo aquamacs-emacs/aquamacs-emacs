@@ -1,6 +1,6 @@
 ;;; gnus-uu.el --- extract (uu)encoded files in Gnus  -*- lexical-binding: t; -*-
 
-;; Copyright (C) 1985-1987, 1993-1998, 2000-2024 Free Software
+;; Copyright (C) 1985-1987, 1993-1998, 2000-2026 Free Software
 ;; Foundation, Inc.
 
 ;; Author: Lars Magne Ingebrigtsen <larsi@gnus.org>
@@ -25,8 +25,6 @@
 ;;; Commentary:
 
 ;;; Code:
-
-(eval-when-compile (require 'cl-lib))
 
 (require 'gnus)
 (require 'gnus-art)
@@ -1371,8 +1369,7 @@ When called interactively, prompt for REGEXP."
 	  ;; Allow user-defined functions to be run on this file.
 	  (when gnus-uu-grabbed-file-functions
 	    (let ((funcs gnus-uu-grabbed-file-functions))
-	      (unless (listp funcs)
-		(setq funcs (list funcs)))
+              (setq funcs (ensure-list funcs))
 	      (while funcs
 		(funcall (pop funcs) result-file))))
 	  (setq result-file nil)
@@ -2059,7 +2056,7 @@ If no file has been included, the user will be asked for a file."
       (setq length (count-lines (point-min) (point-max)))
       (setq parts (/ length gnus-uu-post-length))
       (unless (< (% length gnus-uu-post-length) 4)
-	(cl-incf parts)))
+        (incf parts)))
 
     (when gnus-uu-post-separate-description
       (forward-line -1))
@@ -2099,7 +2096,7 @@ If no file has been included, the user will be asked for a file."
 		 (make-string minlen ?-)
 		 file-name i parts
 		 (make-string
-		  (if (= 0 (% whole-len 2)) (1- minlen) minlen) ?-)))
+		  (if (evenp whole-len) (1- minlen) minlen) ?-)))
 
 	(goto-char (point-min))
 	(when (re-search-forward "^Subject: " nil t)
@@ -2118,7 +2115,7 @@ If no file has been included, the user will be asked for a file."
 	(insert-buffer-substring uubuf beg end)
 	(insert beg-line "\n")
 	(setq beg end)
-	(cl-incf i)
+        (incf i)
 	(goto-char (point-min))
 	(re-search-forward
 	 (concat "^" (regexp-quote mail-header-separator) "$") nil t)

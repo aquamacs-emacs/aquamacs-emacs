@@ -1,6 +1,6 @@
 ;;; ucs-normalize-tests.el --- tests for international/ucs-normalize.el -*- lexical-binding: t -*-
 
-;; Copyright (C) 2002-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2002-2026 Free Software Foundation, Inc.
 
 ;; This file is part of GNU Emacs.
 
@@ -219,8 +219,8 @@ Must be called with `ucs-normalize-tests--norm-buf' as current buffer."
 
 (ert-deftest ucs-normalize-part1 ()
   :tags '(:expensive-test)
-  (skip-unless (not (or (getenv "EMACS_HYDRA_CI")
-                        (getenv "EMACS_EMBA_CI")))) ; SLOW ~ 1800s
+  (skip-when (or (getenv "EMACS_HYDRA_CI")
+                 (getenv "EMACS_EMBA_CI"))) ; SLOW ~ 1800s
   ;; This takes a long time, so make sure we're compiled.
   (dolist (fun '(ucs-normalize-tests--part1-rule2
                  ucs-normalize-tests--rule1-failing-for-partX
@@ -247,20 +247,23 @@ Must be called with `ucs-normalize-tests--norm-buf' as current buffer."
     ucs-normalize-tests--failing-lines-part1)))
 
 (defconst ucs-normalize-tests--failing-lines-part2
-  (list 17789 17790 17801 17802 17807 17808 17811 17812
-        17815 17816 17821 17822 17829 17830 17907 17908
-        18023 18024 18049 18050 18055 18056 18459 18460
-        18605 18606 18617 18618 18621 18622 18625 18626
-        18627 18628 18631 18632 18633 18634 18663 18664
-        18669 18670 18673 18674 18679 18680 18685 18686
-        18691 18692 18695 18697 18699 18701 18703 18704
-        18705 18707 18709 18711 18713 18715 18717 18719
-        18721 18723 18725 18727 18729 18731 18733 18735
-        18737 18739 18740 18741 18742 18743 18889 18891
-        18893 18895 18897 18899 18901 18903 18905 18907
-        18909 18911 18913 18914 18915 18916 18917 18919
-        18921 18923 18925 18927 18929 18931 18933 18935
-        18937 18939 18941 18943 18945 18947 18948))
+  (list 17868 17869 17880 17881 17886 17887 17890 17891
+        17894 17895 17900 17901 17908 17909 17986 17987
+        18102 18104 18106 18108 18110 18112 18114 18116
+        18118 18120 18122 18124 18126 18128 18130 18132
+        18134 18136 18138 18140 18142 18144 18146 18148
+        18150 18152 18154 18156 18157 18182 18183 18188
+        18189 18592 18593 18704 18706 18752 18753 18764
+        18765 18768 18769 18772 18773 18774 18775 18778
+        18779 18780 18781 18816 18817 18822 18823 18826
+        18827 18832 18833 18838 18839 18844 18845 18848
+        18850 18852 18854 18856 18857 18858 18860 18862
+        18864 18866 18894 18895 18896 18897 18898 19044
+        19046 19048 19050 19052 19054 19056 19058 19060
+        19062 19064 19066 19068 19069 19070 19071 19072
+        19074 19076 19078 19080 19082 19084 19086 19088
+        19090 19092 19094 19096 19098 19100 19102 19104
+        19106 19108 19110 19112 19114 19116 19117))
 
 (ert-deftest ucs-normalize-part2 ()
   :tags '(:expensive-test)

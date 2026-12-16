@@ -1,6 +1,6 @@
 ;;; pgtk-dnd.el --- drag and drop support for GDK -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2022-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2022-2026 Free Software Foundation, Inc.
 
 ;; Maintainer: emacs-devel@gnu.org
 ;; Keywords: window, drag, drop
@@ -55,15 +55,15 @@ The default value for this variable is `pgtk-dnd-default-test-function'."
   :group 'pgtk)
 
 (defcustom pgtk-dnd-types-alist
-  `((,(purecopy "text/uri-list") . pgtk-dnd-handle-uri-list)
-    (,(purecopy "FILE_NAME") . pgtk-dnd-handle-file-name)
-    (,(purecopy "UTF8_STRING") . pgtk-dnd-insert-utf8-text)
-    (,(purecopy "text/plain;charset=UTF-8") . pgtk-dnd-insert-utf8-text)
-    (,(purecopy "text/plain;charset=utf-8") . pgtk-dnd-insert-utf8-text)
-    (,(purecopy "text/plain") . dnd-insert-text)
-    (,(purecopy "COMPOUND_TEXT") . pgtk-dnd-insert-ctext)
-    (,(purecopy "STRING") . dnd-insert-text)
-    (,(purecopy "TEXT")   . dnd-insert-text))
+  `(("text/uri-list" . pgtk-dnd-handle-uri-list)
+    ("FILE_NAME" . pgtk-dnd-handle-file-name)
+    ("UTF8_STRING" . pgtk-dnd-insert-utf8-text)
+    ("text/plain;charset=UTF-8" . pgtk-dnd-insert-utf8-text)
+    ("text/plain;charset=utf-8" . pgtk-dnd-insert-utf8-text)
+    ("text/plain" . dnd-insert-text)
+    ("COMPOUND_TEXT" . pgtk-dnd-insert-ctext)
+    ("STRING" . dnd-insert-text)
+    ("TEXT"   . dnd-insert-text))
   "Which function to call to handle a drop of that type.
 If the type for the drop is not present, or the function is nil,
 the drop is rejected.  The function takes three arguments, WINDOW, ACTION
@@ -77,15 +77,15 @@ if drop is successful, nil if not."
   :group 'pgtk)
 
 (defcustom pgtk-dnd-known-types
-  (mapcar 'purecopy '("text/uri-list"
-                      "FILE_NAME"
-                      "UTF8_STRING"
-                      "text/plain;charset=UTF-8"
-                      "text/plain;charset=utf-8"
-                      "text/plain"
-                      "COMPOUND_TEXT"
-                      "STRING"
-                      "TEXT"))
+  '("text/uri-list"
+    "FILE_NAME"
+    "UTF8_STRING"
+    "text/plain;charset=UTF-8"
+    "text/plain;charset=utf-8"
+    "text/plain"
+    "COMPOUND_TEXT"
+    "STRING"
+    "TEXT")
   "The types accepted by default for dropped data.
 The types are chosen in the order they appear in the list."
   :version "22.1"
@@ -238,10 +238,9 @@ WINDOW is the window where the drop happened.
 STRING is the uri-list as a string.  The URIs are separated by \\r\\n."
   (let ((uri-list (split-string string "[\0\r\n]" t))
 	retval)
-    (dolist (bf uri-list)
-      ;; If one URL is handled, treat as if the whole drop succeeded.
-      (let ((did-action (dnd-handle-one-url window action bf)))
-	(when did-action (setq retval did-action))))
+    (let ((did-action (dnd-handle-multiple-urls window uri-list
+                                                action)))
+      (when did-action (setq retval did-action)))
     retval))
 
 (defun pgtk-dnd-handle-file-name (window action string)
@@ -252,16 +251,21 @@ STRING is the file names as a string, separated by nulls."
 	(coding (or file-name-coding-system
 		    default-file-name-coding-system))
 	retval)
-    (dolist (bf uri-list)
-      ;; If one URL is handled, treat as if the whole drop succeeded.
-      (if coding (setq bf (encode-coding-string bf coding)))
-      (let* ((file-uri (concat "file://"
-			       (mapconcat 'url-hexify-string
-					  (split-string bf "/") "/")))
-	     (did-action (dnd-handle-one-url window action file-uri)))
-	(when did-action (setq retval did-action))))
+    (let ((did-action
+           (dnd-handle-multiple-urls
+            window (mapcar
+                    (lambda (item)
+                      (when coding
+                        (setq item (encode-coding-string item
+                                                         coding)))
+                      (concat "file://"
+                              (mapconcat 'url-hexify-string
+                                         (split-string item "/")
+                                         "/")))
+                    uri-list)
+            action)))
+      (when did-action (setq retval did-action)))
     retval))
-
 
 (defun pgtk-dnd-choose-type (types &optional known-types)
   "Choose which type we want to receive for the drop.

@@ -1,9 +1,8 @@
 ;;; newst-backend.el --- Retrieval backend for newsticker  -*- lexical-binding:t -*-
 
-;; Copyright (C) 2003-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2003-2026 Free Software Foundation, Inc.
 
 ;; Author:      Ulf Jasper <ulf.jasper@web.de>
-;; Filename:    newst-backend.el
 ;; URL:         https://www.nongnu.org/newsticker
 ;; Keywords:    News, RSS, Atom
 ;; Package:     newsticker
@@ -81,15 +80,15 @@ considered to be running if the newsticker timer list is not empty."
     ("The Register"
      "https://www.theregister.co.uk/headlines.rss")
     ("slashdot"
-     "http://rss.slashdot.org/Slashdot/slashdot"
+     "https://rss.slashdot.org/Slashdot/slashdot"
      nil
      3600)                        ;/. will ban you if under 3600 seconds!
     ("Wired News"
      "https://www.wired.com/feed/rss")
     ("Heise News (german)"
-     "http://www.heise.de/newsticker/heise.rdf")
+     "https://www.heise.de/newsticker/heise.rdf")
     ("Tagesschau (german)"
-     "http://www.tagesschau.de/newsticker.rdf"
+     "https://www.tagesschau.de/newsticker.rdf"
      nil
      1800))
   "Default URL list in raw form.
@@ -221,7 +220,7 @@ which apply for this feed only, overriding the value of
 (defcustom newsticker-retrieval-method
   'intern
   "Method for retrieving news from the web, either `intern' or `extern'.
-Default value `intern' uses Emacs' built-in asynchronous download
+Default value `intern' uses Emacs's built-in asynchronous download
 capabilities (`url-retrieve').  If set to `extern' the external
 program wget is used, see `newsticker-wget-name'."
   :type '(choice :tag "Method"
@@ -618,13 +617,13 @@ If URL is nil it is searched at point."
                    (end-of-line)
                    (and
                     (re-search-backward
-                     "http://"
+                     (rx "http" (? "s") "://")
                      (if (> (point) (+ (point-min) 100))
                          (- (point) 100)
                        (point-min))
                      t)
                     (re-search-forward
-                     "http://[-a-zA-Z0-9&/_.]*"
+                     (rx "http" (? "s") "://" (zero-or-more (any "-a-zA-Z0-9&/_.")))
                      (if (< (point) (- (point-max) 200))
                          (+ (point) 200)
                        (point-max))
@@ -1108,12 +1107,22 @@ same as in `newsticker--parse-atom-1.0'."
                       (xml-node-children node))))
     (or new-item new-feed)))
 
+(defun newsticker--parse-text-container (node)
+  "Handle content according to ``type'' attribute."
+  (let ((content (car (xml-node-children node)))
+        (type (xml-get-attribute node 'type)))
+    (if (string= "xhtml" type)
+        ;; xhtml: reverse-parse xml nodes back to string
+        (newsticker--unxml content)
+      ;; plain text (default) or entity-escaped html: return as-is
+      content)))
+
 (defun newsticker--unxml (node)
   "Reverse parsing of an xml string.
 Restore an xml-string from a an xml NODE that was returned by xml-parse..."
-  (if (or (not node) (stringp node))
-      node
-    (newsticker--unxml-node node)))
+  (cond ((not node) node)
+        ((stringp node) (xml-escape-string node))
+        (t (newsticker--unxml-node node))))
 
 (defun newsticker--unxml-node (node)
   "Actually restore xml-string of an xml NODE."
@@ -1160,23 +1169,14 @@ URL `http://www.atompub.org/2005/08/17/draft-ietf-atompub-format-11.html'"
                     name time (xml-get-children topnode 'entry)
                     ;; title-fn
                     (lambda (node)
-                      (car (xml-node-children
-                            (car (xml-get-children node 'title)))))
+                      (newsticker--parse-text-container
+                       (car (xml-get-children node 'title))))
                     ;; desc-fn
                     (lambda (node)
-                      ;; unxml the content or the summary node. Atom
-                      ;; allows for integrating (x)html into the atom
-                      ;; structure but we need the raw html string.
-                      ;; e.g. https://www.heise.de/open/news/news-atom.xml
-                      ;; http://feeds.feedburner.com/ru_nix_blogs
-                      (or (newsticker--unxml
-                           (car (xml-node-children
-                                 (car (xml-get-children node 'content)))))
-                          (newsticker--unxml
-                           (car (xml-node-children
-                                 (car (xml-get-children node 'summary)))))
-                          (car (xml-node-children
-                                (car (xml-get-children node 'summary))))))
+                      (or (newsticker--parse-text-container
+                           (car (xml-get-children node 'content)))
+                          (newsticker--parse-text-container
+                           (car (xml-get-children node 'summary)))))
                     ;; link-fn
                     (lambda (node)
                       (xml-get-attribute
@@ -1302,7 +1302,7 @@ For the RSS 0.92 specification see URL `http://backend.userland.com/rss092'."
 Return value as well as arguments NAME, TIME, and TOPNODE are the
 same as in `newsticker--parse-atom-1.0'.
 
-For the RSS 1.0 specification see URL `http://web.resource.org/rss/1.0/spec'."
+For the RSS 1.0 specification see URL `https://web.resource.org/rss/1.0/spec'."
   (newsticker--debug-msg "Parsing RSS 1.0 feed %s" name)
   (let* ((channelnode (car (xml-get-children topnode 'channel)))
          is-new-feed has-new-items)
@@ -1361,7 +1361,7 @@ For the RSS 1.0 specification see URL `http://web.resource.org/rss/1.0/spec'."
 Return value as well as arguments NAME, TIME, and TOPNODE are the
 same as in `newsticker--parse-atom-1.0'.
 
-For the RSS 2.0 specification see URL `http://blogs.law.harvard.edu/tech/rss'."
+For the RSS 2.0 specification see URL `https://cyber.harvard.edu/rss/'."
   (newsticker--debug-msg "Parsing RSS 2.0 feed %s" name)
   (let* ((channelnode (car (xml-get-children topnode 'channel)))
          is-new-feed has-new-items)
@@ -1623,7 +1623,7 @@ Sat, 07 Sep 2002 00:00:01 GMT
               ":\\([0-9]\\{2\\}\\)"
               ;; second
               "\\(:\\([0-9]\\{2\\}\\)\\)?"
-              ;; zone -- fixme
+              ;; zone
               "\\(\\s-+\\("
               "UT\\|GMT\\|EST\\|EDT\\|CST\\|CDT\\|MST\\|MDT\\|PST\\|PDT"
               "\\|\\([-+]\\)\\([0-9]\\{2\\}\\)\\([0-9]\\{2\\}\\)"
@@ -1642,16 +1642,26 @@ Sat, 07 Sep 2002 00:00:01 GMT
               (offset-hour (read (or (match-string 14 rfc822-string)
                                      "0")))
               (offset-minute (read (or (match-string 15 rfc822-string)
-                                       "0")))
-              ;;FIXME
-              )
+                                       "0"))))
           (when zone
             (cond ((string= sign "+")
                    (setq hour (- hour offset-hour))
                    (setq minute (- minute offset-minute)))
                   ((string= sign "-")
                    (setq hour (+ hour offset-hour))
-                   (setq minute (+ minute offset-minute)))))
+                   (setq minute (+ minute offset-minute)))
+                  ((or (string= zone "UT") (string= zone "GMT"))
+                   nil)
+                  ((string= zone "EDT")
+                   (setq hour (+ hour 4)))
+                  ((or (string= zone "EST") (string= zone "CDT"))
+                   (setq hour (+ hour 5)))
+                  ((or (string= zone "CST") (string= zone "MDT"))
+                   (setq hour (+ hour 6)))
+                  ((or (string= zone "MST") (string= zone "PDT"))
+                   (setq hour (+ hour 7)))
+                  ((string= zone "PST")
+                   (setq hour (+ hour 8)))))
           (condition-case error-data
               (let ((i 1))
                 (dolist (m '("Jan" "Feb" "Mar" "Apr" "May" "Jun" "Jul" "Aug"
@@ -1665,15 +1675,6 @@ Sat, 07 Sep 2002 00:00:01 GMT
                       (car error-data) (cdr error-data))
              nil))))
     nil))
-
-;; FIXME: Can this be replaced by seq-intersection?
-(defun newsticker--lists-intersect-p (list1 list2)
-  "Return t if LIST1 and LIST2 share elements."
-  (let ((result nil))
-    (dolist (elt list1)
-      (if (memq elt list2)
-          (setq result t)))
-    result))
 
 (defun newsticker--update-process-ids ()
   "Update list of ids of active newsticker processes.

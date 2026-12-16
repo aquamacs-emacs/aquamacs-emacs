@@ -1,6 +1,6 @@
 @c -*- coding: utf-8 -*-
 @c This is part of the Emacs manual.
-@c Copyright (C) 1985--1987, 1993--1995, 1997, 2000--2024 Free Software
+@c Copyright (C) 1985--1987, 1993--1995, 1997, 2000--2026 Free Software
 @c Foundation, Inc.
 @c See file emacs.texi for copying conditions.
 @node Text
@@ -252,6 +252,10 @@ value of @code{sentence-end-double-space}.
   Some languages, such as Thai, do not use periods to indicate the end
 of a sentence.  Set the variable @code{sentence-end-without-period} to
 @code{t} in such cases.
+
+  Even though the above mentioned sentence movement commands are based
+on human languages, other Emacs modes can set these command to get
+similar functionality (@pxref{Moving by Sentences}).
 
 @node Paragraphs
 @section Paragraphs
@@ -569,9 +573,11 @@ Fill current paragraph (@code{fill-paragraph}).
 @item C-x f
 Set the fill column (@code{set-fill-column}).
 @item M-x fill-region
-Fill each paragraph in the region (@code{fill-region}).
+Fill each paragraph in the region.
 @item M-x fill-region-as-paragraph
 Fill the region, considering it as one paragraph.
+@item M-x unfill-paragraph
+Unfill current paragraph.
 @item M-x center-line
 Center a line.
 @end table
@@ -596,12 +602,15 @@ can also call @kbd{M-x fill-region} to specifically fill the text in
 the region.
 
 @findex fill-region-as-paragraph
+@vindex fill-region-as-paragraph-function
   @kbd{M-q} and @code{fill-region} use the usual Emacs criteria for
 finding paragraph boundaries (@pxref{Paragraphs}).  For more control,
-you can use @kbd{M-x fill-region-as-paragraph}, which refills
-everything between point and mark as a single paragraph.  This command
-deletes any blank lines within the region, so separate blocks of text
-end up combined into one block.
+you can use @kbd{M-x fill-region-as-paragraph}, which refills everything
+between point and mark as a single paragraph.  The behavior of this
+command is controlled by the variable
+@code{fill-region-as-paragraph-function}.  By default, it deletes any
+blank lines within the region, so separate blocks of text end up
+combined into one block.
 
 @cindex justification
   A numeric argument to @kbd{M-q} tells it to @dfn{justify} the text
@@ -625,6 +634,18 @@ that column on a graphical display depends on the font being used.  In
 particular, using variable-pitch fonts will cause the
 @code{fill-column} occupy different horizontal positions on display in
 different lines.
+
+@cindex unfilling
+@findex unfill-paragraph
+  The command @kbd{M-x unfill-paragraph} is the inverse of @kbd{M-q}.
+It joins up the lines of the current paragraph.  Using this command is
+like starting on the last line of the paragraph and repeatedly typing
+@kbd{M-^} (@pxref{Indentation Commands}) until all the lines are joined.
+With a numeric prefix argument, apply the operation to that many
+paragraphs.  For example, with a numeric prefix argument of 2, join all
+the lines in this paragraph and all the lines in the next paragraph, but
+preserve the separation of the two paragraphs.  When there is no prefix
+argument, it acts on an active region just like @kbd{M-q}.
 
 @cindex centering
 @findex center-line
@@ -695,8 +716,9 @@ a new paragraph.
   To specify a fill prefix for the current buffer, move to a line that
 starts with the desired prefix, put point at the end of the prefix,
 and type @w{@kbd{C-x .}}@: (@code{set-fill-prefix}).  (That's a period
-after the @kbd{C-x}.)  To turn off the fill prefix, specify an empty
-prefix: type @w{@kbd{C-x .}}@: with point at the beginning of a line.
+after the @kbd{C-x}.)  To turn off the fill prefix, either type
+@w{@kbd{C-u C-x .}}@: or specify an empty prefix: type @w{@kbd{C-x .}}@:
+with point at the beginning of a line.
 
   When a fill prefix is in effect, the fill commands remove the fill
 prefix from each line of the paragraph before filling, and insert it
@@ -947,12 +969,15 @@ situations where you shouldn't change the major mode---in mail
 composition, for instance.
 
 @kindex M-TAB @r{(Text mode)}
-  Text mode binds @kbd{M-@key{TAB}} to @code{ispell-complete-word}.
-This command performs completion of the partial word in the buffer
-before point, using the spelling dictionary as the space of possible
-words.  @xref{Spelling}.  If your window manager defines
-@kbd{M-@key{TAB}} to switch windows, you can type @kbd{@key{ESC}
-@key{TAB}} or @kbd{C-M-i} instead.
+@findex completion-at-point@r{, in Text Mode}
+@vindex text-mode-ispell-word-completion
+  The command @kbd{M-@key{TAB}} (@code{completion-at-point}) performs
+completion of the partial word in the buffer before point, using the
+spelling dictionary as the space of possible words by default.
+@xref{Spelling}.  If your window manager defines @kbd{M-@key{TAB}} to
+switch windows, you can type @kbd{@key{ESC} @key{TAB}} or @kbd{C-M-i}
+instead.  To disable this completion, customize the variable
+@code{text-mode-ispell-word-completion} to the @code{nil} value.
 
 @vindex text-mode-hook
   Entering Text mode runs the mode hook @code{text-mode-hook}
@@ -1101,6 +1126,12 @@ so that Outline mode will know that sections are contained in
 chapters.  This works as long as no other command starts with
 @samp{@@chap}.
 
+@vindex outline-search-function
+  Instead of setting the variable @code{outline-regexp}, you can set
+the variable @code{outline-search-function} to a function that
+matches the current heading and searches for the next one
+(@pxref{Outline Minor Mode,,,elisp, the Emacs Lisp Reference Manual}).
+
 @vindex outline-level
   You can explicitly specify a rule for calculating the level of a
 heading line by setting the variable @code{outline-level}.  The value
@@ -1195,6 +1226,12 @@ Hide everything except the top @var{n} levels of heading lines
 Hide everything except for the heading or body that point is in, plus
 the headings leading up from there to the top level of the outline
 (@code{outline-hide-other}).
+@item C-c / h @var{regexp} @key{RET}
+Hide bodies of headings that match @var{regexp}
+(@code{outline-hide-by-heading-regexp}).
+@item C-c / s @var{regexp} @key{RET}
+Show bodies of headings that match @var{regexp}
+(@code{outline-show-by-heading-regexp}).
 @end table
 
 @findex outline-hide-entry
@@ -1239,6 +1276,16 @@ everything except the entry that point is in, plus its parents (the
 headers leading up from there to top level in the outline) and the top
 level headings.  It also reveals body lines preceding the first
 heading in the buffer.
+
+@findex outline-hide-by-heading-regexp
+@findex outline-show-by-heading-regexp
+@kindex C-c / h @r{(Outline mode)}
+@kindex C-c / s @r{(Outline mode)}
+  The command @kbd{C-c / h} (@code{outline-hide-by-heading-regexp})
+prompts for a regular expression, and hides all the body lines of
+headings which match the regular expression.  The command @kbd{C-c / s}
+likewise prompts for a regular expression, and reveals the bodies of
+matching headings.
 
 @findex outline-hide-body
 @findex outline-show-all
@@ -1361,11 +1408,20 @@ particular chapter or section of your document.
 This hides all the text and subheadings under the top-level heading and
 returns you to the previous view of the buffer.  Specifying a numeric
 argument exits that many levels of folds.  Specifying a zero argument
-exits all folds.
+exits all folds.  Specifying a negative argument (so that the exited
+fold remains visible) preserves the position of point and window view.
 
   To cancel the narrowing of a fold without hiding the text and
 subheadings, specify a negative argument.  For example, @w{@kbd{M--2 C-c
 C-x}} exits two folds and leaves the text and subheadings exposed.
+
+@findex foldout-widen-to-current-fold
+  While working within a fold, you may wish to use Emacs's standard
+narrowing commands such as @kbd{C-x n n} (@code{narrow-to-region}) or
+@kbd{C-x n d} (@code{narrow-to-defun}).  After using these commands,
+@code{foldout-widen-to-current-fold}) allows you to widen back to the
+current fold level, rather than the entire buffer.  If you're not
+currently in a fold, it behaves like @code{widen}.
 
   Foldout mode also provides mouse commands for entering and exiting
 folds, and for showing and hiding text:
@@ -1915,7 +1971,7 @@ files needed by @TeX{} for cross-references; these commands are generally
 not suitable for running the final copy in which all of the cross-references
 need to be correct.
 
-  When you want the auxiliary files for cross references, use @kbd{C-c
+  When you want the auxiliary files for cross-references, use @kbd{C-c
 C-f} (@code{tex-file}) which runs @TeX{} on the current buffer's file,
 in that file's directory.  Before running @TeX{}, it offers to save any
 modified buffers.  Generally, you need to use (@code{tex-file}) twice to

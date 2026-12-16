@@ -1,5 +1,5 @@
 /* Interface code for dealing with text properties.
-   Copyright (C) 1993-2024 Free Software Foundation, Inc.
+   Copyright (C) 1993-2026 Free Software Foundation, Inc.
 
 This file is part of GNU Emacs.
 
@@ -2167,7 +2167,7 @@ call_mod_hooks (Lisp_Object list, Lisp_Object start, Lisp_Object end)
 {
   while (!NILP (list))
     {
-      call2 (Fcar (list), start, end);
+      calln (Fcar (list), start, end);
       list = Fcdr (list);
     }
 }
@@ -2186,6 +2186,7 @@ verify_interval_modification (struct buffer *buf,
 {
   INTERVAL intervals = buffer_intervals (buf);
   INTERVAL i;
+  ptrdiff_t p;
   Lisp_Object hooks;
   Lisp_Object prev_mod_hooks;
   Lisp_Object mod_hooks;
@@ -2314,14 +2315,30 @@ verify_interval_modification (struct buffer *buf,
     }
   else
     {
+      bool buffer_read_only;
+
       /* Loop over intervals on or next to START...END,
 	 collecting their hooks.  */
 
+      /* Extent of last writable interval.  */
       i = find_interval (intervals, start);
+      p = 0;
+      buffer_read_only = (!NILP (BVAR (current_buffer, read_only))
+			  && NILP (Vinhibit_read_only));
       do
 	{
-	  if (! INTERVAL_WRITABLE_P (i))
-	    text_read_only (textget (i->plist, Qread_only));
+	  bool implied, express;
+	  Lisp_Object read_only;
+
+	  read_only = textget ((i)->plist, Qread_only);
+	  implied = INTERVAL_GENERALLY_WRITABLE_P (i, read_only);
+	  express = INTERVAL_EXPRESSLY_WRITABLE_P (i, read_only);
+	  if (!implied && !express)
+	    text_read_only (read_only);
+	  /* If this interval is only implicitly read only and the
+	     buffer is read only as a whole, signal an error.  */
+	  else if (!express && buffer_read_only)
+	    xsignal1 (Qbuffer_read_only, Fcurrent_buffer ());
 
 	  if (!inhibit_modification_hooks)
 	    {
@@ -2333,15 +2350,17 @@ verify_interval_modification (struct buffer *buf,
 		}
 	    }
 
-	  if (i->position + LENGTH (i) < end
-	      && (!NILP (BVAR (current_buffer, read_only))
-		  && NILP (Vinhibit_read_only)))
-	    xsignal1 (Qbuffer_read_only, Fcurrent_buffer ());
-
+	  p = i->position + LENGTH (i);
 	  i = next_interval (i);
 	}
       /* Keep going thru the interval containing the char before END.  */
       while (i && i->position < end);
+
+      /* Should the buffer be read only while the last interval with an
+	 `inhibit-read-only' property does not enclose the entire change
+	 under consideration, signal error.  */
+      if (p < end && buffer_read_only)
+	xsignal1 (Qbuffer_read_only, Fcurrent_buffer ());
 
       if (!inhibit_modification_hooks)
 	{
@@ -2408,6 +2427,7 @@ inherits it if NONSTICKINESS is nil.  The `front-sticky' and
      by default.  */
   Vtext_property_default_nonsticky
     = list2 (Fcons (Qsyntax_table, Qt), Fcons (Qdisplay, Qt));
+  Fmake_variable_buffer_local (Qtext_property_default_nonsticky);
 
   interval_insert_behind_hooks = Qnil;
   interval_insert_in_front_hooks = Qnil;
@@ -2425,6 +2445,7 @@ inherits it if NONSTICKINESS is nil.  The `front-sticky' and
   DEFSYM (Qlocal_map, "local-map");
   DEFSYM (Qfront_sticky, "front-sticky");
   DEFSYM (Qrear_nonsticky, "rear-nonsticky");
+  DEFSYM (Qtext_property_default_nonsticky, "text-property-default-nonsticky");
   DEFSYM (Qmouse_face, "mouse-face");
   DEFSYM (Qminibuffer_prompt, "minibuffer-prompt");
 

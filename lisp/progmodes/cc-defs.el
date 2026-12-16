@@ -1,6 +1,6 @@
 ;;; cc-defs.el --- compile time definitions for CC Mode -*- lexical-binding: t -*-
 
-;; Copyright (C) 1985, 1987, 1992-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1985, 1987, 1992-2026 Free Software Foundation, Inc.
 
 ;; Authors:    2003- Alan Mackenzie
 ;;             1998- Martin Stjernholm
@@ -86,6 +86,8 @@
 
 ;;; Variables also used at compile time.
 
+;; IMPORTANT NOTE!  On changing `c-version', also update the "version
+;; header" near the beginning of cc-mode.el to match.
 (defconst c-version "5.35.2"
   "CC Mode version number.")
 
@@ -188,9 +190,12 @@ This variant works around bugs in `eval-when-compile' in various
 	 (subrp (symbol-function 'mapcan)))
     ;; XEmacs and Emacs >= 26.
     `(mapcan ,fun ,liszt))
-   ((eq c--cl-library 'cl-lib)
-    ;; Emacs >= 24.3, < 26.
-    `(cl-mapcan ,fun ,liszt))
+   ;; The following was commented out on 2025-06-02.  cl-mapcan fails in an
+   ;; obscure fashion in c-keywords-obarray.  See that c-lang-defvar for
+   ;; details.
+   ;; ((eq c--cl-library 'cl-lib)
+   ;;  ;; Emacs >= 24.3, < 26.
+   ;;  `(cl-mapcan ,fun ,liszt))
    (t
     ;; Emacs <= 24.2.  It would be nice to be able to distinguish between
     ;; compile-time and run-time use here.
@@ -199,16 +204,16 @@ This variant works around bugs in `eval-when-compile' in various
 (defmacro c--set-difference (liszt1 liszt2 &rest other-args)
   ;; Macro to smooth out the renaming of `set-difference' in Emacs 24.3.
   (declare (debug (form form &rest [symbolp form])))
-  (if (eq c--cl-library 'cl-lib)
-      `(cl-set-difference ,liszt1 ,liszt2 ,@other-args)
-    `(set-difference ,liszt1 ,liszt2 ,@other-args)))
+  (if (fboundp 'set-difference)
+      `(set-difference ,liszt1 ,liszt2 ,@other-args)
+    `(cl-set-difference ,liszt1 ,liszt2 ,@other-args)))
 
 (defmacro c--intersection (liszt1 liszt2 &rest other-args)
   ;; Macro to smooth out the renaming of `intersection' in Emacs 24.3.
   (declare (debug (form form &rest [symbolp form])))
-  (if (eq c--cl-library 'cl-lib)
-      `(cl-intersection ,liszt1 ,liszt2 ,@other-args)
-    `(intersection ,liszt1 ,liszt2 ,@other-args)))
+  (if (fboundp 'intersection)
+      `(intersection ,liszt1 ,liszt2 ,@other-args)
+    `(cl-intersection ,liszt1 ,liszt2 ,@other-args)))
 
 (eval-and-compile
   (defmacro c--macroexpand-all (form &optional environment)
@@ -221,9 +226,9 @@ This variant works around bugs in `eval-when-compile' in various
   (defmacro c--delete-duplicates (cl-seq &rest cl-keys)
     ;; Macro to smooth out the renaming of `delete-duplicates' in Emacs 24.3.
     (declare (debug (form &rest [symbolp form])))
-    (if (eq c--cl-library 'cl-lib)
-	`(cl-delete-duplicates ,cl-seq ,@cl-keys)
-      `(delete-duplicates ,cl-seq ,@cl-keys))))
+    (if (fboundp 'delete-duplicates)
+	`(delete-duplicates ,cl-seq ,@cl-keys)
+      `(cl-delete-duplicates ,cl-seq ,@cl-keys))))
 
 (defmacro c-font-lock-flush (beg end)
   "Declare the region BEG...END's fontification as out-of-date.
@@ -425,11 +430,14 @@ to it is returned.  This function does not modify the point or the mark."
 (defvar lookup-syntax-properties)       ;XEmacs.
 
 (defmacro c-is-escaped (pos)
-  ;; Are there an odd number of backslashes before POS?
+  ;; Is the character following POS escaped?
   (declare (debug t))
   `(save-excursion
      (goto-char ,pos)
-     (not (zerop (logand (skip-chars-backward "\\\\") 1)))))
+     (if (and c-escaped-newline-takes-precedence
+	      (memq (char-after) '(?\n ?\r)))
+	 (eq (char-before) ?\\)
+       (not (zerop (logand (skip-chars-backward "\\\\") 1))))))
 
 (defmacro c-will-be-escaped (pos beg end)
   ;; Will the character after POS be escaped after the removal of (BEG END)?
@@ -437,13 +445,23 @@ to it is returned.  This function does not modify the point or the mark."
   (declare (debug t))
   `(save-excursion
      (let ((-end- ,end)
+	   (-pos- ,pos)
 	   count)
-       (goto-char ,pos)
-       (setq count (skip-chars-backward "\\\\" -end-))
-       (when (eq (point) -end-)
-	 (goto-char ,beg)
-	 (setq count (+ count (skip-chars-backward "\\\\"))))
-       (not (zerop (logand count 1))))))
+       (if (and c-escaped-newline-takes-precedence
+		(memq (char-after -pos-) '(?\n ?\r)))
+	   (eq (char-before (if (eq -pos- -end-)
+				,beg
+			      -pos-))
+	       ?\\)
+	 (goto-char -pos-)
+	 (setq count
+	       (if (> -pos- -end-)
+		   (skip-chars-backward "\\\\" -end-)
+		 0))
+	 (when (eq (point) -end-)
+	   (goto-char ,beg)
+	   (setq count (+ count (skip-chars-backward "\\\\"))))
+	 (not (zerop (logand count 1)))))))
 
 (defmacro c-will-be-unescaped (beg)
   ;; Would the character after BEG be unescaped?
@@ -720,9 +738,10 @@ various buffer change hooks."
 
 (defmacro c-forward-syntactic-ws (&optional limit)
   "Forward skip over syntactic whitespace.
-Syntactic whitespace is defined as whitespace characters, comments,
-and preprocessor directives.  However if point starts inside a comment
-or preprocessor directive, the content of it is not treated as
+Syntactic whitespace is defined as whitespace characters with
+whitespace (or comment-end) syntax, comments, and preprocessor
+directives.  However if point starts inside a comment or
+preprocessor directive, the content of it is not treated as
 whitespace.
 
 LIMIT sets an upper limit of the forward movement, if specified.  If
@@ -742,9 +761,10 @@ comment at the start of cc-engine.el for more info."
 
 (defmacro c-backward-syntactic-ws (&optional limit)
   "Backward skip over syntactic whitespace.
-Syntactic whitespace is defined as whitespace characters, comments,
-and preprocessor directives.  However if point starts inside a comment
-or preprocessor directive, the content of it is not treated as
+Syntactic whitespace is defined as whitespace characters with
+whitespace (or comment-end) syntax, comments, and preprocessor
+directives.  However if point starts inside a comment or
+preprocessor directive, the content of it is not treated as
 whitespace.
 
 LIMIT sets a lower limit of the backward movement, if specified.  If
@@ -912,7 +932,8 @@ be after it."
      (when dest (goto-char dest) t)))
 
 (defmacro c-beginning-of-defun-1 ()
-  ;; Wrapper around beginning-of-defun.
+  ;; Wrapper around beginning-of-defun.  Note that the return value from this
+  ;; macro has no significance.
   ;;
   ;; NOTE: This function should contain the only explicit use of
   ;; beginning-of-defun in CC Mode.  Eventually something better than
@@ -925,44 +946,49 @@ be after it."
   ;; `c-parse-state'.
 
   `(progn
-     (if (and ,(fboundp 'buffer-syntactic-context-depth)
-	      c-enable-xemacs-performance-kludge-p)
-	 ,(when (fboundp 'buffer-syntactic-context-depth)
-	    ;; XEmacs only.  This can improve the performance of
-	    ;; c-parse-state to between 3 and 60 times faster when
-	    ;; braces are hung.  It can also degrade performance by
-	    ;; about as much when braces are not hung.
-	    '(let (beginning-of-defun-function end-of-defun-function
-					       pos)
-	       (while (not pos)
-		 (save-restriction
-		   (widen)
-		   (setq pos (c-safe-scan-lists
-			      (point) -1 (buffer-syntactic-context-depth))))
-		 (cond
-		  ((bobp) (setq pos (point-min)))
-		  ((not pos)
-		   (let ((distance (skip-chars-backward "^{")))
-		     ;; unbalanced parenthesis, while invalid C code,
-		     ;; shouldn't cause an infloop!  See unbal.c
-		     (when (zerop distance)
-		       ;; Punt!
-		       (beginning-of-defun)
-		       (setq pos (point)))))
-		  ((= pos 0))
-		  ((not (eq (char-after pos) ?{))
-		   (goto-char pos)
-		   (setq pos nil))
-		  ))
-	       (goto-char pos)))
-       ;; Emacs, which doesn't have buffer-syntactic-context-depth
-       (let (beginning-of-defun-function end-of-defun-function)
-	 (beginning-of-defun)))
-     ;; if defun-prompt-regexp is non-nil, b-o-d won't leave us at the
-     ;; open brace.
-     (and defun-prompt-regexp
-	  (looking-at defun-prompt-regexp)
-	  (goto-char (match-end 0)))))
+     (while
+	 (progn
+	   (if (and ,(fboundp 'buffer-syntactic-context-depth)
+		    c-enable-xemacs-performance-kludge-p)
+	       ,(when (fboundp 'buffer-syntactic-context-depth)
+		  ;; XEmacs only.  This can improve the performance of
+		  ;; c-parse-state to between 3 and 60 times faster when
+		  ;; braces are hung.  It can also degrade performance by
+		  ;; about as much when braces are not hung.
+		  '(let (beginning-of-defun-function end-of-defun-function
+						     pos)
+		     (while (not pos)
+		       (save-restriction
+			 (widen)
+			 (setq pos (c-safe-scan-lists
+				    (point) -1 (buffer-syntactic-context-depth))))
+		       (cond
+			((bobp) (setq pos (point-min)))
+			((not pos)
+			 (let ((distance (skip-chars-backward "^{")))
+			   ;; unbalanced parenthesis, while invalid C code,
+			   ;; shouldn't cause an infloop!  See unbal.c
+			   (when (zerop distance)
+			     ;; Punt!
+			     (beginning-of-defun)
+			     (setq pos (point)))))
+			((= pos 0))
+			((not (eq (char-after pos) ?{))
+			 (goto-char pos)
+			 (setq pos nil))
+			))
+		     (goto-char pos)))
+	     ;; Emacs, which doesn't have buffer-syntactic-context-depth
+	     (let (beginning-of-defun-function end-of-defun-function)
+	       (beginning-of-defun)))
+	   (and (not (bobp))
+		;; if defun-prompt-regexp is non-nil, b-o-d won't leave us at
+		;; the open brace.
+		defun-prompt-regexp
+		(looking-at (concat defun-prompt-regexp "\\s("))
+		(or (not (eq (char-before (match-end 0)) ?{))
+		    (progn (goto-char (1- (match-end 0)))
+			   nil)))))))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -1089,6 +1115,38 @@ continuations."
 		   (eq (char-before) ?\\)))
        (backward-char))))
 
+(defmacro c-skip-ws-chars-forward (string &optional lim)
+  ;; Move point forward, stopping before a char which isn't in STRING, or a
+  ;; char whose syntax isn't whitespace or comment-end, or at pos LIM.
+  ;; Note that \n usually has comment-end syntax.
+  ;;
+  ;; Returns the distance traveled, either zero or positive.
+  (declare (debug t))
+  `(let ((-lim- ,lim)
+	 (here (point))
+	 count)
+     (setq count (skip-chars-forward ,string -lim-))
+     (when (> count 0)
+       (goto-char here)
+       (setq count (skip-syntax-forward " >" (+ here count))))
+     count))
+
+(defmacro c-skip-ws-chars-backward (string &optional lim)
+  ;; Move point backward, stopping after a char which isn't in STRING, or a
+  ;; char whose syntax isn't whitespace or comment-end, or at pos LIM.  Note
+  ;; that \n usually has comment-end syntax.
+  ;;
+  ;; Returns the distance traveled, either zero or negative.
+  (declare (debug t))
+  `(let ((-lim- ,lim)
+	 (here (point))
+	 count)
+     (setq count (skip-chars-backward ,string -lim-))
+     (when (< count 0)
+       (goto-char here)
+       (setq count (skip-syntax-backward " >" (+ here count))))
+     count))
+
 (eval-and-compile
   (defvar c-langs-are-parametric nil))
 
@@ -1195,6 +1253,33 @@ MODE is either a mode symbol or a list of mode symbols."
 	   `((setq c-syntax-table-hwm (min c-syntax-table-hwm -pos-))))
        (put-text-property -pos- (1+ -pos-) ',property ,value))))
 
+(defmacro c-put-syntax-table-trim-caches (pos value)
+  ;; Put a 'syntax-table property with VALUE at POS.  Also invalidate four
+  ;; caches from the position POS.
+  (declare (debug t))
+  `(let ((-pos- ,pos))
+     (c-put-char-property -pos- 'syntax-table ,value)
+     (c-truncate-lit-pos/state-cache -pos-)))
+
+(defmacro c-put-string-fence (pos)
+  ;; Put the string-fence syntax-table text property at POS.
+  ;; Since the character there cannot then count as syntactic whitespace,
+  ;; clear the properties `c-is-sws' and `c-in-sws' (see functions
+  ;; `c-forward-sws' and `c-backward-sws' in cc-engine.el for details).
+  (declare (debug t))
+  `(let ((-pos- ,pos))
+     (c-put-char-property -pos- 'syntax-table '(15))
+     (c-clear-char-property -pos- 'c-is-sws)
+     (c-clear-char-property -pos- 'c-in-sws)))
+
+(defmacro c-put-string-fence-trim-caches (pos)
+  ;; Put the string-fence syntax-table text property at POS, and invalidate
+  ;; the four caches from position POS.
+  (declare (debug t))
+  `(let ((-pos- ,pos))
+     (c-put-string-fence -pos-)
+     (c-truncate-lit-pos/state-cache -pos-)))
+
 (eval-and-compile
   ;; Constant to decide at compilation time whether to use category
   ;; properties.  Currently (2010-03) they're available only on GNU
@@ -1269,6 +1354,14 @@ MODE is either a mode symbol or a list of mode symbols."
 	 ;; Emacs < 21.
 	 `(c-clear-char-property-fun ,pos ',property))))
 
+(defmacro c-clear-syntax-table-trim-caches (pos)
+  ;; Remove the 'syntax-table property at POS and invalidate the four caches
+  ;; from that position.
+  (declare (debug t))
+  `(let ((-pos- ,pos))
+     (c-clear-char-property -pos- 'syntax-table)
+     (c-truncate-lit-pos/state-cache -pos-)))
+
 (defmacro c-min-property-position (from to property)
   ;; Return the first position in the range [FROM to) where the text property
   ;; PROPERTY is set, or `most-positive-fixnum' if there is no such position.
@@ -1279,10 +1372,25 @@ MODE is either a mode symbol or a list of mode symbols."
       ((and (< -from- -to-)
 	    (get-text-property -from- ,property))
        -from-)
-      ((< (setq pos (next-single-property-change -from- ,property nil -to-))
+      ((< (setq pos (c-next-single-property-change -from- ,property nil -to-))
 	  -to-)
        pos)
       (most-positive-fixnum))))
+
+(defmacro c-put-char-properties (from to property value)
+  ;; Put the given PROPERTY with the given VALUE on the characters between
+  ;; FROM and TO.  PROPERTY is assumed to be constant.  The return value is
+  ;; undefined.
+  ;;
+  ;; This macro does hidden buffer changes.
+  (declare (debug t))
+  (setq property (eval property))
+  `(let ((-from- ,from))
+	 (progn
+	   ,@(when (and (fboundp 'syntax-ppss)
+			(eq `,property 'syntax-table))
+	       `((setq c-syntax-table-hwm (min c-syntax-table-hwm -from-))))
+	   (put-text-property -from- ,to ',property ,value))))
 
 (defmacro c-clear-char-properties (from to property)
   ;; Remove all the occurrences of the given property in the given
@@ -1308,7 +1416,8 @@ MODE is either a mode symbol or a list of mode symbols."
 	     (c-use-extents
 	      ;; XEmacs
 	      `(map-extents (lambda (ext ignored)
-				(delete-extent ext))
+				(delete-extent ext)
+				nil) ; To prevent exit from `map-extents'.
 			    nil ret -to- nil nil ',property))
 	     ((and (fboundp 'syntax-ppss)
 		   (eq property 'syntax-table))
@@ -1322,6 +1431,15 @@ MODE is either a mode symbol or a list of mode symbols."
 	      `(remove-text-properties ret -to- '(,property nil))))
 	   ret)
        nil)))
+
+(defmacro c-clear-syntax-table-properties-trim-caches (from to)
+  ;; Remove all occurrences of the 'syntax-table property in (FROM TO) and
+  ;; invalidate the four caches from the first position from which the
+  ;; property was removed, if any.
+  (declare (debug t))
+  `(let ((first (c-clear-char-properties ,from ,to 'syntax-table)))
+     (when first
+       (c-truncate-lit-pos/state-cache first))))
 
 (defmacro c-clear-syn-tab-properties (from to)
   ;; Remove all occurrences of the `syntax-table' and `c-fl-syn-tab' text
@@ -1379,7 +1497,8 @@ isn't found, return nil; point is then left undefined."
        value)
       (t (let ((place (c-next-single-property-change
 		       (point) ,property nil -limit-)))
-	   (when place
+	   (when (and place
+		      (< place -limit-))
 	     (goto-char (1+ place))
 	     (c-get-char-property place ,property)))))))
 
@@ -1412,8 +1531,10 @@ point is then left undefined."
   "Remove all text-properties PROPERTY from the region (FROM, TO)
 which have the value VALUE, as tested by `equal'.  These
 properties are assumed to be over individual characters, having
-been put there by `c-put-char-property'.  POINT remains unchanged."
-  (let ((place from) end-place)
+been put there by `c-put-char-property'.  POINT remains unchanged.
+Return the position of the first removed property, if any, or nil."
+  (let ((place from) end-place
+	first)
     (while			  ; loop round occurrences of (PROPERTY VALUE)
 	(progn
 	  (while	   ; loop round changes in PROPERTY till we find VALUE
@@ -1426,24 +1547,50 @@ been put there by `c-put-char-property'.  POINT remains unchanged."
 	(setq c-syntax-table-hwm (min c-syntax-table-hwm place)))
       (setq end-place (c-next-single-property-change place property nil to))
       (remove-text-properties place end-place (list property nil))
+      (unless first (setq first place))
       ;; Do we have to do anything with stickiness here?
-      (setq place end-place))))
+      (setq place end-place))
+    first))
 
 (defmacro c-clear-char-property-with-value (from to property value)
   "Remove all text-properties PROPERTY from the region [FROM, TO)
 which have the value VALUE, as tested by `equal'.  These
 properties are assumed to be over individual characters, having
-been put there by `c-put-char-property'.  POINT remains unchanged."
+been put there by `c-put-char-property'.  POINT remains unchanged.
+Return the position of the first removed property, or nil."
   (declare (debug t))
   (if c-use-extents
     ;; XEmacs
-      `(let ((-property- ,property))
+      `(let ((-property- ,property)
+	     (first (1+ (point-max))))
 	 (map-extents (lambda (ext val)
-			(if (equal (extent-property ext -property-) val)
-			    (delete-extent ext)))
-		      nil ,from ,to ,value nil -property-))
-    ;; GNU Emacs
+			;; In the following, the test on the extent's property
+			;; is probably redundant.  See documentation of
+			;; `map-extents'.  NO it's NOT!  This automatic check
+			;; would require another argument to `map-extents',
+			;; but the test would use `eq', not `equal', so it's
+			;; no good.  :-(
+			(when (equal (extent-property ext -property-) val)
+			  (setq first (min first
+					   (extent-start-position ext)))
+			  (delete-extent ext))
+			nil)
+		      nil ,from ,to ,value nil -property-)
+	 (and (<= first (point-max)) first))
+    ;; Gnu Emacs
     `(c-clear-char-property-with-value-function ,from ,to ,property ,value)))
+
+(defmacro c-clear-syntax-table-with-value-trim-caches (from to value)
+  "Remove all `syntax-table' text-properties with value VALUE from [FROM, TO)
+and invalidate the four caches from the first position, if any, where a
+property was removed.  Return the position of the first property removed,
+if any, else nil.  POINT and the match data remain unchanged."
+  (declare (debug t))
+  `(let ((first
+	  (c-clear-char-property-with-value ,from ,to 'syntax-table ,value)))
+     (when first
+       (c-truncate-lit-pos/state-cache first))
+     first))
 
 (defmacro c-search-forward-char-property-with-value-on-char
     (property value char &optional limit)
@@ -1540,7 +1687,8 @@ property, or nil."
 	(or first
 	    (progn (setq first place)
 		   (when (eq property 'syntax-table)
-		     (setq c-syntax-table-hwm (min c-syntax-table-hwm place))))))
+		     (setq c-syntax-table-hwm
+			   (min c-syntax-table-hwm place))))))
       ;; Do we have to do anything with stickiness here?
       (setq place (1+ place)))
     first))
@@ -1559,26 +1707,46 @@ property, or nil."
 	     (-char- ,char)
 	     (first (1+ (point-max))))
 	 (map-extents (lambda (ext val)
-			(when (and (equal (extent-property ext -property-) val)
+			;; In the following, the test on the extent's property
+			;; is probably redundant.  See documentation of
+			;; map-extents.  NO!  See
+			;; `c-clear-char-property-with-value'.
+			(when (and (equal (extent-property ext -property-)
+					  val)
 				   (eq (char-after
 					(extent-start-position ext))
 				       -char-))
 			  (setq first (min first (extent-start-position ext)))
-			  (delete-extent ext)))
+			  (delete-extent ext))
+			nil)
 		      nil ,from ,to ,value nil -property-)
 	 (and (<= first (point-max)) first))
-    ;; GNU Emacs
+    ;; Gnu Emacs
     `(c-clear-char-property-with-value-on-char-function ,from ,to ,property
 							,value ,char)))
+
+(defmacro c-clear-syntax-table-with-value-on-char-trim-caches
+    (from to value char)
+  "Remove all `syntax-table' properties with VALUE on CHAR in [FROM, TO),
+as tested by `equal', and invalidate the four caches from the first position,
+if any, where a property was removed.  POINT and the match data remain
+unchanged."
+  (declare (debug t))
+  `(let ((first (c-clear-char-property-with-value-on-char
+		 ,from ,to 'syntax-table ,value ,char)))
+     (when first
+       (c-truncate-lit-pos/state-cache first))))
 
 (defmacro c-put-char-properties-on-char (from to property value char)
   ;; This needs to be a macro because `property' passed to
   ;; `c-put-char-property' must be a constant.
   "Put the text property PROPERTY with value VALUE on characters
-with value CHAR in the region [FROM to)."
+with value CHAR in the region [FROM to).  Return the position of the
+first char changed, if any, else nil."
   (declare (debug t))
   `(let ((skip-string (concat "^" (list ,char)))
-	 (-to- ,to))
+	 (-to- ,to)
+	 first)
      (save-excursion
        (goto-char ,from)
        (while (progn (skip-chars-forward skip-string -to-)
@@ -1587,8 +1755,20 @@ with value CHAR in the region [FROM to)."
 		      (eq (eval property) 'syntax-table))
 	     `((setq c-syntax-table-hwm (min c-syntax-table-hwm (point)))))
 	 (c-put-char-property (point) ,property ,value)
-	 (forward-char)))))
+	 (when (not first) (setq first (point)))
+	 (forward-char)))
+     first))
 
+(defmacro c-put-syntax-table-properties-on-char-trim-caches
+    (from to value char)
+  "Put a `syntax-table' text property with value VALUE on all characters
+with value CHAR in the region [FROM to), and invalidate the four caches
+from the first position, if any, where a property was put."
+  (declare (debug t))
+  `(let ((first (c-put-char-properties-on-char
+		 ,from ,to 'syntax-table ,value ,char)))
+     (when first
+       (c-truncate-lit-pos/state-cache first))))
 
 ;; Miscellaneous macro(s)
 (defvar c-string-fences-set-flag nil)
@@ -1692,8 +1872,8 @@ with value CHAR in the region [FROM to)."
       `(c-put-char-property ,pos 'category 'c->-as-paren-syntax)
     `(c-put-char-property ,pos 'syntax-table c->-as-paren-syntax)))
 
-(defmacro c-unmark-<->-as-paren (pos)
-  ;; Unmark the "<" or "<" character at POS as an sexp list opener using the
+(defmacro c-unmark-<-or->-as-paren (pos)
+  ;; Unmark the "<" or ">" character at POS as an sexp list opener using the
   ;; `syntax-table' property either directly or indirectly through a
   ;; `category' text property.
   ;;
@@ -1846,9 +2026,9 @@ with value CHAR in the region [FROM to)."
       '(looking-at
 	"\\([;#]\\|\\'\\|\\s(\\|\\s)\\|\\s\"\\|\\s\\\\|\\s$\\|\\s<\\|\\s>\\|\\s!\\)")
     '(or (looking-at
-	  "\\([;#]\\|\\'\\|\\s(\\|\\s)\\|\\s\"\\|\\s\\\\|\\s$\\|\\s<\\|\\s>\\)"
+	  "\\([;#]\\|\\'\\|\\s(\\|\\s)\\|\\s\"\\|\\s\\\\|\\s$\\|\\s<\\|\\s>\\)")
 	  (let ((prop (c-get-char-property (point) 'syntax-table)))
-	    (equal prop '(14))))))) ; '(14) is generic comment delimiter.
+	    (equal prop '(14)))))) ; '(14) is generic comment delimiter.
 
 
 (defsubst c-intersect-lists (list alist)
@@ -1965,104 +2145,58 @@ Notably, null elements in LIST are ignored."
   (mapconcat 'identity (delete nil (append list nil)) separator))
 
 (defun c-make-keywords-re (adorn list &optional mode)
-  "Make a regexp that matches all the strings the list.
+  "Make a regexp that matches any string in LIST.
 Duplicates and nil elements in the list are removed.  The
 resulting regexp may contain zero or more submatch expressions.
 
-If ADORN is t there will be at least one submatch and the first
-surrounds the matched alternative, and the regexp will also not match
-a prefix of any identifier.  Adorned regexps cannot be appended.  The
-language variable `c-nonsymbol-key' is used to make the adornment.
+In the typical case when all members of LIST are valid symbols, the
+resulting regexp is bracketed in \\_<\\( .... \\)\\_>.
 
-A value `appendable' for ADORN is like above, but all alternatives in
-the list that end with a word constituent char will have \\> appended
-instead, so that the regexp remains appendable.  Note that this
-variant doesn't always guarantee that an identifier prefix isn't
-matched since the symbol constituent `_' is normally considered a
-nonword token by \\>.
+When LIST is a mixture of symbols and non-symbols, the symbol part of
+the resulting regexp is bracketed in \\_< .... \\_> and the first
+submatch of the regexp surrounds the entire matched string.
 
-The optional MODE specifies the language to get `c-nonsymbol-key' from
-when it's needed.  The default is the current language taken from
-`c-buffer-is-cc-mode'."
+Otherwise, if ADORN is t there will be at least one submatch and the
+first surrounds the matched alternative, and the regexp will also not
+match a prefix of any identifier.
 
-  (setq list (delete nil (delete-dups list)))
-  (if list
-      (let (re)
+Adorned regexps can now (2025-06) be appended to.  In versions prior to
+2025-06, there was also the value `appendable' for ADORN.  Since normal
+adorned regexps can now be appended to anyway, this is no longer needed,
+but older code using it will still work.
 
-	(if (eq adorn 'appendable)
-	    ;; This is kludgy but it works: Search for a string that
-	    ;; doesn't occur in any word in LIST.  Append it to all
-	    ;; the alternatives where we want to add \>.  Run through
-	    ;; `regexp-opt' and then replace it with \>.
-	    (let ((unique "") (list1 (copy-tree list)) pos)
-	      (while (let (found)
-		       (setq unique (concat unique "@")
-			     pos list)
-		       (while (and pos
-				   (if (string-match unique (car pos))
-				       (progn (setq found t)
-					      nil)
-				     t))
-			 (setq pos (cdr pos)))
-		       found))
-	      (setq pos list1)
-	      (while pos
-		(if (string-match "\\w\\'" (car pos))
-		    (setcar pos (concat (car pos) unique)))
-		(setq pos (cdr pos)))
-	      (setq re (regexp-opt list1))
-	      (setq pos 0)
-	      (while (string-match unique re pos)
-		(setq pos (+ (match-beginning 0) 2)
-		      re (replace-match "\\>" t t re))))
-
-	  (setq re (regexp-opt list)))
-
-	;; Emacs 20 and XEmacs (all versions so far) has a buggy
-	;; regexp-opt that doesn't always cope with strings containing
-	;; newlines.  This kludge doesn't handle shy parens correctly
-	;; so we can't advice regexp-opt directly with it.
-	(let (fail-list)
-	  (while list
-	    (and (string-match "\n" (car list)) ; To speed it up a little.
-		 (not (string-match (concat "\\`\\(" re "\\)\\'")
-				    (car list)))
-		 (setq fail-list (cons (car list) fail-list)))
-	    (setq list (cdr list)))
-	  (when fail-list
-	    (setq re (concat re
-			     "\\|"
-			     (mapconcat
-			      (if (eq adorn 'appendable)
-				  (lambda (str)
-				    (if (string-match "\\w\\'" str)
-					(concat (regexp-quote str)
-						"\\>")
-				      (regexp-quote str)))
-				'regexp-quote)
-			      (sort fail-list
-				    (lambda (a b)
-				      (> (length a) (length b))))
-			      "\\|")))))
-
-	;; Add our own grouping parenthesis around re instead of
-	;; passing adorn to `regexp-opt', since in XEmacs it makes the
-	;; top level grouping "shy".
-	(cond ((eq adorn 'appendable)
-	       (concat "\\(" re "\\)"))
-	      (adorn
-	       (concat "\\(" re "\\)"
-		       "\\("
-		       (c-get-lang-constant 'c-nonsymbol-key nil mode)
-		       "\\|$\\)"))
-	      (t
-	       re)))
-
-    ;; Produce a regexp that doesn't match anything.
-    (if adorn
-	(concat "\\(" regexp-unmatchable "\\)")
-      regexp-unmatchable)))
-
+The optional MODE specifies the language whose syntax table will be used
+to characterize the input strings.  The default is the current language
+taken from `c-buffer-is-cc-mode'."
+  (c-with-syntax-table
+      ;; If we're being called at run time, we use the mode's run time syntax
+      ;; table.  Otherwise, generate one as needed for the current MODE.
+      (let ((cur-syn-tab-sym
+	     (intern (concat (symbol-name (or mode c-buffer-is-cc-mode))
+			     "-syntax-table"))))
+	(if (and (boundp cur-syn-tab-sym)
+		 (syntax-table-p (symbol-value cur-syn-tab-sym)))
+	    (symbol-value cur-syn-tab-sym)
+	  (funcall (c-get-lang-constant 'c-make-mode-syntax-table nil mode))))
+    (let ((liszt (remq nil list))
+	  symbols non-symbols)
+      (dolist (elt liszt)
+	(if (string-match "\\`\\(\\sw\\|\\s_\\)*\\'" elt)
+	    (push elt symbols)
+	  (push elt non-symbols)))
+      (cond
+       ((null liszt)
+	(if adorn
+	    "\\(\\`a\\`\\)"
+	  "\\`a\\`"))
+       ((and symbols non-symbols)
+	(let ((symbol-re (regexp-opt symbols 'symbols))
+	      (non-symbol-re (regexp-opt non-symbols t)))
+	  (concat "\\(" symbol-re "\\|" non-symbol-re "\\)")))
+       (symbols
+	(regexp-opt symbols 'symbols))
+       (adorn (regexp-opt non-symbols t))
+       (t (regexp-opt non-symbols))))))
 (put 'c-make-keywords-re 'lisp-indent-function 1)
 
 (defun c-make-bare-char-alt (chars &optional inverted)
@@ -2184,12 +2318,26 @@ non-nil, a caret is prepended to invert the set."
 	  ;; Find out if "\\s|" (generic string delimiters) work.
 	  (c-safe
 	    (modify-syntax-entry ?x "|")
-	    (if (string-match "\\s|" "x")
-		(setq list (cons 'gen-string-delim list))))
+	     (if (string-match "\\s|" "x")
+		 (setq list (cons 'gen-string-delim list))))
 
-	  ;; See if POSIX char classes work.
-	  (when (and (string-match "[[:alpha:]]" "a")
-		     ;; All versions of Emacs 21 so far haven't fixed
+	   ;; Check that "\\_<" and "\\_>" work in regular expressions.
+	   (modify-syntax-entry ?_ "_")
+	   (modify-syntax-entry ?* ".")
+	   (modify-syntax-entry ?a "w")
+	   (let ((s "*aaa_aaa*"))
+	     (unless
+		 (and
+		  (c-safe (string-match "\\_<.*\\_>"  s))
+		  (equal (match-string 0 s) "aaa_aaa"))
+	       (error (concat
+		       "CC Mode is incompatible with this version of Emacs - "
+		       "support for \"\\_<\" and \"\\_>\" in regular expressions "
+		       "is required."))))
+
+	 ;; See if POSIX char classes work.
+	   (when (and (string-match "[[:alpha:]]" "a")
+		      ;; All versions of Emacs 21 so far haven't fixed
 		     ;; char classes in `skip-chars-forward' and
 		     ;; `skip-chars-backward'.
 		     (progn
@@ -2345,7 +2493,7 @@ system."
     (error "Unknown base mode `%s'" base-mode))
   (put mode 'c-fallback-mode base-mode))
 
-(defvar c-lang-constants (make-vector 151 0))
+(defvar c-lang-constants (obarray-make 151))
 ;;   Obarray used as a cache to keep track of the language constants.
 ;; The constants stored are those defined by `c-lang-defconst' and the values
 ;; computed by `c-lang-const'.  It's mostly used at compile time but it's not
@@ -2550,7 +2698,7 @@ constant.  A file is identified by its base name."
 
     ;; Clear the evaluated values that depend on this source.
     (let ((agenda (get sym 'dependents))
-	  (visited (make-vector 101 0))
+	  (visited (obarray-make 101))
 	  ptr)
       (while agenda
 	(setq sym (car agenda)

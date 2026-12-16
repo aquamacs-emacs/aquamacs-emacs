@@ -1,6 +1,6 @@
 ;;; vc-hg.el --- VC backend for the mercurial version control system  -*- lexical-binding: t -*-
 
-;; Copyright (C) 2006-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2006-2026 Free Software Foundation, Inc.
 
 ;; Author: Ivan Kanis
 ;; Maintainer: emacs-devel@gnu.org
@@ -77,6 +77,7 @@
 ;; - make-version-backups-p (file)             ??
 ;; - previous-revision (file rev)              OK
 ;; - next-revision (file rev)                  OK
+;; - file-name-changes (rev)                   OK
 ;; - check-headers ()                          ??
 ;; - delete-file (file)                        TEST IT
 ;; - rename-file (old new)                     OK
@@ -182,6 +183,16 @@ If `ask', you will be prompted for a branch type."
                  (const :tag "Ask" ask))
   :version "28.1")
 
+(defcustom vc-hg-resolve-conflicts 'default
+  "Whether to mark conflicted file as resolved upon saving.
+If this is t and there are no more conflict markers in the file,
+VC will mark the conflicts in the saved file as resolved.
+A value of `default' means to use the value of `vc-resolve-conflicts'."
+  :type '(choice (const :tag "Don't resolve" nil)
+                 (const :tag "Resolve" t)
+                 (const :tag "Use vc-resolve-conflicts" default))
+  :version "31.1")
+
 
 ;; Clear up the cache to force vc-call to check again and discover
 ;; new functions when we reload this file.
@@ -216,15 +227,18 @@ If `ask', you will be prompted for a branch type."
 
 (defun vc-hg-state (file)
   "Hg-specific version of `vc-state'."
-  (let ((state (vc-hg-state-fast file)))
-    (if (eq state 'unsupported) (vc-hg-state-slow file) state)))
+  (unless (file-directory-p file)
+    (let ((state (vc-hg-state-fast file)))
+      (if (eq state 'unsupported) (vc-hg-state-slow file) state))))
 
 (defun vc-hg-state-slow (file)
   "Determine status of FILE by running hg."
   (setq file (expand-file-name file))
   (let*
       ((status nil)
-       (default-directory (file-name-directory file))
+       (root (vc-hg-root file))
+       (file (file-relative-name file root))
+       (default-directory root)
        (out
         (with-output-to-string
           (with-current-buffer
@@ -270,7 +284,8 @@ If `ask', you will be prompted for a branch type."
   (ignore-errors
     (with-output-to-string
       (vc-hg-command standard-output 0 nil
-                     "log" "-r" "." "--template" "{rev}"))))
+                     "log" "-r" "." "--template"
+                     (if vc-use-short-revision "{node|short}" "{node}")))))
 
 (defcustom vc-hg-symbolic-revision-styles
   '(builtin-active-bookmark
@@ -312,13 +327,14 @@ large repositories."
 
 (defun vc-hg--active-bookmark-internal (rev)
   (when (equal rev ".")
-    (let* ((current-bookmarks-file ".hg/bookmarks.current"))
-      (when (file-exists-p current-bookmarks-file)
-        (ignore-errors
-          (with-temp-buffer
-            (insert-file-contents current-bookmarks-file)
-            (buffer-substring-no-properties
-             (point-min) (point-max))))))))
+    (let* ((current-bookmarks-file
+            (expand-file-name ".hg/bookmarks.current"
+                              (vc-hg-root default-directory))))
+      (and (file-exists-p current-bookmarks-file)
+           (ignore-errors
+             (with-temp-buffer
+               (insert-file-contents current-bookmarks-file)
+               (buffer-substring-no-properties (point-min) (point-max))))))))
 
 (defun vc-hg--run-log (template rev path)
   (ignore-errors
@@ -351,47 +367,24 @@ specific file to query."
 
 (defun vc-hg-mode-line-string (file)
   "Hg-specific version of `vc-mode-line-string'."
-  (let* ((backend-name "Hg")
-         (truename (file-truename file))
-         (state (vc-state truename))
-         (state-echo nil)
-         (face nil)
-         (rev (and state
-                   (let ((default-directory
-                          (expand-file-name (vc-hg-root truename))))
-                     (vc-hg--symbolic-revision
-                      "."
-                      (and vc-hg-use-file-version-for-mode-line-version
-                           truename)))))
-         (rev (or rev "???")))
-    (propertize
-     (cond ((or (eq state 'up-to-date)
-                (eq state 'needs-update))
-            (setq state-echo "Up to date file")
-            (setq face 'vc-up-to-date-state)
-            (concat backend-name "-" rev))
-           ((eq state 'added)
-            (setq state-echo "Locally added file")
-            (setq face 'vc-locally-added-state)
-            (concat backend-name "@" rev))
-           ((eq state 'conflict)
-            (setq state-echo "File contains conflicts after the last merge")
-            (setq face 'vc-conflict-state)
-            (concat backend-name "!" rev))
-           ((eq state 'removed)
-            (setq state-echo "File removed from the VC system")
-            (setq face 'vc-removed-state)
-            (concat backend-name "!" rev))
-           ((eq state 'missing)
-            (setq state-echo "File tracked by the VC system, but missing from the file system")
-            (setq face 'vc-missing-state)
-            (concat backend-name "?" rev))
-           (t
-            (setq state-echo "Locally modified file")
-            (setq face 'vc-edited-state)
-            (concat backend-name ":" rev)))
-     'face face
-     'help-echo (concat state-echo " under the " backend-name
+  (pcase-let* ((backend-name "Hg")
+               (truename (file-truename file))
+               (state (vc-state truename))
+               (`(,state-echo ,face ,indicator)
+                (vc-mode-line-state state))
+               (rev (and state
+                         (let ((default-directory
+                                (expand-file-name (vc-hg-root truename))))
+                           (vc-hg--symbolic-revision
+                            "."
+                            (and vc-hg-use-file-version-for-mode-line-version
+                                 truename)))))
+               (rev (or rev "???"))
+               (state-string (concat (unless (eq vc-display-status 'no-backend)
+                                       backend-name)
+                                     indicator rev)))
+    (propertize state-string 'face face 'help-echo
+                (concat state-echo " under the " backend-name
                         " version control system"))))
 
 ;;; History functions
@@ -418,24 +411,55 @@ specific file to query."
 (defun vc-hg-print-log (files buffer &optional shortlog start-revision limit)
   "Print commit log associated with FILES into specified BUFFER.
 If SHORTLOG is non-nil, use a short format based on `vc-hg-root-log-format'.
-If START-REVISION is non-nil, it is the newest revision to show.
-If LIMIT is non-nil, show no more than this many entries."
+If LIMIT is a positive integer, show no more than that many entries.
+If LIMIT is a non-empty string, use it as a base revision.
+
+If START-REVISION is nil, print the commit log starting from the working
+directory parent (revset \".\").  If START-REVISION is a string, print
+the log starting from that revision."
   ;; `vc-do-command' creates the buffer, but we need it before running
   ;; the command.
   (vc-setup-buffer buffer)
   ;; If the buffer exists from a previous invocation it might be
   ;; read-only.
-  (let ((inhibit-read-only t))
-    (with-current-buffer
-	buffer
+  (let ((inhibit-read-only t)
+        ;; Normalize START-REVISION parameter.
+        (start (if (member start-revision '(nil ""))
+                   "."
+                 start-revision)))
+    (with-current-buffer buffer
       (apply #'vc-hg-command buffer 'async files "log"
+             ;; With Mercurial logs there are are, broadly speaking, two
+             ;; kinds of ranges of revisions for the log to show:
+             ;;   - ranges by revision number:   -rN:M
+             ;;   - ranges according to the DAG: -rN::M or -rN..M
+             ;; Note that N and M can be revision numbers or changeset
+             ;; IDs (hashes).  In either case a revision number range
+             ;; includes those commits with revision numbers between the
+             ;; revision numbers of the commits identified by N and M.
+             ;; See <https://repo.mercurial-scm.org/hg/help/revsets>.
+             ;;
+             ;; DAG ranges are not the same as Git's double-dot ranges.
+             ;; Git's 'x..y' is more like Mercurial's 'only(y, x)' than
+             ;; it is like Mercurial's x::y.  In addition, with -rN::M,
+             ;; commits from other branches aren't included in the log.
+             ;;
+             ;; VC has always used ranges by revision numbers, such that
+             ;; commits from all branches are included in the log.
+             (cond ((not (stringp limit))
+                    (format "-r%s:0" start))
+                   ((memq vc-log-view-type '(log-outgoing
+                                             log-unintegrated))
+                    (format "-rreverse(only(%s, %s))" start limit))
+                   (t
+                    (format "-r%s:%s & !%s" start limit limit)))
 	     (nconc
-	      (when start-revision (list (format "-r%s:0" start-revision)))
-	      (when limit (list "-l" (format "%s" limit)))
-              (when (eq vc-log-view-type 'with-diff)
-                (list "-p"))
+              (and (numberp limit)
+                   (list "-l" (format "%s" limit)))
+              (and (eq vc-log-view-type 'with-diff)
+                   (list "-p"))
 	      (if shortlog
-                  `(,@(if vc-hg-log-graph '("--graph"))
+                  `(,@(and vc-hg-log-graph '("--graph"))
                     "--template"
                     ,(car vc-hg-root-log-format))
                 `("--template" ,vc-hg-log-format))
@@ -449,39 +473,42 @@ If LIMIT is non-nil, show no more than this many entries."
 
 (define-derived-mode vc-hg-log-view-mode log-view-mode "Hg-Log-View"
   (require 'add-log) ;; we need the add-log faces
-  (setq-local log-view-file-re regexp-unmatchable)
-  (setq-local log-view-per-file-logs nil)
-  (setq-local log-view-message-re
-              (if (eq vc-log-view-type 'short)
-                  (cadr vc-hg-root-log-format)
-                "^changeset:[ \t]*\\([0-9]+\\):\\(.+\\)"))
-  (setq-local tab-width 2)
-  ;; Allow expanding short log entries
-  (when (eq vc-log-view-type 'short)
-    (setq truncate-lines t)
-    (setq-local log-view-expanded-log-entry-function
-                'vc-hg-expanded-log-entry))
-  (setq-local log-view-font-lock-keywords
-       (if (eq vc-log-view-type 'short)
-	   (list (cons (nth 1 vc-hg-root-log-format)
-		       (nth 2 vc-hg-root-log-format)))
-	 (append
-	  log-view-font-lock-keywords
-	  '(
-	    ;; Handle the case:
-	    ;; user: FirstName LastName <foo@bar>
-	    ("^user:[ \t]+\\([^<(]+?\\)[ \t]*[(<]\\([A-Za-z0-9_.+-]+@[A-Za-z0-9_.-]+\\)[>)]"
-	     (1 'change-log-name)
-	     (2 'change-log-email))
-	    ;; Handle the cases:
-	    ;; user: foo@bar
-	    ;; and
-	    ;; user: foo
-	    ("^user:[ \t]+\\([A-Za-z0-9_.+-]+\\(?:@[A-Za-z0-9_.-]+\\)?\\)"
-	     (1 'change-log-email))
-	    ("^date: \\(.+\\)" (1 'change-log-date))
-	    ("^tag: +\\([^ ]+\\)$" (1 'highlight))
-	    ("^summary:[ \t]+\\(.+\\)" (1 'log-view-message)))))))
+  (let ((shortp (if (eq vc-log-view-type 'log-unintegrated)
+                    vc--shortlog
+                  (memq vc-log-view-type '(short log-incoming log-outgoing)))))
+   (setq-local log-view-file-re regexp-unmatchable)
+   (setq-local log-view-per-file-logs nil)
+   (setq-local log-view-message-re
+               (if shortp
+                   (cadr vc-hg-root-log-format)
+                 "^changeset:[ \t]*\\([0-9]+\\):\\(.+\\)"))
+   (setq-local tab-width 2)
+   ;; Allow expanding short log entries.
+   (when shortp
+     (setq truncate-lines t)
+     (setq-local log-view-expanded-log-entry-function
+                 'vc-hg-expanded-log-entry))
+   (setq-local log-view-font-lock-keywords
+               (if shortp
+                   (list (cons (nth 1 vc-hg-root-log-format)
+                               (nth 2 vc-hg-root-log-format)))
+                 (append
+                  log-view-font-lock-keywords
+                  '(
+                    ;; Handle the case:
+                    ;; user: FirstName LastName <foo@bar>
+                    ("^user:[ \t]+\\([^<(]+?\\)[ \t]*[(<]\\([A-Za-z0-9_.+-]+@[A-Za-z0-9_.-]+\\)[>)]"
+                     (1 'change-log-name)
+                     (2 'change-log-email))
+                    ;; Handle the cases:
+                    ;; user: foo@bar
+                    ;; and
+                    ;; user: foo
+                    ("^user:[ \t]+\\([A-Za-z0-9_.+-]+\\(?:@[A-Za-z0-9_.-]+\\)?\\)"
+                     (1 'change-log-email))
+                    ("^date: \\(.+\\)" (1 'change-log-date))
+                    ("^tag: +\\([^ ]+\\)$" (1 'highlight))
+                    ("^summary:[ \t]+\\(.+\\)" (1 'log-view-message))))))))
 
 (autoload 'vc-switches "vc")
 
@@ -500,7 +527,6 @@ This requires hg 4.4 or later, for the \"-L\" option of \"hg log\"."
     map))
 
 (defvar vc-hg--log-view-long-font-lock-keywords nil)
-(defvar font-lock-keywords)
 (defvar vc-hg-region-history-font-lock-keywords
   '((vc-hg-region-history-font-lock)))
 
@@ -534,17 +560,17 @@ This requires hg 4.4 or later, for the \"-L\" option of \"hg log\"."
               (cons 'vc-hg-region-history-font-lock-keywords
                     (cdr font-lock-defaults))))
 
-(defun vc-hg-diff (files &optional oldvers newvers buffer _async)
+(defun vc-hg-diff (files &optional oldvers newvers buffer async)
   "Get a difference report using hg between two revisions of FILES."
   (let* ((firstfile (car files))
-         (working (and firstfile (vc-working-revision firstfile))))
-    (when (and (equal oldvers working) (not newvers))
+         (working (and firstfile (vc-working-revision firstfile 'Hg))))
+    (when (and (not newvers) (member oldvers (list working ".")))
       (setq oldvers nil))
-    (when (and (not oldvers) newvers)
-      (setq oldvers working))
+    (when (and newvers (not oldvers))
+      (setq oldvers "null"))
     (apply #'vc-hg-command
 	   (or buffer "*vc-diff*")
-           nil ; bug#21969
+           (if async 'async 1)
            files "diff"
            (append
             (vc-switches 'hg 'diff)
@@ -578,10 +604,17 @@ This requires hg 4.4 or later, for the \"-L\" option of \"hg log\"."
                    table (lambda () (vc-hg-revision-table files)))))
     table))
 
+(defcustom vc-hg-annotate-show-revision-numbers nil
+  "If non-nil, \\[vc-annotate] shows revision numbers for Hg repositories.
+The default when this is nil is to show changeset hashes."
+  :type 'boolean
+  :version "31.1")
+
 (defun vc-hg-annotate-command (file buffer &optional revision)
   "Execute \"hg annotate\" on FILE, inserting the contents in BUFFER.
 Optional arg REVISION is a revision to annotate from."
-  (apply #'vc-hg-command buffer 0 file "annotate" "-dq" "-n"
+  (apply #'vc-hg-command buffer 'async file "annotate" "-dq"
+         (if vc-hg-annotate-show-revision-numbers "-n" "-c")
 	 (append (vc-switches 'hg 'annotate)
                  (if revision (list (concat "-r" revision))))))
 
@@ -596,9 +629,9 @@ Optional arg REVISION is a revision to annotate from."
 ;;   b56girard 114590 2012-03-13:
 (defconst vc-hg-annotate-re
   (concat
-   "^\\(?: *[^ ]+ +\\)?\\([0-9]+\\) "   ;User and revision.
-   "\\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\\)" ;Date.
-   "\\(?: +\\([^:]+\\)\\)?:"))                        ;Filename.
+   "^\\(?: *[^ ]+ +\\)?\\([[:xdigit:]]+\\) "          ; User and revision.
+   "\\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\\)" ; Date.
+   "\\(?: +\\([^:]+\\)\\)?:"))                        ; Filename.
 
 (defun vc-hg-annotate-time ()
   (when (looking-at vc-hg-annotate-re)
@@ -606,8 +639,8 @@ Optional arg REVISION is a revision to annotate from."
     (vc-annotate-convert-time
      (let ((str (match-string-no-properties 2)))
        (encode-time 0 0 0
-                    (string-to-number (substring str 6 8))
-                    (string-to-number (substring str 4 6))
+                    (string-to-number (substring str 8 10))
+                    (string-to-number (substring str 5 7))
                     (string-to-number (substring str 0 4)))))))
 
 (defun vc-hg-annotate-extract-revision-at-line ()
@@ -830,14 +863,14 @@ if we don't understand a construct, we signal
     (cl-macrolet ((peek () '(and (< i n) (aref glob i))))
       (while (< i n)
         (setf c (aref glob i))
-        (cl-incf i)
+        (incf i)
         (cond ((not (memq c '(?* ?? ?\[ ?\{ ?\} ?, ?\\)))
                (push (vc-hg--escape-for-pcre c) parts))
               ((eq c ?*)
                (cond ((eq (peek) ?*)
-                      (cl-incf i)
+                      (incf i)
                       (cond ((eq (peek) ?/)
-                             (cl-incf i)
+                             (incf i)
                              (push "(?:.*/)?" parts))
                             (t
                              (push ".*" parts))))
@@ -847,9 +880,9 @@ if we don't understand a construct, we signal
               ((eq c ?\[)
                (let ((j i))
                  (when (and (< j n) (memq (aref glob j) '(?! ?\])))
-                   (cl-incf j))
+                   (incf j))
                  (while (and (< j n) (not (eq (aref glob j) ?\])))
-                   (cl-incf j))
+                   (incf j))
                  (cond ((>= j n)
                         (push "\\[" parts))
                        (t
@@ -865,17 +898,17 @@ if we don't understand a construct, we signal
                           (push x parts)
                           (push ?\] parts))))))
               ((eq c ?\{)
-               (cl-incf group)
+               (incf group)
                (push "(?:" parts))
               ((eq c ?\})
                (push ?\) parts)
-               (cl-decf group))
+               (decf group))
               ((and (eq c ?,) (> group 0))
                (push ?| parts))
               ((eq c ?\\)
                (if (eq i n)
                    (push "\\\\" parts)
-                 (cl-incf i)
+                 (incf i)
                  (push ?\\ parts)
                  (push c parts)))
               (t
@@ -1118,13 +1151,22 @@ hg binary."
 ;;; Miscellaneous
 
 (defun vc-hg-previous-revision (_file rev)
-  ;; We can't simply decrement by 1, because that revision might be
-  ;; e.g. on a different branch (bug#22032).
-  (with-temp-buffer
-    (and (eq 0
-             (vc-hg-command t nil nil "id" "-n" "-r" (concat rev "^")))
-         ;; Trim the trailing newline.
-         (buffer-substring (point-min) (1- (point-max))))))
+  ;; Prefer to return values with tildes not carets because that's more
+  ;; compatible with MS-Windows (see `vc-git-previous-revision').
+  ;;
+  ;; See <https://repo.mercurial-scm.org/hg/help/revsets> for reference.
+  (cond ((string-match "\\`\\.\\(\\^*\\)\\'" rev)
+         (format ".~%d" (1+ (length (match-string 1 rev)))))
+        ((string-match "\\`\\.~\\([0-9]+\\)\\'" rev)
+         (format ".~%d" (1+ (string-to-number (match-string 1 rev)))))
+        (t
+         ;; We can't simply decrement by 1, because that revision might
+         ;; be e.g. on a different branch (bug#22032).
+         (with-temp-buffer
+           (and (zerop (vc-hg-command t nil nil "id" "-n"
+                                      "-r" (concat rev "~1")))
+                ;; Trim the trailing newline.
+                (buffer-substring (point-min) (1- (point-max))))))))
 
 (defun vc-hg-next-revision (_file rev)
   (let ((newrev (1+ (string-to-number rev)))
@@ -1139,18 +1181,34 @@ hg binary."
     (when (<= newrev tip-revision)
       (number-to-string newrev))))
 
-;; Modeled after the similar function in vc-bzr.el
 (defun vc-hg-delete-file (file)
-  "Delete FILE and delete it in the hg repository."
-  (condition-case ()
-      (delete-file file)
-    (file-error nil))
-  (vc-hg-command nil 0 file "remove" "--after" "--force"))
+  "Delete FILE and delete it in the Mercurial repository."
+  ;; Ensure we invoke hg in the repository root because the
+  ;; subdirectories containing each of FILES may no longer exist.
+  (let* ((root (vc-hg-root file))
+         (file (file-relative-name file root))
+         (default-directory root))
+    (condition-case _ (delete-file file)
+      (file-error nil))
+    (vc-hg-command nil 0 file "remove" "--after" "--force")))
 
-;; Modeled after the similar function in vc-bzr.el
+(defun vc-hg-delete-files (files)
+  "Delete each of FILES and delete them in the Mercurial repository.
+Should be called with DEFAULT-DIRECTORY equal to the repository root."
+  (dolist (file files)
+    (condition-case _ (if (eq t (car (file-attributes file)))
+                          (delete-directory file 'recursive)
+                        (delete-file file))
+      (file-error nil)))
+  (vc-hg-command nil 0 files "remove" "--after" "--force"))
+
 (defun vc-hg-rename-file (old new)
   "Rename file from OLD to NEW using `hg mv'."
-  (vc-hg-command nil 0 (expand-file-name new) "mv"
+  ;; Do the rename ourselves then update hg.  Otherwise only registered
+  ;; files are moved.  ('git mv' moves both registered and unregistered
+  ;; files which seems more useful.)
+  (rename-file old new)
+  (vc-hg-command nil 0 (expand-file-name new) "mv" "--after"
                  (expand-file-name old)))
 
 (defun vc-hg-register (files &optional _comment)
@@ -1190,33 +1248,115 @@ If toggling on, also insert its message into the buffer."
   "Major mode for editing Hg log messages.
 It is based on `log-edit-mode', and has Hg-specific extensions.")
 
+(autoload 'vc-wait-for-process-before-save "vc-dispatcher")
+
+(defalias 'vc-hg-async-checkins #'always)
+
+(defalias 'vc-hg-working-revision-symbol (cl-constantly "."))
+
+(defun vc-hg--checkin (comment &optional files patch-string)
+  "Workhorse routine for `vc-hg-checkin' and `vc-hg-checkin-patch'.
+COMMENT is the commit message; nil if it should come from PATCH-STRING.
+For a regular checkin, FILES is the list of files to check in.
+To check in a patch, PATCH-STRING is the patch text.
+It is an error to supply both or neither."
+  (unless (xor files patch-string)
+    (error "Invalid call to `vc-hg--checkin'"))
+  (let* ((args (and comment (vc-hg--extract-headers comment)))
+         (temps-dir (or (file-name-directory (or (car files)
+                                                 default-directory))
+                        default-directory))
+         (msg-file
+          ;; On MS-Windows, pass the commit log message through a file,
+          ;; to work around the limitation that command-line arguments
+          ;; must be in the system codepage, and therefore might not
+          ;; support non-ASCII characters in the log message.
+          ;; Also handle remote files.
+          (and args (eq system-type 'windows-nt)
+               (let ((default-directory temps-dir))
+                 (make-nearby-temp-file "hg-msg"))))
+         (patch-file (and patch-string
+                          (let ((default-directory temps-dir))
+                            (make-nearby-temp-file "hg-patch")))))
+    (let ((coding-system-for-write 'utf-8))
+      (when msg-file
+        (write-region (car args) nil msg-file))
+      (when patch-file
+        (write-region patch-string nil patch-file)))
+    (let ((coding-system-for-write
+           ;; On MS-Windows, we must encode command-line arguments in
+           ;; the system codepage.
+           (if (eq system-type 'windows-nt)
+               locale-coding-system
+             coding-system-for-write))
+          (args
+           (nconc (if patch-file
+                      (list "import" "--bypass" patch-file)
+                    (list "commit" "-A"))
+                  (cond (msg-file (cl-list* "-l" (file-local-name msg-file)
+                                            (cdr args)))
+                        (args (cons "-m" args)))))
+          (post
+           (lambda ()
+             (when (and msg-file (file-exists-p msg-file))
+               (delete-file msg-file))
+             (when (and patch-file (file-exists-p patch-file))
+               (delete-file patch-file))
+             ;; If PATCH-STRING didn't come from C-x v = or C-x v D, we
+             ;; now need to update the working tree to include the
+             ;; changes from the commit we just created.
+             ;; If there are conflicts we want to favor the working
+             ;; tree's version and the version from the commit will just
+             ;; show up in the diff of uncommitted changes.
+             ;;
+             ;; When committing a patch we run two commands, 'hg import'
+             ;; and then 'hg update'.  We have 'hg update' here in the
+             ;; always-synchronous `post' function because we assume
+             ;; that 'hg import' is the one that might be slow and so
+             ;; benefits most from `vc-async-checkin'.  If in fact both
+             ;; the 'hg import' and the 'hg update' can be slow, then we
+             ;; need to make both of them part of the async command,
+             ;; possibly by writing out a tiny shell script (bug#79235).
+             (when patch-file
+               (let ((bmark (vc-hg--active-bookmark-internal ".")))
+                 (when bmark
+                   (vc-hg-command nil 0 nil "bookmark" "-f" "-r" "tip" bmark))
+                 (vc-hg-command nil 0 nil "update" "--merge"
+                                "--tool" "internal:local" (or bmark "tip")))))))
+      (if vc-async-checkin
+          (let* ((buffer (vc-hg--async-buffer))
+                 (proc (apply #'vc-hg--async-command buffer
+                              (nconc args files))))
+            (set-process-query-on-exit-flag proc t)
+            (vc-wait-for-process-before-save
+             proc
+             (if patch-file
+                 "Finishing checking in patch...."
+               "Finishing checking in files..."))
+            (with-current-buffer buffer
+              (vc-run-delayed
+                (vc-compilation-mode 'hg)
+                (funcall post)))
+            (vc-set-async-update buffer)
+            (list 'async (get-buffer-process buffer)))
+        (apply #'vc-hg-command nil 0 files args)
+        (funcall post)))))
+
 (defun vc-hg-checkin (files comment &optional _rev)
-  "Hg-specific version of `vc-backend-checkin'.
+  "Hg-specific version of `vc-BACKEND-checkin'.
 REV is ignored."
-  (apply #'vc-hg-command nil 0 files
-         (nconc (list "commit" "-m")
-                (vc-hg--extract-headers comment))))
+  (vc-hg--checkin comment files nil))
 
 (defun vc-hg-checkin-patch (patch-string comment)
-  (let ((patch-file (make-temp-file "hg-patch")))
-    (write-region patch-string nil patch-file)
-    (unwind-protect
-        (progn
-          (apply #'vc-hg-command nil 0 nil
-                 (nconc (list "import" "--bypass" patch-file "-m")
-                        (vc-hg--extract-headers comment)))
-          (vc-hg-command nil 0 nil
-                         "update"
-                         "--merge" "--tool" "internal:local"
-                         "tip"))
-      (delete-file patch-file))))
+  "Hg-specific version of `vc-BACKEND-checkin-patch'."
+  (vc-hg--checkin comment nil patch-string))
 
 (defun vc-hg--extract-headers (comment)
   (log-edit-extract-headers `(("Author" . "--user")
                               ("Date" . "--date")
-                              ("Amend" . (lambda (value)
-                                           (when (equal value "yes")
-                                             (list "--amend")))))
+                              ("Amend" . ,(lambda (value)
+                                            (when (equal value "yes")
+                                              (list "--amend")))))
                             comment))
 
 (defun vc-hg-find-revision (file rev buffer)
@@ -1225,6 +1365,22 @@ REV is ignored."
     (if rev
         (vc-hg-command buffer 0 file "cat" "-r" rev)
       (vc-hg-command buffer 0 file "cat"))))
+
+(defun vc-hg-file-name-changes (rev)
+  (unless (member "--follow" vc-hg-log-switches)
+    (with-temp-buffer
+      (let ((root (vc-hg-root default-directory)))
+        (vc-hg-command (current-buffer) t nil
+                       "log" "-g" "-p" "-r" rev)
+        (let (res)
+          (goto-char (point-min))
+          (while (re-search-forward "^diff --git a/\\([^ \n]+\\) b/\\([^ \n]+\\)" nil t)
+            (when (not (equal (match-string 1) (match-string 2)))
+              (push (cons
+                     (expand-file-name (match-string 1) root)
+                     (expand-file-name (match-string 2) root))
+                    res)))
+          (nreverse res))))))
 
 (defun vc-hg-find-ignore-file (file)
   "Return the root directory of the repository of FILE."
@@ -1266,7 +1422,10 @@ REV is the revision to check out into WORKFILE."
     ;; Hg may not recognize "conflict" as a state, but we can do better.
     (vc-file-setprop buffer-file-name 'vc-state 'conflict)
     (smerge-start-session)
-    (add-hook 'after-save-hook #'vc-hg-resolve-when-done nil t)
+    (when (or (eq vc-hg-resolve-conflicts t)
+              (and (eq vc-hg-resolve-conflicts 'default)
+                   vc-resolve-conflicts))
+      (add-hook 'after-save-hook #'vc-hg-resolve-when-done nil t))
     (vc-message-unresolved-conflicts buffer-file-name)))
 
 (defun vc-hg-clone (remote directory rev)
@@ -1280,10 +1439,13 @@ REV is the revision to check out into WORKFILE."
 (defun vc-hg-revert (file &optional contents-done)
   (unless contents-done
     (with-temp-buffer
-      (apply #'vc-hg-command
-             t 0 file
-             "revert"
+      (apply #'vc-hg-command t 0 file "revert"
              (append (vc-switches 'hg 'revert))))))
+
+(defun vc-hg-revert-files (files)
+  (with-temp-buffer
+    (apply #'vc-hg-command t 0 files "revert"
+           (append (vc-switches 'hg 'revert)))))
 
 ;;; Hg specific functionality.
 
@@ -1319,8 +1481,7 @@ REV is the revision to check out into WORKFILE."
                'face 'font-lock-comment-face)))))
 
 (defun vc-hg-after-dir-status (update-function)
-  (let ((file nil)
-        (translation '((?= . up-to-date)
+  (let ((translation '((?= . up-to-date)
                        (?C . up-to-date)
                        (?A . added)
                        (?R . removed)
@@ -1329,64 +1490,69 @@ REV is the revision to check out into WORKFILE."
                        (?! . missing)
                        (?  . copy-rename-line)
                        (?? . unregistered)))
-        (translated nil)
-        (result nil)
-        (last-added nil)
-        (last-line-copy nil))
-      (goto-char (point-min))
-      (while (not (eobp))
-        (setq translated (cdr (assoc (char-after) translation)))
-        (setq file
-              (buffer-substring-no-properties (+ (point) 2)
-                                              (line-end-position)))
-        (cond ((not translated)
-               (setq last-line-copy nil))
-              ((eq translated 'up-to-date)
-               (setq last-line-copy nil))
-              ((eq translated 'copy-rename-line)
-               ;; For copied files the output looks like this:
-               ;; A COPIED_FILE_NAME
-               ;;   ORIGINAL_FILE_NAME
-               (setf (nth 2 last-added)
-                     (vc-hg-create-extra-fileinfo 'copied file))
-               (setq last-line-copy t))
-              ((and last-line-copy (eq translated 'removed))
-               ;; For renamed files the output looks like this:
-               ;; A NEW_FILE_NAME
-               ;;   ORIGINAL_FILE_NAME
-               ;; R ORIGINAL_FILE_NAME
-               ;; We need to adjust the previous entry to not think it is a copy.
-               (setf (vc-hg-extra-fileinfo->rename-state (nth 2 last-added))
-                     'renamed-from)
-               (push (list file translated
-                           (vc-hg-create-extra-fileinfo
-                            'renamed-to (nth 0 last-added))) result)
-               (setq last-line-copy nil))
-              (t
-               (setq last-added (list file translated nil))
-               (push last-added result)
-               (setq last-line-copy nil)))
-        (forward-line))
-      (funcall update-function result)))
+        (copies (make-hash-table :test #'equal))
+        result)
+    (goto-char (point-min))
+    (while (not (eobp))
+      (let ((translated (cdr (assq (char-after) translation)))
+            (file (buffer-substring-no-properties (+ (point) 2)
+                                                  (line-end-position))))
+        (pcase translated
+          ;; For copied files the output looks like this:
+          ;;     A COPIED_FILE_NAME
+          ;;       ORIGINAL_FILE_NAME
+          ;; For renamed files the output looks like this:
+          ;;     A NEW_FILE_NAME
+          ;;       ORIGINAL_FILE_NAME
+          ;;     R ORIGINAL_FILE_NAME
+          ;; but the last line can come arbitrarily later in the output.
+          ;; So we have to remember the entry for the copy in RESULT to
+          ;; potentially modify later.
+          ('copy-rename-line
+           (let ((last (car result)))
+             (setf (caddr last)
+                   (vc-hg-create-extra-fileinfo 'copied file))
+             (puthash file last copies)))
+          ((and 'removed
+                (let (and last (guard last)) (gethash file copies)))
+           (setf (vc-hg-extra-fileinfo->rename-state (caddr last))
+                 'renamed-from)
+           (push (list file translated
+                       (vc-hg-create-extra-fileinfo 'renamed-to (car last)))
+                 result))
+          (_ (push (list file translated nil) result))))
+      (forward-line))
+    (funcall update-function result)))
 
 ;; Follows vc-hg-command (or vc-do-async-command), which uses vc-do-command
 ;; from vc-dispatcher.
-(declare-function vc-exec-after "vc-dispatcher" (code &optional success))
+(declare-function vc-exec-after "vc-dispatcher" (code &optional okstatus proc))
 ;; Follows vc-exec-after.
 (declare-function vc-set-async-update "vc-dispatcher" (process-buffer))
+
+(defvar vc-hg--program-version nil)
+
+(defun vc-hg--program-version ()
+  (or vc-hg--program-version
+      (setq vc-hg--program-version
+            (with-temp-buffer
+              (condition-case _ (vc-hg-command t 0 nil "version")
+                (error "0")
+                (:success
+                 (goto-char (point-min))
+                 (re-search-forward "Mercurial Distributed SCM (version \\([0-9][0-9.]+\\)")
+                 (string-trim-right (match-string 1) "\\.")))))))
 
 (defun vc-hg-dir-status-files (dir files update-function)
   ;; XXX: We can't pass DIR directly to 'hg status' because that
   ;; returns all ignored files if FILES is non-nil (bug#22481).
   (let ((default-directory dir))
-    ;; TODO: Use "--config 'status.relative=1'" instead of "re:"
-    ;; when we're allowed to depend on Mercurial 4.2+
-    ;; (it's a bit faster).
-    (vc-hg-command (current-buffer) 'async files
-                   "status" "re:" "-I" "."
-                   (concat "-mardu" (if files "i"))
-                   "-C"))
-  (vc-run-delayed
+    (apply #'vc-hg-command '(t nil) 'async files
+           "status" (concat "-mardu" (if files "i")) "-C"
+           (if (version<= "4.2" (vc-hg--program-version))
+               '("--config" "commands.status.relative=1")
+             '("re:" "-I" "."))))
+  (vc-run-delayed-success 0
     (vc-hg-after-dir-status update-function)))
 
 (defun vc-hg-dir-extra-headers (dir)
@@ -1412,15 +1578,25 @@ This runs the command \"hg summary\"."
          (nreverse result))
        "\n"))))
 
-(defun vc-hg-log-incoming (buffer remote-location)
-  (vc-setup-buffer buffer)
-  (vc-hg-command buffer 1 nil "incoming" "-n" (unless (string= remote-location "")
-						remote-location)))
+(defun vc-hg-incoming-revision (&optional upstream-location _refresh)
+  (let* ((upstream-location (or upstream-location "default"))
+         ;; Use 'hg identify' like this, and not 'hg incoming', because
+         ;; this will give a sensible answer regardless of whether the
+         ;; incoming revision has been pulled yet.
+         (rev (with-output-to-string
+                (vc-hg-command standard-output 0 nil "identify" "--id"
+                               upstream-location "--template={node}"))))
+    (condition-case _ (vc-hg-command nil 0 nil "log" "-r" rev)
+      ;; We don't have the revision locally.  Pull it.
+      (error (vc-hg-command nil 0 nil "pull" upstream-location)))
+    rev))
 
-(defun vc-hg-log-outgoing (buffer remote-location)
-  (vc-setup-buffer buffer)
-  (vc-hg-command buffer 1 nil "outgoing" "-n" (unless (string= remote-location "")
-						remote-location)))
+(defun vc-hg-mergebase (rev1 &optional rev2)
+  (with-output-to-string
+    (vc-hg-command standard-output 0 nil "log"
+                   (format "--rev=last(ancestors(%s) and ancestors(%s))"
+                           rev1 (or rev2 "."))
+                   "--limit=1" "--template={node}")))
 
 (defvar vc-hg-error-regexp-alist
   '(("^M \\(.+\\)" 1 nil nil 0))
@@ -1436,7 +1612,8 @@ This runs the command \"hg summary\"."
 If PROMPT is non-nil, prompt for the Hg command to run.
 POST-PROCESSING is a list of commands to execute after the command.
 If OBSOLETE is non-nil, behave like the old versions of the Hg push/pull
-commands, which only operated on marked files."
+commands: when called interactively in a Log View buffer with marked
+revisions, fetch only those revisions."
   (let (marked-list)
     ;; The `vc-hg-pull' and `vc-hg-push' commands existed before the
     ;; `pull'/`push' VC actions were implemented.
@@ -1465,7 +1642,9 @@ commands, which only operated on marked files."
 	  (setq hg-program (car  args)
 		command    (cadr args)
 		args       (cddr args)))
-	(apply #'vc-do-async-command buffer root hg-program command args)
+	(set-process-query-on-exit-flag
+         (apply #'vc-do-async-command buffer root hg-program command args)
+         t)
         (with-current-buffer buffer
           (vc-run-delayed
             (dolist (cmd post-processing)
@@ -1522,43 +1701,78 @@ call \"hg push -r REVS\" to push the specified revisions REVS."
 (defun vc-hg-merge-branch ()
   "Prompt for revision and merge it into working directory.
 This runs the command \"hg merge\"."
-  (let* ((root (vc-hg-root default-directory))
-	 (buffer (format "*vc-hg : %s*" (expand-file-name root)))
-         ;; Disable pager.
-         (process-environment (cons "HGPLAIN=1" process-environment))
-         (branch (vc-read-revision "Revision to merge: ")))
-    (apply #'vc-do-async-command buffer root vc-hg-program
+  (let ((buffer (vc-hg--async-buffer))
+        (branch (vc-read-revision "Revision to merge: ")))
+    (apply #'vc-hg--async-command buffer
            (append '("--config" "ui.report_untrusted=0" "merge")
-                   (unless (string= branch "") (list branch))))
-    (with-current-buffer buffer (vc-run-delayed (vc-compilation-mode 'hg)))
+                   (and (not (string-empty-p branch)) (list branch))))
+    (with-current-buffer buffer
+      (vc-run-delayed
+        (vc-compilation-mode 'hg)))
     (vc-set-async-update buffer)))
 
 (defun vc-hg-prepare-patch (rev)
   (with-current-buffer (generate-new-buffer " *vc-hg-prepare-patch*")
-    (vc-hg-command t 0 '() "export" "--rev" rev)
-    (let (subject)
-      ;; Extract the subject line
-      (goto-char (point-min))
-      (search-forward-regexp "^[^#].*")
-      (setq subject (match-string 0))
-      ;; Return the extracted data
-      (list :subject subject :buffer (current-buffer)))))
+    (vc-hg-command t 0 nil "export" "--git" "--rev" rev)
+    (condition-case _
+        (let (subject patch-start)
+          (goto-char (point-min))
+          (re-search-forward "^[^#].*")
+          (setq subject (match-string 0))
+          (re-search-forward "\n\ndiff --git a/")
+          (setq patch-start (pos-bol))
+          (list :subject subject
+                :patch-start patch-start
+                :buffer (current-buffer)))
+      (search-failed (error "'hg export' output parse failure")))))
 
 ;;; Internal functions
 
 (defun vc-hg-command (buffer okstatus file-or-list &rest flags)
   "A wrapper around `vc-do-command' for use in vc-hg.el.
-This function differs from vc-do-command in that it invokes
-`vc-hg-program', and passes `vc-hg-global-switches' to it before FLAGS."
+This function differs from `vc-do-command' in that
+- BUFFER nil means use a buffer called \"*vc*\"
+- it invokes `vc-hg-program' and passes `vc-hg-global-switches' to it
+  before FLAGS."
+  ;; Commands which pass command line arguments which might
+  ;; contain non-ASCII have to bind `coding-system-for-write' to
+  ;; `locale-coding-system' when (eq system-type 'windows-nt)
+  ;; because MS-Windows has the limitation that command line
+  ;; arguments must be in the system codepage.  We do that only
+  ;; within the commands which must do it, instead of implementing
+  ;; it here, even though that means code repetition.  This is
+  ;; because such a let-binding would have the disadvantage of
+  ;; overriding any `coding-system-for-write' explicitly selected
+  ;; by the user (e.g. with C-x RET c), or by enclosing function
+  ;; calls.  So we want to do it only for commands which really
+  ;; require it.
+  (vc-hg--command-1 #'vc-do-command
+                    (list (or buffer "*vc*")
+                          okstatus vc-hg-program file-or-list)
+                    flags))
+
+(defun vc-hg--async-command (buffer &rest args)
+  "Wrapper around `vc-do-async-command' like `vc-hg-command'."
+  (vc-hg--command-1 #'vc-do-async-command
+                    (list buffer (vc-hg-root default-directory)
+                          vc-hg-program)
+                    args))
+
+(defun vc-hg--async-buffer ()
+  "Buffer passed to `vc-do-async-command' by vg-hg.el commands.
+Intended for use via the `vc-hg--async-command' wrapper."
+  (format "*vc-hg : %s*"
+          (expand-file-name (vc-hg-root default-directory))))
+
+(defun vc-hg--command-1 (fun args flags)
   ;; Disable pager.
-  (let ((process-environment (cons "HGPLAIN=1" process-environment))
-        (flags (append '("--config" "ui.report_untrusted=0") flags)))
-    (apply #'vc-do-command (or buffer "*vc*")
-           okstatus vc-hg-program file-or-list
-           (if (stringp vc-hg-global-switches)
-               (cons vc-hg-global-switches flags)
-             (append vc-hg-global-switches
-                     flags)))))
+  (let ((process-environment (cons "HGPLAIN=1" process-environment)))
+    (apply fun (append args
+                       '("--config" "ui.report_untrusted=0")
+                       (if (stringp vc-hg-global-switches)
+                           (cons vc-hg-global-switches flags)
+                         (append vc-hg-global-switches
+                                 flags))))))
 
 (defun vc-hg-root (file)
   (vc-find-root file ".hg"))
@@ -1570,6 +1784,238 @@ This function differs from vc-do-command in that it invokes
                      "config"
                      (concat "paths." (or remote-name "default")))
       (buffer-substring-no-properties (point-min) (1- (point-max))))))
+
+(defun vc-hg-known-other-working-trees ()
+  "Implementation of `known-other-working-trees' backend function for Hg."
+  ;; Mercurial doesn't maintain records of shared repositories.
+  ;; The first repository knows nothing about shares created from it,
+  ;; and each share only has a reference back to the first repository.
+  ;;
+  ;; Therefore, to support the VC API for other working trees, Emacs
+  ;; needs to maintain records of its own about other working trees.
+  ;; Rather than create something new our strategy is to rely on
+  ;; project.el's knowledge of existing projects.
+  ;; Note that this relies on code calling `vc-hg-add-working-tree'
+  ;; registering the resultant working tree with project.el.
+  (let* ((our-root (vc-hg-root default-directory))
+         (our-sp (expand-file-name ".hg/sharedpath" our-root))
+         our-store shares)
+    (if (file-exists-p our-sp)
+        (with-temp-buffer
+          (insert-file-contents-literally our-sp)
+          ;; On MS-Windows, ".hg/sharedpath" gives file names with
+          ;; backslashes; expand-file-name normalizes that to forward
+          ;; slashes, needed for 'equal' comparison below.
+          (setq our-store (expand-file-name (string-trim (buffer-string))))
+          (push (abbreviate-file-name (file-name-directory our-store))
+                shares))
+      (setq our-store (expand-file-name ".hg" our-root)))
+    (dolist (root (project-known-project-roots))
+      (when-let* (((not (equal root our-root)))
+                  (sp (expand-file-name ".hg/sharedpath" root))
+                  ((file-exists-p sp)))
+        (with-temp-buffer
+          (insert-file-contents-literally sp)
+          (when (equal our-store
+                       ;; See above why we use expand-file-name
+                       (expand-file-name (string-trim (buffer-string))))
+            (push root shares)))))
+    shares))
+
+(defun vc-hg-add-working-tree (directory)
+  "Implementation of `add-working-tree' backend function for Mercurial."
+  (vc-hg-command nil 0 nil "share"
+                 (vc-hg-root default-directory)
+                 (expand-file-name directory)))
+
+(defun vc-hg--shared-p (directory)
+  (file-exists-p (expand-file-name ".hg/sharedpath" directory)))
+
+(defun vc-hg-delete-working-tree (directory)
+  "Implementation of `delete-working-tree' backend function for Mercurial."
+  (if (vc-hg--shared-p directory)
+      (delete-directory directory t t)
+    (user-error "\
+Cannot delete first working tree because this would break other working trees")))
+
+(defun vc-hg-move-working-tree (from to)
+  "Implementation of `move-working-tree' backend function for Mercurial."
+  (if (vc-hg--shared-p from)
+      (rename-file from (directory-file-name to) 1)
+    (user-error "\
+Cannot relocate first working tree because this would break other working trees")))
+
+(defun vc-hg-cherry-pick-comment (_files rev reverse)
+  (let (short long comment)
+    (with-temp-buffer
+      (vc-hg-command t 0 nil "log" "--limit=1"
+                     (format "--rev=%s" rev)
+                     "--template={node|short}\n{node}\n{desc}")
+      (goto-char (point-min))
+      (setq short (buffer-substring-no-properties (point) (pos-eol)))
+      (forward-line 1)
+      (setq long (buffer-substring-no-properties (point) (pos-eol)))
+      (forward-line 1)
+      (setq comment (buffer-substring-no-properties (point) (point-max))))
+    (if reverse
+        (format "Summary: Backed out changeset %s\n\n" short)
+      ;; The additional line is indeed separated from the original
+      ;; comment by just one line break, for 'hg graft'.
+      (format "Summary: %s\n(grafted from %s)\n" comment long))))
+
+(defun vc-hg-revision-published-p (rev)
+  "Whether REV has been pushed such that it is public history.
+Always has to fetch, like `vc-hg-incoming-revision' does."
+  (with-temp-buffer
+    (vc-hg-command t 0 nil "log" (format "--rev=outgoing() and %s" rev))
+    (bobp)))
+
+(defun vc-hg-delete-revision (rev)
+  "Use `hg histedit' to delete REV from the history of the current branch.
+
+`hg histedit' will fail unless
+- REV is an ancestor of the working directory;
+- all commits back to REV are not yet public; and
+- there aren't any merges in the history to be edited."
+  (with-temp-buffer
+    ;; Resolve REV to a full changeset hash.
+    (vc-hg-command t 0 nil "log" "--limit=1"
+                   (format "--rev=%s" rev) "--template={node}")
+    (when (bobp)
+      ;; If REV is not found, hg exits 255, so this should never happen.
+      (error "'hg log' unexpectedly gave no output"))
+    (setq rev (buffer-string)))
+  (let ((repo default-directory)
+        (commands (make-nearby-temp-file "hg-commands")))
+    (unwind-protect
+        (let ((coding-system-for-write
+               ;; On MS-Windows, we must encode command-line arguments
+               ;; in the system codepage.
+               (if (eq system-type 'windows-nt)
+                   locale-coding-system
+                 coding-system-for-write)))
+          (with-temp-file commands
+            (let ((default-directory repo))
+              (vc-hg-command t 0 nil "log" (format "--rev=.:%s" rev)
+                             "--template=pick {node}\n"))
+            (goto-char (point-min))
+            (unless (re-search-forward (format "^pick %s\n\\'" rev) nil t)
+              (error "'hg log' output parse failure"))
+            (replace-match (format "drop %s\n" rev)))
+          (unless (zerop
+                   (vc-hg-command
+                    nil 1 nil
+                    "--config=extensions.histedit="
+
+                    ;; Without this, --commands is ignored and histedit
+                    ;; starts a curses interface.  (Actually redundant
+                    ;; with the HGPLAIN=1 set by vc-hg--command-1.)
+                    "--config=ui.interface=text"
+
+                    ;; Request validation of the commands file:
+                    ;; stop if any commits in the history back to REV
+                    ;; are missing, somehow.
+                    "--config=histedit.dropmissing=False"
+
+                    ;; Prevent Mercurial trying to open Meld or similar.
+                    ;; FIXME: According to
+                    ;; <https://repo.mercurial-scm.org/hg/help/merge-tools>,
+                    ;; this can be overridden by user's "merge-patterns"
+                    ;; settings.
+                    "--config=ui.merge=internal:fail"
+
+                    "histedit"
+                    (format "--rev=%s" rev) "--commands" commands))
+            ;; FIXME: Ideally we would leave some sort of conflict for
+            ;; the user to resolve, instead of just giving up.
+            ;; We would want C-x v v to do 'hg histedit --continue' like
+            ;; how it can currently be used to conclude a merge after
+            ;; resolving conflicts.
+            (vc-hg-command nil 0 nil "--config=extensions.histedit="
+                           "histedit" "--abort")
+            (error "Merge conflicts while trying to delete %s; aborting"
+                   rev)))
+      (delete-file commands))))
+
+(defun vc-hg--assert-rev-on-current-branch (rev)
+  "Assert that REV is on the current branch."
+  (with-temp-buffer
+    (vc-hg-command t nil nil "log" "--limit=1"
+                   (format "--rev=%s & ancestors(.)" rev)
+                   "--template={node}")
+    (when (bobp)
+      (error "Revision %s is not on the current branch" rev))))
+
+(defun vc-hg--reset-back-to (rev keep)
+  "Strip revisions up to but not including REV.
+If KEEP is non-nil, also pass --keep to `hg strip'."
+  (apply #'vc-hg-command nil 0 nil
+         "--config=extensions.strip="
+         "strip" "--force"
+         (format "--rev=descendants(%s) & !%s" rev rev)
+         (and keep '("--keep"))))
+
+(defun vc-hg-delete-revisions-from-end (rev)
+  "Strip revisions up to but not including REV.
+It is an error if REV is not on the current branch."
+  (vc-hg--assert-rev-on-current-branch rev)
+  (vc-hg--reset-back-to rev nil))
+
+(defun vc-hg-uncommit-revisions-from-end (rev)
+  "Strip revisions up to but not including REV w/o modifying working tree.
+It is an error if REV is not on the current branch."
+  (vc-hg--assert-rev-on-current-branch rev)
+  (vc-hg--reset-back-to rev t))
+
+(defun vc-hg--working-branch ()
+  "Return alist with currently active bookmark, if any, and current branch.
+Keys into the alist are `branch' and `bookmark', values are the name of
+the currently active bookmark (or nil) and the name of the current
+branch, as strings."
+  (with-temp-buffer
+    (vc-hg-command t nil nil "summary")
+    (goto-char (point-min))
+    (re-search-forward "^branch: \\(.+\\)$")
+    (let ((alist `((branch . ,(match-string 1)))))
+      (goto-char (point-min))
+      (if (re-search-forward "^bookmarks: \\*\\(\\S-+\\)" nil t)
+          (cl-acons 'bookmark (match-string 1) alist)
+        alist))))
+
+(defun vc-hg-working-branch ()
+  "Return currently active bookmark if one exists, else current branch.
+The return value is always a string."
+  (let ((alist (vc-hg--working-branch)))
+    (cdr (or (assq 'bookmark alist) (assq 'branch alist)))))
+
+(defun vc-hg--bookmarks ()
+  "Return list of strings naming all bookmarks."
+  (let (res)
+    (with-temp-buffer
+      (vc-hg-command t nil nil "bookmark" "--list")
+      (goto-char (point-min))
+      (while (re-search-forward "^ [ *] \\(\\S-+\\)" nil t)
+        (push (match-string 1) res)))
+    res))
+
+(defun vc-hg-trunk-or-topic-p (&optional branch)
+  "Return `topic' or nil for BRANCH or the currently active bookmark.
+If BRANCH names a bookmark, or BRANCH is nil but there is a currently
+active bookmark, return `topic'.  Otherwise return nil."
+  (and (if branch (member branch (vc-hg--bookmarks))
+         (assq 'bookmark (vc-hg--working-branch)))
+       'topic))
+
+(defun vc-hg-topic-outgoing-base ()
+  "Return outgoing base for current commit considered as a topic branch.
+The current implementation always returns the name of the current
+branch, meaning to query the remote head for the current branch
+(and not any active bookmark if it also exists remotely).
+This is based on the following assumptions:
+(i) if there is an active bookmark, it will eventually be merged into
+    whatever the remote head is
+(ii) there is only one remote head for the current branch."
+  (cdr (assq 'branch (vc-hg--working-branch))))
 
 (provide 'vc-hg)
 

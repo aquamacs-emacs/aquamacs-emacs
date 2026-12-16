@@ -1,5 +1,5 @@
 @c This is part of the Emacs manual.
-@c Copyright (C) 1985--1987, 1993--1995, 1997, 2000--2024 Free Software
+@c Copyright (C) 1985--1987, 1993--1995, 1997, 2000--2026 Free Software
 @c Foundation, Inc.
 @c See file emacs.texi for copying conditions.
 @node Packages
@@ -21,10 +21,13 @@ fine-tuning your use of the package.
 @cindex Emacs Lisp package archive
   Packages can also be provided by @dfn{package archives}, which are
 large collections of Emacs Lisp packages.  Each package is a separate
-Emacs Lisp program, sometimes including other components such as an
-Info manual.  Emacs includes a facility that lets you easily download
-and install packages from such archives.  The rest of this chapter
-describes this facility.
+Emacs Lisp program, sometimes including other components such as an Info
+manual@footnote{Note that if your system sets the @env{INFOPATH}
+environmental variable, without a trailing path separator, then this
+shadows the manuals that Emacs registers during startup, @xref{Other Info
+Directories,,,texinfo, Texinfo}.}.  Emacs includes a facility that lets
+you easily download and install packages from such archives.  The rest
+of this chapter describes this facility.
 
   To list the packages available for installation from package
 archives, type @w{@kbd{M-x list-packages @key{RET}}}.  It brings up a
@@ -35,10 +38,11 @@ install or uninstall packages via this buffer.  @xref{Package Menu}.
 name of a package, and displays a help buffer describing the
 attributes of the package and the features that it implements.
 
-  By default, Emacs downloads packages from a package archive
-maintained by the Emacs developers and hosted by the GNU project.
-Optionally, you can also download packages from archives maintained by
-third parties.  @xref{Package Installation}.
+  By default, Emacs downloads packages from two archives:
+@url{https://elpa.gnu.org/, GNU ELPA} and @url{https://elpa.nongnu.org/,
+NonGNU ELPA}.  These are maintained by the Emacs developers and hosted
+by the GNU project.  Optionally, you can also download packages from
+third-party archives.  @xref{Package Installation}.
 
   For information about turning an Emacs Lisp program into an
 installable package, @xref{Packaging,,,elisp, The Emacs Lisp Reference
@@ -332,9 +336,9 @@ it depends on uninstallable packages.
 The package is installed.
 
 @item new
-Equivalent to @samp{available}, except that the package became newly
-available on the package archive after your last invocation of
-@kbd{M-x list-packages}.
+Equivalent to @samp{available}, except that the package was added to the
+package archive since your previous invocation of @w{@kbd{M-x
+list-packages}}.
 
 @item obsolete
 The package is an outdated installed version; in addition to this
@@ -349,13 +353,20 @@ version of the package, a newer version is also installed.
 @findex package-install
 @findex package-upgrade
 @findex package-upgrade-all
+@vindex package-retention-policy
   Packages are most conveniently installed using the package menu
 (@pxref{Package Menu}), but you can also use the command @kbd{M-x
 package-install}.  This prompts for the name of a package with the
 @samp{available} status, then downloads and installs it.  Similarly,
 if you want to upgrade a package, you can use the @kbd{M-x
 package-upgrade} command, and if you want to upgrade all the packages,
-you can use the @kbd{M-x package-upgrade-all} command.
+you can use the @kbd{M-x package-upgrade-all} command.  By default,
+these commands will delete old installations, but you can adjust that
+behavior by customizing the variable @code{package-retention-policy}.
+
+  Note that @code{package-install} will not suggest to install packages
+that are already installed.  Similarly, @code{package-upgrade} will only
+suggest to upgrade packages for which a newer version is available.
 
 @vindex package-install-upgrade-built-in
   By default, @code{package-install} doesn't consider built-in
@@ -397,16 +408,74 @@ package is somehow unavailable, Emacs signals an error and stops
 installation.)  A package's requirements list is shown in its help
 buffer.
 
-@vindex package-archives
-  By default, packages are downloaded from a single package archive
-maintained by the Emacs developers.  This is controlled by the
-variable @code{package-archives}, whose value is a list of package
-archives known to Emacs.  Each list element must have the form
-@code{(@var{id} . @var{location})}, where @var{id} is the name of a
-package archive and @var{location} is the @acronym{URL} or
+@cindex review
+@vindex package-review-policy
+  If you are cautious when it comes to installing and upgrading packages
+from package archives, you can configure @code{package-review-policy} to
+give you a chance to review packages before installing them.  By setting
+the user option to @code{t}, you get to review all packages (including
+dependencies), during which you can browse the source code, examine a
+diff between the downloaded package and a previous installation or read
+a changelog.  You can also configure @code{package-review-policy} to
+selectively trust or distrust specific packages or archives.
+
+@cindex GNU ELPA
+@cindex NonGNU ELPA
+  By default, Emacs downloads packages from two archives:
+@url{https://elpa.gnu.org/, GNU ELPA} and @url{https://elpa.nongnu.org/,
+NonGNU ELPA}.  These are maintained by the Emacs developers and hosted
+by the GNU project.  @dfn{GNU ELPA} contains GNU packages that we
+consider part of GNU Emacs, but are distributed separately from the core
+Emacs.  @dfn{NonGNU ELPA} contains third-party packages whose copyright
+has not been assigned to the Free Software Foundation.@footnote{For more
+information about copyright assignments, see
+@url{https://www.gnu.org/licenses/why-assign.html, Why the FSF Gets
+Copyright Assignments from Contributors}.}
+
+@noindent
+This is controlled by the variable @code{package-archives}, whose value
+is a list of package archives known to Emacs.  Each list element must
+have the form @code{(@var{id} . @var{location})}, where @var{id} is the
+name of a package archive and @var{location} is the @acronym{URL} or
 name of the package archive directory.  You can alter this list if you
 wish to use third party package archives---but do so at your own risk,
 and use only third parties that you think you can trust!
+
+@cindex base location, package archive
+@defopt package-archives
+The value of this variable is an alist of package archives recognized
+by the Emacs package manager.
+
+Each alist element corresponds to one archive, and should have the
+form @code{(@var{id} . @var{location})}, where @var{id} is the name of
+the archive (a string) and @var{location} is its @dfn{base location}
+(a string).
+
+If the base location starts with @samp{http:} or @samp{https:}, it
+is treated as an HTTP(S) URL, and packages are downloaded from this
+archive via HTTP(S) (as is the case for the default GNU archive).
+
+Otherwise, the base location should be a directory name.  In this
+case, Emacs retrieves packages from this archive via ordinary file
+access.  Such local archives are mainly useful for testing.
+@end defopt
+
+@cindex automatic suggestions for installing Emacs packages
+@cindex packages, automatic suggestions for installing
+@findex package-autosuggest
+@findex package-autosuggest-mode
+@vindex package-autosuggest-style
+  Emacs can suggest installing packages when you visit certain kinds of
+files.  When you visit a file with no specific mode available, you can
+use the @code{package-autosuggest} command to find and install add-on
+ELPA packages recommended for this file type.  If you enable
+@code{package-autosuggest-mode}, Emacs will automatically notify you if
+it there is a suggested add-on package for the file visited by the
+buffer.  The default is for these notifications to display a button in
+the buffer window's mode-line suggesting you to upgrade the major mode
+by installing add-on packages, but you can control how Emacs presents
+these notifications by customizing the @code{package-autosuggest-style}
+user option.
 
 @anchor{Package Signing}
 @cindex package security
@@ -490,8 +559,12 @@ startup if invoked with the @samp{-q} or @samp{--no-init-file} options
   To keep Emacs from automatically making packages available at
 startup, change the variable @code{package-enable-at-startup} to
 @code{nil}.  You must do this in the early init file, as the variable
-is read before loading the regular init file.  Currently this variable
-cannot be set via Customize.
+is read before loading the regular init file.  Therefore, if you
+customize this variable via Customize, you should save your customized
+setting into your early init file.  To do this, set or change the value
+of the variable @code{custom-file} (@pxref{Saving Customizations}) to
+point to your early init file before saving the customized value of
+@code{package-enable-at-startup}.
 
 @findex package-quickstart-refresh
 @vindex package-quickstart
@@ -562,7 +635,7 @@ the command @kbd{M-x package-install-file}.
 @vindex package-user-dir
   Once installed, the contents of a package are placed in a
 subdirectory of @file{~/.emacs.d/elpa/} (you can change the name of
-that directory by changing the variable @code{package-user-dir}).  The
+that directory by customizing the variable @code{package-user-dir}).  The
 package subdirectory is named @file{@var{name}-@var{version}}, where
 @var{name} is the package name and @var{version} is its version
 string.
@@ -607,6 +680,9 @@ regular package listing.  If you just wish to clone the source of a
 package, without adding it to the package list, use
 @code{package-vc-checkout}.
 
+  Note that currently, built-in packages cannot be upgraded using
+@code{package-vc-install}.
+
 @findex package-report-bug
 @findex package-vc-prepare-patch
   With the source checkout, you might want to reproduce a bug against
@@ -616,17 +692,13 @@ maintainer, you can use the command @code{package-report-bug} to
 report a bug via Email.  This report will include all the user options
 that you have customized.  If you have made a change you wish to share
 with the maintainers, first commit your changes then use the command
-@code{package-vc-prepare-patch} to share it.  @xref{Preparing Patches}.
-
-@findex package-vc-install-from-checkout
-@findex package-vc-rebuild
-  If you maintain your own packages you might want to use a local
-checkout instead of cloning a remote repository.  You can do this by
-using @code{package-vc-install-from-checkout}, which creates a symbolic link
-from the package directory (@pxref{Package Files}) to your checkout
-and initializes the code.  Note that you might have to use
-@code{package-vc-rebuild} to repeat the initialization and update the
-autoloads.
+@code{package-vc-prepare-patch} to share it.
+@iftex
+@xref{Preparing Patches,,,emacs-xtra, Specialized Emacs Features}.
+@end iftex
+@ifnottex
+@xref{Preparing Patches}.
+@end ifnottex
 
 @subsection Specifying Package Sources
 @cindex package specification
@@ -686,6 +758,17 @@ package metadata.  If not given, the default is the package name with
 A string providing the repository-relative name of the documentation
 file from which to build an Info file.  This can be a Texinfo file or
 an Org file.
+
+@item :make
+A string or list of strings providing the target or targets defined in
+the repository Makefile which should run before building the Info file.
+Only takes effect when @code{package-vc-allow-build-commands} is
+non-@code{nil}.
+
+@item :shell-command
+A string providing the shell command to run before building the Info
+file.  Only takes effect when @code{package-vc-allow-build-commands}
+is non-@code{nil}.
 
 @item :vc-backend
 A symbol naming the VC backend to use for downloading a copy of the

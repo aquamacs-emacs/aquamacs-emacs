@@ -1,6 +1,6 @@
 ;;; ediff-mult.el --- support for multi-file/multi-buffer processing in Ediff  -*- lexical-binding:t -*-
 
-;; Copyright (C) 1995-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1995-2026 Free Software Foundation, Inc.
 
 ;; Author: Michael Kifer <kifer@cs.stonybrook.edu>
 ;; Package: ediff
@@ -43,7 +43,7 @@
 ;;                                 (...) ...)
 ;;         The function ediff-make-new-meta-list-element can be used to create
 ;;         2nd and subsequent elements of that list (i.e., after the
-;;         description header). See ediff-make-new-meta-list-element for the
+;;         description header).  See ediff-make-new-meta-list-element for the
 ;;         explanation of the two nil placeholders in such elements.
 ;;
 ;;         There is API for extracting the components of the members of the
@@ -1719,7 +1719,14 @@ multifile patches.  For `ediff-directory-revisions', we insist that
 all marked sessions must be active."
   (interactive)
   (let ((coding-system-for-read ediff-coding-system-for-read))
-    (or (ediff-buffer-live-p ediff-meta-diff-buffer)
+    (unless (and (ediff-buffer-live-p ediff-meta-diff-buffer)
+                 ;; We assume `ediff-meta-diff-buffer' doesn't
+                 ;; visit any file.  But if the user saves the
+                 ;; `ediff-meta-diff-buffer' to a file, that
+                 ;; assumption isn't right anymore.  (Bug#3348)
+                 ;; So, if `ediff-meta-diff-buffer' is visiting some
+                 ;; file, create a new buffer rather than reusing it.
+                 (not (buffer-file-name ediff-meta-diff-buffer)))
 	(setq ediff-meta-diff-buffer
 	      (get-buffer-create
 	       (ediff-unique-buffer-name "*Ediff Multifile Diffs" "*"))))

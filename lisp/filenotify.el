@@ -1,6 +1,6 @@
 ;;; filenotify.el --- watch files for changes on disk  -*- lexical-binding:t -*-
 
-;; Copyright (C) 2013-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2013-2026 Free Software Foundation, Inc.
 
 ;; Author: Michael Albinus <michael.albinus@gmx.de>
 
@@ -76,10 +76,10 @@ struct.")
   "Remove DESCRIPTOR from `file-notify-descriptors'.
 DESCRIPTOR should be an object returned by `file-notify-add-watch'.
 If it is registered in `file-notify-descriptors', a `stopped' event is sent."
-  (when-let ((watch (gethash descriptor file-notify-descriptors)))
+  (when-let* ((watch (gethash descriptor file-notify-descriptors)))
     (unwind-protect
-        ;; Send `stopped' event.
-        (file-notify-handle-event
+        ;; Insert `stopped' event.
+        (insert-special-event
          (make-file-notify
           :-event `(,descriptor stopped
                     ,(file-notify--watch-absolute-filename watch))
@@ -123,7 +123,9 @@ It is nil or a `file-notify--rename' defstruct where the cookie can be nil.")
 (defun file-notify--expand-file-name (watch file)
   "Full file name of FILE reported for WATCH."
   (directory-file-name
-   (expand-file-name file (file-notify--watch-directory watch))))
+   (if (file-name-absolute-p file)
+       (concat (file-remote-p (file-notify--watch-directory watch)) file)
+     (expand-file-name file (file-notify--watch-directory watch)))))
 
 (cl-defun file-notify--callback-inotify ((desc actions file
                                           &optional file1-or-cookie))
@@ -138,7 +140,7 @@ It is nil or a `file-notify--rename' defstruct where the cookie can be nil.")
                         ((memq action '(delete delete-self move-self)) 'deleted)
                         ((eq action 'moved-from) 'renamed-from)
                         ((eq action 'moved-to) 'renamed-to)
-                        ((eq action 'ignored) 'stopped)))
+                        ((memq action '(ignored unmount)) 'stopped)))
                      actions))
    file file1-or-cookie))
 
@@ -153,7 +155,8 @@ It is nil or a `file-notify--rename' defstruct where the cookie can be nil.")
                         ((eq action 'write) 'changed)
                         ((memq action '(attrib link)) 'attribute-changed)
                         ((eq action 'delete) 'deleted)
-                        ((eq action 'rename) 'renamed)))
+                        ((eq action 'rename) 'renamed)
+                        ((eq action 'revoke) 'stopped)))
                      actions))
    file file1-or-cookie))
 
@@ -179,7 +182,8 @@ It is nil or a `file-notify--rename' defstruct where the cookie can be nil.")
                         ((memq action
                                '(created changed attribute-changed deleted))
                          action)
-                        ((eq action 'moved) 'renamed)))
+                        ((eq action 'moved) 'renamed)
+                        ((eq action 'unmounted) 'stopped)))
                      (if (consp actions) actions (list actions))))
    file file1-or-cookie))
 
@@ -187,7 +191,7 @@ It is nil or a `file-notify--rename' defstruct where the cookie can be nil.")
   "Notification callback for file name handlers."
   (file-notify--handle-event
    desc
-   ;; File name handlers use gfilenotify or inotify actions.
+   ;; File name handlers use gfilenotify, inotify or w32notify actions.
    (delq nil (mapcar
               (lambda (action)
                 (cond
@@ -195,6 +199,7 @@ It is nil or a `file-notify--rename' defstruct where the cookie can be nil.")
                  ((memq action '(created changed attribute-changed deleted))
                   action)
                  ((eq action 'moved) 'renamed)
+                 ((eq action 'unmounted) 'stopped)
                  ;; inotify actions:
                  ((eq action 'create) 'created)
                  ((eq action 'modify) 'changed)
@@ -202,7 +207,12 @@ It is nil or a `file-notify--rename' defstruct where the cookie can be nil.")
                  ((memq action '(delete delete-self move-self)) 'deleted)
                  ((eq action 'moved-from) 'renamed-from)
                  ((eq action 'moved-to) 'renamed-to)
-                 ((eq action 'ignored) 'stopped)))
+                 ((memq action '(ignored unmount)) 'stopped)
+                 ;; w32notify actions:
+                 ((eq action 'added) 'created)
+                 ((eq action 'modified) 'changed)
+                 ((eq action 'removed) 'deleted)
+                 ((memq action '(renamed-from renamed-to)) action)))
               (if (consp actions) actions (list actions))))
    file file1-or-cookie))
 
@@ -230,16 +240,18 @@ It is nil or a `file-notify--rename' defstruct where the cookie can be nil.")
          (and (stringp file1)
               (string-equal (file-notify--watch-filename watch)
                             (file-name-nondirectory file1))))
-    (when file-notify-debug
-      (message
-       "file-notify-callback %S %S %S %S %S %S %S"
-       desc action file file1 watch
-       (file-notify--watch-absolute-filename watch)
-       (file-notify--watch-directory watch)))
-    (funcall (file-notify--watch-callback watch)
-             (if file1
-                 (list desc action file file1)
-               (list desc action file)))))
+    ;; The callback could have removed in `file-notify--rm-descriptor'.
+    (when (file-notify--watch-callback watch)
+      (when file-notify-debug
+        (message
+         "file-notify--call-handler %S %S %S %S %S %S %S"
+         desc action file file1 watch
+         (file-notify--watch-absolute-filename watch)
+         (file-notify--watch-directory watch)))
+      (funcall (file-notify--watch-callback watch)
+               (if file1
+                   (list desc action file file1)
+                 (list desc action file))))))
 
 (defun file-notify--handle-event (desc actions file file1-or-cookie)
   "Handle an event returned from file notification.
@@ -339,7 +351,7 @@ DESC is the back-end descriptor.  ACTIONS is a list of:
   "Add a watch for FILE in DIR with FLAGS, using inotify."
   (inotify-add-watch dir
                      (append
-                      '(dont-follow)
+                      '(dont-follow ignored unmount)
                       (and (memq 'change flags)
                            '(create delete delete-self modify move-self move))
                       (and (memq 'attribute-change flags)
@@ -352,6 +364,7 @@ DESC is the back-end descriptor.  ACTIONS is a list of:
   ;; directories, so we watch each file directly.
   (kqueue-add-watch file
                     (append
+                     '(revoke)
                      (and (memq 'change flags)
 	                  '(create delete write extend rename))
                      (and (memq 'attribute-change flags)
@@ -487,7 +500,8 @@ DESCRIPTOR should be an object returned by `file-notify-add-watch'."
   (maphash
    (lambda (key _value)
      (file-notify-rm-watch key))
-   file-notify-descriptors))
+   file-notify-descriptors)
+  (setq file-notify-descriptors (clrhash file-notify-descriptors)))
 
 (defun file-notify-valid-p (descriptor)
   "Check a watch specified by its DESCRIPTOR.

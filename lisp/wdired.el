@@ -1,8 +1,7 @@
 ;;; wdired.el --- Rename files editing their names in dired buffers -*- coding: utf-8; lexical-binding: t; -*-
 
-;; Copyright (C) 2004-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2004-2026 Free Software Foundation, Inc.
 
-;; Filename: wdired.el
 ;; Author: Juan León Lahoz García <juanleon1@gmail.com>
 ;; Old-Version: 2.0
 ;; Keywords: dired, environment, files, renaming
@@ -36,7 +35,7 @@
 ;; Dired buffer editable, by changing the buffer mode (which inhibits
 ;; all of the commands of Dired mode).  Here you can edit the names of
 ;; one or more files and directories, and when you press `C-c C-c',
-;; the renaming takes effect and you are back to dired mode.
+;; the renaming takes effect and you are back to Dired mode.
 ;;
 ;; Other things you can do with WDired:
 ;;
@@ -70,10 +69,11 @@
 ;;; Code:
 
 (require 'dired)
+(eval-when-compile (require 'cl-lib))
 (autoload 'dired-do-create-files-regexp "dired-aux")
 
 (defgroup wdired nil
-  "Mode to rename files by editing their names in dired buffers."
+  "Mode to rename files by editing their names in Dired buffers."
   :group 'dired)
 
 (defcustom wdired-use-interactive-rename nil
@@ -94,8 +94,7 @@ is not nil."
 That is, always move the point to the beginning of the filename at line.
 
 If `sometimes', only move to the beginning of filename if the point is
-before it, and `track-eol' is non-nil.  This behavior is very handy
-when editing several filenames.
+before it.  This behavior is very handy when editing several filenames.
 
 If nil, \"up\" and \"down\" movement is done as in any other buffer."
   :type '(choice (const :tag "As in any other mode" nil)
@@ -261,6 +260,10 @@ See `wdired-mode'."
   (add-function :override (local 'revert-buffer-function) #'wdired-revert)
   (set-buffer-modified-p nil)
   (setq buffer-undo-list nil)
+  ;; Non-nil `dired-filename-display-length' may cause filenames to be
+  ;; hidden partly, so we remove filename invisibility spec
+  ;; temporarily to ensure filenames are visible for editing.
+  (dired-filename-update-invisibility-spec)
   (run-mode-hooks 'wdired-mode-hook)
   (message "%s" (substitute-command-keys
 		 "Press \\[wdired-finish-edit] when finished \
@@ -435,7 +438,7 @@ non-nil means return old filename."
              (concat (dired-current-directory) file))))))
 
 (defun wdired-change-to-dired-mode ()
-  "Change the mode back to dired."
+  "Change the mode back to Dired."
   (or (eq major-mode 'wdired-mode)
       (error "Not a Wdired buffer"))
   (let ((inhibit-read-only t))
@@ -453,9 +456,12 @@ non-nil means return old filename."
   (force-mode-line-update)
   (setq buffer-read-only t)
   (setq major-mode 'dired-mode)
-  (setq mode-name "Dired")
+  (dired-sort-set-mode-line)
   (dired-advertise)
   (dired-hide-details-update-invisibility-spec)
+  ;; Restore filename invisibility spec that is removed in
+  ;; `wdired-change-to-wdired-mode'.
+  (dired-filename-update-invisibility-spec)
   (remove-hook 'kill-buffer-hook #'wdired-check-kill-buffer t)
   (remove-hook 'before-change-functions #'wdired--before-change-fn t)
   (remove-hook 'after-change-functions #'wdired--restore-properties t)
@@ -522,7 +528,7 @@ non-nil means return old filename."
     (when files-renamed
       (pcase-let ((`(,errs . ,successful-renames)
                    (wdired-do-renames files-renamed)))
-        (cl-incf errors errs)
+        (incf errors errs)
         ;; Some of the renames may fail -- in that case, don't mark an
         ;; already-existing file with the same name as renamed.
         (pcase-dolist (`(,file . _) wdired--old-marks)
@@ -556,8 +562,24 @@ non-nil means return old filename."
                         ;; been modified with their new name keeping
                         ;; the ones that are unmodified at the same place.
                         (cl-loop for f in (cdr dired-directory)
-                                 collect (or (assoc-default f files-renamed)
-                                             f))))))
+                                 collect
+                                 (or (assoc-default f files-renamed)
+                                     ;; F could be relative or
+                                     ;; abbreviated, whereas
+                                     ;; files-renamed always consists
+                                     ;; of absolute file names.
+                                     (let ((relative
+                                            (not (file-name-absolute-p f)))
+                                           (match
+                                            (assoc-default (expand-file-name f)
+                                                           files-renamed)))
+                                       (cond
+                                        ;; If it was relative, convert
+                                        ;; the new name back to relative.
+                                        ((and match relative)
+                                         (file-relative-name match))
+                                        (t match)))
+                                     f))))))
 	  ;; Re-sort the buffer.
 	  (revert-buffer)
 	  (let ((inhibit-read-only t))
@@ -655,8 +677,8 @@ non-nil means return old filename."
        (make-directory (file-name-directory file-new) t)))
 
 (defun wdired-exit ()
-  "Exit wdired and return to dired mode.
-Just return to dired mode if there are no changes.  Otherwise,
+  "Exit wdired and return to Dired mode.
+Just return to Dired mode if there are no changes.  Otherwise,
 ask a yes-or-no question whether to save or cancel changes,
 and proceed depending on the answer."
   (interactive)

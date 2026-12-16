@@ -1,6 +1,6 @@
 ;;; mairix.el --- Mairix interface for Emacs  -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2008-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2008-2026 Free Software Foundation, Inc.
 
 ;; Author: David Engster <dengste@eml.cc>
 ;; Keywords: mail searching
@@ -60,8 +60,7 @@
 
 ;;; History:
 
-;; 07/28/2008: version 0.2. Added VM interface, written by Ulrich
-;; Mueller.
+;; 07/28/2008: version 0.2. Added VM interface, written by Ulrich Müller.
 
 ;; 07/14/2008: Initial release
 
@@ -201,6 +200,8 @@ Currently there are `threads' and `flags'.")
 
 ;;;; Internal variables
 
+(defvar mairix-search-history nil
+  "Minibuffer history for `mairix-search'.")
 (defvar mairix-last-search nil)
 (defvar mairix-searches-changed nil)
 
@@ -288,7 +289,7 @@ Currently there are `threads' and `flags'.")
     (message-field-value field)))
 
 ;;; VM
-;;; written by Ulrich Mueller
+;;; written by Ulrich Müller
 
 (declare-function vm-quit "ext:vm-folder" (&optional no-change))
 (declare-function vm-visit-folder "ext:vm-startup"
@@ -335,7 +336,7 @@ If THREADS is non-nil, also display whole threads of found
 messages.  Results will be put into the default search file."
   (interactive
    (list
-    (read-string "Query: ")
+    (read-string "Query: " nil 'mairix-search-history)
     (y-or-n-p "Include threads? ")))
   (when (mairix-call-mairix
 	 (split-string search)

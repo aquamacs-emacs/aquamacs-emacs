@@ -3,18 +3,21 @@
 ## For details on Aquamacs, see README-Aquamacs.md
 
 GNU Emacs Installation Guide
-Copyright (C) 1992, 1994, 1996-1997, 2000-2024 Free Software Foundation,
+Copyright (C) 1992, 1994, 1996-1997, 2000-2026 Free Software Foundation,
 Inc.
 See the end of the file for license conditions.
 
 
-This file contains general information on building GNU Emacs.  For
-more information specific to the MS-Windows, GNUstep/macOS, and MS-DOS
-ports, also read the files nt/INSTALL, nextstep/INSTALL, and
-msdos/INSTALL.
+This file contains general information on building GNU Emacs.  If you
+are building an Emacs release tarball on a Unix or a GNU system, the
+instructions in this file should be sufficient.  For other
+configurations, we have additional specialized files:
 
-For information about building from a Git checkout (rather than an
-Emacs release), read the INSTALL.REPO file first.
+  . INSTALL.REPO if you build from a Git checkout
+  . nt/INSTALL if you build a native (non-Cygwin) Emacs for MS-Windows
+  . nextstep/INSTALL if you build for GNUstep/macOS
+  . java/INSTALL if you build for Android
+  . msdos/INSTALL if you build for MS-DOS
 
 
 BASIC INSTALLATION
@@ -59,6 +62,15 @@ sections if you need to.
 		 SOURCE-DIR/configure
 
       where SOURCE-DIR is the top-level Emacs source directory.
+
+  2c. If you don't have write access to the default directory where
+      Emacs and its data files will be installed, specify an alternative
+      installation directory:
+
+		 ./configure --prefix=/SOME/OTHER/DIRECTORY
+
+      where /SOME/OTHER/DIRECTORY is a directory writable by your user,
+      for example, a subdirectory of your home directory.
 
   3. When 'configure' finishes, it prints several lines of details
      about the system configuration.  Read those details carefully
@@ -265,13 +277,40 @@ to force GTK+ to run under Broadway, start Emacs like this:
 The GNUstep build also supports the Wayland window system.  If that is
 what you want, see nextstep/INSTALL.
 
+* Native compilation of Lisp files
+
+In addition to byte-compiling files of Lisp code, Emacs can also produce
+"native code", which usually runs several times faster than the
+corresponding byte-compiled code.  To build Emacs with this feature,
+your system must have not only GCC (the C compiler) and Binutils (the
+assembler and linker) but also the 'libgccjit' shared library, which is
+part of the GCC distribution.  If these components are available,
+building Emacs will automatically produce natively compiled Lisp code.
+
+By default, Emacs natively compiles only pre-loaded Lisp files during
+the build process; other Lisp files are natively compiled
+"just-in-time", i.e., the first time they are loaded into the running
+Emacs.  If you want Emacs to natively compile all Lisp files during the
+build ("ahead of time"), use the 'configure' option
+'--with-native-compilation=aot'.  If you do not want natively compiled
+Lisp code even if your system satisfies the build requirements, use the
+'configure' option '--with-native-compilation=no'.
+
 DETAILED BUILDING AND INSTALLATION:
 
-(This is for a Unix or Unix-like system.  For GNUstep and macOS,
-see nextstep/INSTALL.  For non-ancient versions of MS Windows, see
-the file nt/INSTALL.  For MS-DOS and MS Windows 3.X, see msdos/INSTALL.)
+(This is for a Unix or Unix-like system (including Cygwin on
+MS-Windows).  For GNUstep and macOS, see nextstep/INSTALL.  For building
+a native Windows Emacs for non-ancient versions of MS Windows, see the
+file nt/INSTALL.  For MS-DOS and MS Windows 3.X, see msdos/INSTALL.)
 
 1) See BASIC INSTALLATION above for getting and configuring Emacs.
+
+1a) For ordinary production builds, if you want to specify non-default
+compiler options via CFLAGS variable, we recommend against using
+optimization options -O3 or -Os, and also recommend not to use the
+compiler option -fsanitize=undefined.  These are known to sometimes cause
+problems with the generated code, and we recommend using them only in
+debugging builds or for testing specific problems in Emacs.
 
 2) In the unlikely event that 'configure' does not detect your system
 type correctly, consult './etc/MACHINES' to see what --host, --build
@@ -441,6 +480,12 @@ should put emacs and its data files.  This defaults to '/usr/local'.
   (where CONFIGURATION is the configuration name, like
   i686-pc-linux-gnu), unless the '--exec-prefix' option says otherwise.
 
+If you don't have write access to the default '/usr/local' tree, and
+cannot have root access (without which "make install" will fail),
+specify '--prefix=PREFIXDIR' where PREFIXDIR is a directory writable
+by your user, for example your HOME directory or some subdirectory of
+it.
+
 The '--exec-prefix=EXECDIR' option allows you to specify a separate
 portion of the directory tree for installing architecture-specific
 files, like executables and utility programs.  If specified,
@@ -484,12 +529,8 @@ Some tests might fail because the compiler should look in special
 directories for some header files, or link against optional
 libraries, or use special compilation options.  You can force
 'configure' and the build process which follows it to do that by
-setting the variables CPPFLAGS, CFLAGS, LDFLAGS, LIBS, CPP and CC
-before running 'configure'.  CPP is the command which invokes the
-preprocessor, CPPFLAGS lists the options passed to it, CFLAGS are
-compilation options, LDFLAGS are options used when linking, LIBS are
-libraries to link against, and CC is the command which invokes the
-compiler.  By default, gcc is used if available.
+setting the variables CC, CFLAGS, CPP, CPPFLAGS, LDFLAGS, and LIBS in
+the 'configure' command.
 
 Here's an example of a 'configure' invocation, assuming a Bourne-like
 shell such as Bash, which uses these variables:
@@ -504,6 +545,9 @@ files (in addition to the standard directories), instruct the linker
 to look in '/bar/mylib' for libraries, pass the -Og optimization
 switch to the compiler, and link against libfoo and libbar
 libraries in addition to the standard ones.
+
+For ordinary production builds, we recommend against using -O3 and -Os
+in CFLAGS, and also against using -fsanitize=undefined compiler option.
 
 For some libraries, like Gtk+, fontconfig and ALSA, 'configure' uses
 pkg-config to find where those libraries are installed.
@@ -554,17 +598,25 @@ need to create them if you have nothing to put in them.
 wish to add to various termcap entries.  (This is unlikely to be necessary.)
 
 6) Run 'make' in the top directory of the Emacs distribution to finish
-building Emacs in the standard way.  The final executable file is
-named 'src/emacs'.  You can execute this file "in place" without
-copying it, if you wish; then it automatically uses the sibling
-directories ../lisp, ../lib-src, ../info.
+building Emacs in the standard way.  The final executable file is named
+'src/emacs'.  You can execute this file "in place" without copying it,
+if you wish; then it automatically uses the sibling directories ../lisp,
+../lib-src, ../info, ../native-lisp (if built with support for native
+compilation).
+
+If you build Emacs in a directory separate from the source directory
+("out-of-tree"), run 'make' in the build directory.  Then you can
+execute the 'src/emacs' file under that directory "in place".  However,
+in this case the Emacs executable, while still using the ../lisp and
+../info subdirectories of the source tree, will use the ../lib-src and
+../native-lisp subdirectories from the build tree.
 
 Or you can "install" the executable and the other files into their
 installed locations, with 'make install'.  By default, Emacs's files
 are installed in the following directories:
 
 '/usr/local/bin' holds the executable programs users normally run -
-		'emacs', 'etags', 'ctags', 'emacsclient'.
+		'emacs', 'etags', 'emacsclient'.
 
 '/usr/local/share/emacs/VERSION/lisp' holds the Emacs Lisp library;
 		'VERSION' stands for the number of the Emacs version
@@ -574,6 +626,13 @@ are installed in the following directories:
 		allows you to have several versions of Emacs installed
 		at the same time; in particular, you don't have to
 		make Emacs unavailable while installing a new version.
+
+'/usr/local/lib/emacs/VERSION/native-lisp' holds the natively compiled
+		pre-loaded Emacs Lisp files.  If the build used the
+		'configure' option '--with-native-compilation=aot', then
+		this directory holds all natively compiled Lisp files.
+
+'~/.emacs.d/eln-cache/' holds the just-in-time natively compiled Lisp files.
 
 '/usr/local/share/emacs/VERSION/etc' holds the Emacs tutorial, the DOC
 		file, and other architecture-independent files Emacs
@@ -623,6 +682,12 @@ for its Lisp files by giving values for 'make' variables as part of
 the command.  See the section below called 'MAKE VARIABLES' for more
 information on this.
 
+If the directories where 'make install' installs files are not writable
+by your user, you might prefer invoking 'make && sudo make install'
+instead.  This first invokes 'make' to make sure all the required files
+are rebuilt with your user's permissions and ownership, and then
+installs them using the permissions of root.
+
 7) Check the file 'dir' in your site's info directory (usually
 /usr/local/share/info) to make sure that it has a menu entry for the
 Emacs info files.
@@ -641,8 +706,9 @@ configuration), type 'make distclean'.
 MAKE VARIABLES
 
 You can change where the build process installs Emacs and its data
-files by specifying values for 'make' variables as part of the 'make'
-command line.  For example, if you type
+files, and what programs and options the build process uses, by
+specifying values for 'make' variables as part of the 'make' command
+line.  For example, if you type
 
     make install bindir=/usr/local/gnubin
 
@@ -711,6 +777,19 @@ Here is a complete list of the variables you may want to set.
 'exec_prefix' serves the same purpose as 'prefix', but instead
 	determines the default values for the architecture-dependent
 	path variables - 'bindir' and 'libexecdir'.
+
+'CC' is the command which invokes the compiler.  By default, gcc is used
+	if available.
+
+'CFLAGS' are compilation options.
+
+'CPP' is the command which invokes the preprocessor.
+
+'CPPFLAGS' lists the options passed to CPP.
+
+'LDFLAGS' are options used when linking.
+
+'LIBS' are libraries to link against.
 
 The above variables serve analogous purposes in the makefiles for all
 GNU software; the following variables are specific to Emacs.

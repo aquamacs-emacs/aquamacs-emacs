@@ -1,6 +1,6 @@
 /* font.c -- "Font" primitives.
 
-Copyright (C) 2006-2024 Free Software Foundation, Inc.
+Copyright (C) 2006-2026 Free Software Foundation, Inc.
 Copyright (C) 2006, 2007, 2008, 2009, 2010, 2011
   National Institute of Advanced Industrial Science and Technology (AIST)
   Registration Number H13PRO009
@@ -177,8 +177,34 @@ font_make_entity (void)
        allocate_pseudovector (VECSIZE (struct font_entity),
 			      FONT_ENTITY_MAX, FONT_ENTITY_MAX, PVEC_FONT));
   XSETFONT (font_entity, entity);
+
+#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
+  entity->is_android = false;
+#endif
+
   return font_entity;
 }
+
+#ifdef HAVE_ANDROID
+
+Lisp_Object
+font_make_entity_android (int size)
+{
+  Lisp_Object font_entity;
+  struct font_entity *entity
+    = ((struct font_entity *)
+       allocate_pseudovector (size, FONT_ENTITY_MAX, FONT_ENTITY_MAX,
+			      PVEC_FONT));
+
+#if defined HAVE_ANDROID && !defined ANDROID_STUBIFY
+  entity->is_android = true;
+#endif
+
+  XSETFONT (font_entity, entity);
+  return font_entity;
+}
+
+#endif
 
 /* Create a font-object whose structure size is SIZE.  If ENTITY is
    not nil, copy properties from ENTITY to the font-object.  If
@@ -226,12 +252,20 @@ font_build_object (int vectorsize, Lisp_Object type,
 {
   int len;
   char name[256];
-  Lisp_Object font_object = font_make_object (vectorsize, entity, pixelsize);
+  char *xlfd_name;
+  Lisp_Object font_object;
+
+  font_object = font_make_object (vectorsize, entity, pixelsize);
 
   ASET (font_object, FONT_TYPE_INDEX, type);
-  len = font_unparse_xlfd (entity, pixelsize, name, sizeof name);
-  if (len > 0)
-    ASET (font_object, FONT_NAME_INDEX, make_string (name, len));
+  xlfd_name = font_dynamic_unparse_xlfd (entity, pixelsize);
+
+  if (xlfd_name)
+    {
+      ASET (font_object, FONT_NAME_INDEX, build_string (xlfd_name));
+      xfree (xlfd_name);
+    }
+
   len = font_unparse_fcname (entity, pixelsize, name, sizeof name);
   if (len > 0)
     ASET (font_object, FONT_FULLNAME_INDEX, make_string (name, len));
@@ -279,7 +313,7 @@ font_intern_prop (const char *str, ptrdiff_t len, bool force_symbol)
 	    {
 	      if (i == len)
 		return make_fixnum (n);
-	      if (INT_MULTIPLY_WRAPV (n, 10, &n))
+	      if (ckd_mul (&n, n, 10))
 		break;
 	    }
 
@@ -322,7 +356,7 @@ font_pixel_size (struct frame *f, Lisp_Object spec)
       if (FIXNUMP (val))
 	dpi = XFIXNUM (val);
       else
-	dpi = FRAME_RES_Y (f);
+	dpi = FRAME_RES (f);
       pixel_size = POINT_TO_PIXEL (point_size, dpi);
       return pixel_size;
     }
@@ -384,8 +418,24 @@ font_style_to_value (enum font_property_index prop, Lisp_Object val,
       eassert (len < 255);
       elt = make_vector (2, make_fixnum (100));
       ASET (elt, 1, val);
-      ASET (font_style_table, prop - FONT_WEIGHT_INDEX,
-	    CALLN (Fvconcat, table, make_vector (1, elt)));
+      Lisp_Object new_table = CALLN (Fvconcat, table, make_vector (1, elt));
+      /* Update the corresponding variable with the new value of the
+         modified slot of font_style_table.  */
+      switch (prop)
+	{
+	case FONT_WEIGHT_INDEX:
+	  Vfont_weight_table = new_table;
+	  break;
+	case FONT_SLANT_INDEX:
+	  Vfont_slant_table = new_table;
+	  break;
+	case FONT_WIDTH_INDEX:
+	  Vfont_width_table = new_table;
+	  break;
+	default:
+	  break;
+	}
+      ASET (font_style_table, prop - FONT_WEIGHT_INDEX, new_table);
       return (100 << 8) | (i << 4);
     }
   else
@@ -1041,8 +1091,8 @@ font_parse_xlfd_1 (char *name, ptrdiff_t len, Lisp_Object font, int segments)
   Lisp_Object val;
   char *p;
 
-  if (len > 255 || !len)
-    /* Maximum XLFD name length is 255. */
+  /* Reject empty XLFDs.  */
+  if (!len)
     return -1;
 
   /* Accept "*-.." as a fully specified XLFD. */
@@ -1250,6 +1300,167 @@ font_parse_xlfd (char *name, ptrdiff_t len, Lisp_Object font)
     return -1;
 }
 
+/* Return the XLFD name of FONT as a NULL terminated string, or NULL
+   if the font is invalid.  If FONT is a scalable font, return
+   PIXEL_SIZE as the XLFD's pixel size in lieu of its
+   FONT_SIZE_INDEX.  */
+
+char *
+font_dynamic_unparse_xlfd (Lisp_Object font, int pixel_size)
+{
+  char *p;
+  const char *f[XLFD_REGISTRY_INDEX + 1];
+  Lisp_Object val;
+  int i, j;
+  char *name;
+  USE_SAFE_ALLOCA;
+
+  eassert (FONTP (font));
+
+  for (i = FONT_FOUNDRY_INDEX, j = XLFD_FOUNDRY_INDEX; i <= FONT_REGISTRY_INDEX;
+       i++, j++)
+    {
+      if (i == FONT_ADSTYLE_INDEX)
+	j = XLFD_ADSTYLE_INDEX;
+      else if (i == FONT_REGISTRY_INDEX)
+	j = XLFD_REGISTRY_INDEX;
+      val = AREF (font, i);
+      if (NILP (val))
+	{
+	  if (j == XLFD_REGISTRY_INDEX)
+	    f[j] = "*-*";
+	  else
+	    f[j] = "*";
+	}
+      else
+	{
+	  if (SYMBOLP (val))
+	    val = SYMBOL_NAME (val);
+	  if (j == XLFD_REGISTRY_INDEX
+	      && ! strchr (SSDATA (val), '-'))
+	    {
+	      ptrdiff_t alloc = SBYTES (val) + 4;
+
+	      /* Change "jisx0208*" and "jisx0208" to "jisx0208*-*".  */
+	      f[j] = p = SAFE_ALLOCA (alloc);
+	      sprintf (p, "%s%s-*", SDATA (val),
+		       &"*"[SDATA (val)[SBYTES (val) - 1] == '*']);
+	    }
+	  else
+	    f[j] = SSDATA (val);
+	}
+    }
+
+  for (i = FONT_WEIGHT_INDEX, j = XLFD_WEIGHT_INDEX; i <= FONT_WIDTH_INDEX;
+       i++, j++)
+    {
+      val = font_style_symbolic (font, i, 0);
+      if (NILP (val))
+	f[j] = "*";
+      else
+	{
+	  int c, k, l;
+	  ptrdiff_t alloc;
+
+	  val = SYMBOL_NAME (val);
+	  alloc = SBYTES (val) + 1;
+	  f[j] = p = SAFE_ALLOCA (alloc);
+	  /* Copy the name while excluding '-', '?', ',', and '"'.  */
+	  for (k = l = 0; k < alloc; k++)
+	    {
+	      c = SREF (val, k);
+	      if (c != '-' && c != '?' && c != ',' && c != '"')
+		p[l++] = c;
+	    }
+	}
+    }
+
+  val = AREF (font, FONT_SIZE_INDEX);
+  eassert (NUMBERP (val) || NILP (val));
+  char font_size_index_buf[sizeof "-*"
+			   + max (INT_STRLEN_BOUND (EMACS_INT),
+				  1 + DBL_MAX_10_EXP + 1)];
+  if (INTEGERP (val))
+    {
+      intmax_t v;
+      if (! (integer_to_intmax (val, &v) && 0 < v))
+	v = pixel_size;
+      if (v > 0)
+	{
+	  f[XLFD_PIXEL_INDEX] = p = font_size_index_buf;
+	  sprintf (p, "%"PRIdMAX"-*", v);
+	}
+      else
+	f[XLFD_PIXEL_INDEX] = "*-*";
+    }
+  else if (FLOATP (val))
+    {
+      double v = XFLOAT_DATA (val) * 10;
+      f[XLFD_PIXEL_INDEX] = p = font_size_index_buf;
+      sprintf (p, "*-%.0f", v);
+    }
+  else
+    f[XLFD_PIXEL_INDEX] = "*-*";
+
+  char dpi_index_buf[sizeof "-" + 2 * INT_STRLEN_BOUND (EMACS_INT)];
+  if (FIXNUMP (AREF (font, FONT_DPI_INDEX)))
+    {
+      EMACS_INT v = XFIXNUM (AREF (font, FONT_DPI_INDEX));
+      f[XLFD_RESX_INDEX] = p = dpi_index_buf;
+      sprintf (p, "%"pI"d-%"pI"d", v, v);
+    }
+  else
+    f[XLFD_RESX_INDEX] = "*-*";
+
+  if (FIXNUMP (AREF (font, FONT_SPACING_INDEX)))
+    {
+      EMACS_INT spacing = XFIXNUM (AREF (font, FONT_SPACING_INDEX));
+
+      f[XLFD_SPACING_INDEX] = (spacing <= FONT_SPACING_PROPORTIONAL ? "p"
+			       : spacing <= FONT_SPACING_DUAL ? "d"
+			       : spacing <= FONT_SPACING_MONO ? "m"
+			       : "c");
+    }
+  else
+    f[XLFD_SPACING_INDEX] = "*";
+
+  char avgwidth_index_buf[INT_BUFSIZE_BOUND (EMACS_INT)];
+  if (FIXNUMP (AREF (font,  FONT_AVGWIDTH_INDEX)))
+    {
+      f[XLFD_AVGWIDTH_INDEX] = p = avgwidth_index_buf;
+      sprintf (p, "%"pI"d", XFIXNUM (AREF (font, FONT_AVGWIDTH_INDEX)));
+    }
+  else
+    f[XLFD_AVGWIDTH_INDEX] = "*";
+
+  /* Allocate a buffer large enough to accommodate the entire
+     XLFD.  */
+
+  name = xmalloc (strlen (f[XLFD_FOUNDRY_INDEX])
+		  + strlen (f[XLFD_FAMILY_INDEX])
+		  + strlen (f[XLFD_WEIGHT_INDEX])
+		  + strlen (f[XLFD_SLANT_INDEX])
+		  + strlen (f[XLFD_SWIDTH_INDEX])
+		  + strlen (f[XLFD_ADSTYLE_INDEX])
+		  + strlen (f[XLFD_PIXEL_INDEX])
+		  + strlen (f[XLFD_RESX_INDEX])
+		  + strlen (f[XLFD_SPACING_INDEX])
+		  + strlen (f[XLFD_AVGWIDTH_INDEX])
+		  + strlen (f[XLFD_REGISTRY_INDEX])
+		  + sizeof "-----------");
+
+  /* Return the XLFD.  */
+
+  sprintf (name, "-%s-%s-%s-%s-%s-%s-%s-%s-%s-%s-%s",
+	   f[XLFD_FOUNDRY_INDEX], f[XLFD_FAMILY_INDEX],
+	   f[XLFD_WEIGHT_INDEX], f[XLFD_SLANT_INDEX],
+	   f[XLFD_SWIDTH_INDEX], f[XLFD_ADSTYLE_INDEX],
+	   f[XLFD_PIXEL_INDEX], f[XLFD_RESX_INDEX],
+	   f[XLFD_SPACING_INDEX], f[XLFD_AVGWIDTH_INDEX],
+	   f[XLFD_REGISTRY_INDEX]);
+  SAFE_FREE ();
+  return name;
+}
 
 /* Store XLFD name of FONT (font-spec or font-entity) in NAME (NBYTES
    length), and return the name length.  If FONT_SIZE_INDEX of FONT is
@@ -1432,15 +1643,30 @@ font_parse_fcname (char *name, ptrdiff_t len, Lisp_Object font)
 	{
 	  bool decimal = 0, size_found = 1;
 	  for (q = p + 1; *q && *q != ':'; q++)
-	    if (! c_isdigit (*q))
-	      {
-		if (*q != '.' || decimal)
-		  {
-		    size_found = 0;
-		    break;
-		  }
-		decimal = 1;
-	      }
+	    {
+#ifdef HAVE_NTGUI
+	      /* MS-Windows has several CJK fonts whose name ends in
+                 "-ExtB".  It also has fonts whose names end in "-R" or
+                 "-B", and one font whose name ends in "-SB".  */
+	      if (q == p + 1 && (strncmp (q, "ExtB", 4) == 0
+				 || strncmp (q, "R", 1) == 0
+				 || strncmp (q, "B", 1) == 0
+				 || strncmp (q, "SB", 2) == 0))
+		{
+		  size_found = 0;
+		  break;
+		}
+#endif
+	      if (! c_isdigit (*q))
+		{
+		  if (*q != '.' || decimal)
+		    {
+		      size_found = 0;
+		      break;
+		    }
+		  decimal = 1;
+		}
+	    }
 	  if (size_found)
 	    {
 	      family_end = p;
@@ -1805,6 +2031,15 @@ font_parse_family_registry (Lisp_Object family, Lisp_Object registry, Lisp_Objec
       len = SBYTES (family);
       p0 = SSDATA (family);
       p1 = strchr (p0, '-');
+#ifdef HAVE_NTGUI
+      /* MS-Windows has fonts whose family name ends in "-ExtB" and
+         other suffixes which include a hyphen.  */
+      if (p1 && (strcmp (p1, "-ExtB") == 0
+		 || strcmp (p1, "-R") == 0
+		 || strcmp (p1, "-B") == 0
+		 || strcmp (p1, "-SB") == 0))
+	p1 = NULL;
+#endif
       if (p1)
 	{
 	  if ((*p0 != '*' && p1 - p0 > 0)
@@ -1852,8 +2087,12 @@ font_rescale_ratio (Lisp_Object font_entity)
 	  if (STRINGP (XCAR (elt)))
 	    {
 	      if (NILP (name))
-		name = Ffont_xlfd_name (font_entity, Qnil);
-	      if (fast_string_match_ignore_case (XCAR (elt), name) >= 0)
+		name = Ffont_xlfd_name (font_entity, Qnil, Qt);
+
+	      /* N.B. that `name' is set to nil if the resulting XLFD
+		 is too long.  */
+	      if (!NILP (name)
+		  && fast_string_match_ignore_case (XCAR (elt), name) >= 0)
 		return XFLOAT_DATA (XCDR (elt));
 	    }
 	  else if (FONT_SPEC_P (XCAR (elt)))
@@ -2031,7 +2270,7 @@ font_sort_entities (Lisp_Object list, Lisp_Object prefer,
       maxlen = ASIZE (vec);
     }
 
-  data = SAFE_ALLOCA (maxlen * sizeof *data);
+  SAFE_NALLOCA (data, 1, maxlen);
   best_score = 0xFFFFFFFF;
   best_entity = Qnil;
 
@@ -2249,6 +2488,8 @@ font_match_p (Lisp_Object spec, Lisp_Object font)
 	      val2 = XCDR (val2);
 	      if (CONSP (val2))
 		{
+		  if (! FONT_OBJECT_P (font))
+		    return 0;
 		  /* All characters in the list must be supported.  */
 		  for (; CONSP (val2); val2 = XCDR (val2))
 		    {
@@ -2261,6 +2502,8 @@ font_match_p (Lisp_Object spec, Lisp_Object font)
 		}
 	      else if (VECTORP (val2))
 		{
+		  if (! FONT_OBJECT_P (font))
+		    return 0;
 		  /* At most one character in the vector must be supported.  */
 		  for (i = 0; i < ASIZE (val2); i++)
 		    {
@@ -2460,12 +2703,30 @@ font_delete_unmatched (Lisp_Object vec, Lisp_Object spec, int size)
       entity = AREF (vec, i);
       if (! NILP (Vface_ignored_fonts))
 	{
-	  char name[256];
+	  char name[256], *xlfd;
 	  ptrdiff_t namelen;
 	  namelen = font_unparse_xlfd (entity, 0, name, 256);
+
 	  if (namelen >= 0)
-            if (font_is_ignored (name, namelen))
+	    {
+	      if (font_is_ignored (name, namelen))
                 continue;
+	    }
+	  else
+	    {
+	      /* The font family or foundry is too long for a 256
+		 character xlfd to accommodate.  */
+
+	      xlfd = font_dynamic_unparse_xlfd (entity, 0);
+
+	      if (xlfd && font_is_ignored (xlfd, sizeof (xlfd)))
+		{
+		  xfree (xlfd);
+		  continue;
+		}
+
+	      xfree (xlfd);
+	    }
 	}
       if (NILP (spec))
 	{
@@ -2997,7 +3258,7 @@ font_find_for_lface (struct frame *f, Lisp_Object *attrs, Lisp_Object spec, int 
     {
       double pt = XFIXNUM (attrs[LFACE_HEIGHT_INDEX]);
 
-      pixel_size = POINT_TO_PIXEL (pt / 10, FRAME_RES_Y (f));
+      pixel_size = POINT_TO_PIXEL (pt / 10, FRAME_RES (f));
       if (pixel_size < 1)
 	pixel_size = 1;
     }
@@ -3149,13 +3410,13 @@ font_open_for_lface (struct frame *f, Lisp_Object entity, Lisp_Object *attrs, Li
 	    }
 
 	  pt /= 10;
-	  size = POINT_TO_PIXEL (pt, FRAME_RES_Y (f));
+	  size = POINT_TO_PIXEL (pt, FRAME_RES (f));
 #ifdef HAVE_NS
 	  if (size == 0)
 	    {
 	      Lisp_Object ffsize = get_frame_param (f, Qfontsize);
 	      size = (NUMBERP (ffsize)
-		      ? POINT_TO_PIXEL (XFLOATINT (ffsize), FRAME_RES_Y (f))
+		      ? POINT_TO_PIXEL (XFLOATINT (ffsize), FRAME_RES (f))
 		      : 0);
 	    }
 #endif
@@ -3762,8 +4023,10 @@ valid font property name listed below:
 
 `:family', `:weight', `:slant', `:width'
 
-They are the same as face attributes of the same name.  See
-`set-face-attribute'.
+They are the same as face attributes of the same name (see
+`set-face-attribute'), except that `:family' could also be a symbol,
+and the value of the other three properties can also be a number,
+the numerical value of the style.
 
 `:foundry'
 
@@ -4056,7 +4319,7 @@ are to be displayed on.  If omitted, the selected frame is used.  */)
   if (FIXNUMP (val))
     {
       Lisp_Object font_dpi = AREF (font, FONT_DPI_INDEX);
-      int dpi = FIXNUMP (font_dpi) ? XFIXNUM (font_dpi) : FRAME_RES_Y (f);
+      int dpi = FIXNUMP (font_dpi) ? XFIXNUM (font_dpi) : FRAME_RES (f);
       plist[n++] = QCheight;
       plist[n++] = make_fixnum (PIXEL_TO_POINT (XFIXNUM (val) * 10, dpi));
     }
@@ -4129,12 +4392,15 @@ See also `font-get' for KEYs that have special meanings.  */)
 }
 
 DEFUN ("list-fonts", Flist_fonts, Slist_fonts, 1, 4, 0,
-       doc: /* List available fonts matching FONT-SPEC on the current frame.
-Optional 2nd argument FRAME specifies the target frame.
+       doc: /* List available fonts matching FONT-SPEC on FRAME.
+If FRAME is nil or omitted, it defaults to the selected frame,
 Optional 3rd argument NUM, if non-nil, limits the number of returned fonts.
 Optional 4th argument PREFER, if non-nil, is a font-spec to
 control the order of the returned list.  Fonts are sorted by
-how close they are to PREFER.  */)
+how close they are to PREFER.
+
+The return value is a list of font-entity objects describing available
+fonts which match FONT-SPEC.  */)
   (Lisp_Object font_spec, Lisp_Object frame, Lisp_Object num, Lisp_Object prefer)
 {
   struct frame *f = decode_live_frame (frame);
@@ -4209,16 +4475,20 @@ Optional 2nd argument FRAME, if non-nil, specifies the target frame.  */)
   return val;
 }
 
-DEFUN ("font-xlfd-name", Ffont_xlfd_name, Sfont_xlfd_name, 1, 2, 0,
+DEFUN ("font-xlfd-name", Ffont_xlfd_name, Sfont_xlfd_name, 1, 3, 0,
        doc: /*  Return XLFD name of FONT.
 FONT is a font-spec, font-entity, or font-object.
-If the name is too long for XLFD (maximum 255 chars), return nil.
+
+If the name is too long to be represented as an XLFD (maximum 255
+chars) and LONG_XLFDS is nil, return nil.
+
 If the 2nd optional arg FOLD-WILDCARDS is non-nil,
 the consecutive wildcards are folded into one.  */)
-  (Lisp_Object font, Lisp_Object fold_wildcards)
+  (Lisp_Object font, Lisp_Object fold_wildcards, Lisp_Object long_xlfds)
 {
-  char name[256];
+  char name_buffer[256], *name;
   int namelen, pixel_size = 0;
+  Lisp_Object string;
 
   CHECK_FONT (font);
 
@@ -4231,15 +4501,32 @@ the consecutive wildcards are folded into one.  */)
 	{
 	  if (NILP (fold_wildcards))
 	    return font_name;
+	  name = name_buffer;
 	  lispstpcpy (name, font_name);
 	  namelen = SBYTES (font_name);
 	  goto done;
 	}
       pixel_size = XFONT_OBJECT (font)->pixel_size;
     }
-  namelen = font_unparse_xlfd (font, pixel_size, name, 256);
-  if (namelen < 0)
-    return Qnil;
+
+  if (NILP (long_xlfds))
+    {
+      name = name_buffer;
+      namelen = font_unparse_xlfd (font, pixel_size, name, 256);
+      if (namelen < 0)
+	return Qnil;
+    }
+  else
+    {
+      /* Dynamically allocate the XLFD.  */
+      name = font_dynamic_unparse_xlfd (font, pixel_size);
+
+      if (!name)
+	return Qnil;
+
+      namelen = strlen (name);
+    }
+
  done:
   if (! NILP (fold_wildcards))
     {
@@ -4253,7 +4540,14 @@ the consecutive wildcards are folded into one.  */)
 	}
     }
 
-  return make_string (name, namelen);
+  /* If NAME is dynamically allocated, free it.  */
+
+  string = make_string (name, namelen);
+
+  if (name != name_buffer)
+    xfree (name);
+
+  return string;
 }
 
 void
@@ -4960,7 +5254,7 @@ DEFUN ("open-font", Fopen_font, Sopen_font, 1, 3, 0,
     {
       CHECK_NUMBER (size);
       if (FLOATP (size))
-	isize = POINT_TO_PIXEL (XFLOAT_DATA (size), FRAME_RES_Y (f));
+	isize = POINT_TO_PIXEL (XFLOAT_DATA (size), FRAME_RES (f));
       else if (! integer_to_intmax (size, &isize))
 	args_out_of_range (font_entity, size);
       if (! (INT_MIN <= isize && isize <= INT_MAX))
@@ -5457,7 +5751,7 @@ font_add_log (const char *action, Lisp_Object arg, Lisp_Object result)
       Lisp_Object tail, elt;
       AUTO_STRING (equal, "=");
 
-      val = Ffont_xlfd_name (arg, Qt);
+      val = Ffont_xlfd_name (arg, Qt, Qt);
       for (tail = AREF (arg, FONT_EXTRA_INDEX); CONSP (tail);
 	   tail = XCDR (tail))
 	{
@@ -5485,7 +5779,7 @@ font_add_log (const char *action, Lisp_Object arg, Lisp_Object result)
     result = font_vconcat_entity_vectors (result);
   if (FONTP (result))
     {
-      val = Ffont_xlfd_name (result, Qt);
+      val = Ffont_xlfd_name (result, Qt, Qt);
       if (! FONT_SPEC_P (result))
 	{
 	  AUTO_STRING (colon, ":");
@@ -5502,7 +5796,7 @@ font_add_log (const char *action, Lisp_Object arg, Lisp_Object result)
 	{
 	  val = XCAR (tail);
 	  if (FONTP (val))
-	    val = Ffont_xlfd_name (val, Qt);
+	    val = Ffont_xlfd_name (val, Qt, Qt);
 	  XSETCAR (tail, val);
 	}
     }
@@ -5513,7 +5807,7 @@ font_add_log (const char *action, Lisp_Object arg, Lisp_Object result)
 	{
 	  val = AREF (result, i);
 	  if (FONTP (val))
-	    val = Ffont_xlfd_name (val, Qt);
+	    val = Ffont_xlfd_name (val, Qt, Qt);
 	  ASET (result, i, val);
 	}
     }
@@ -5708,6 +6002,9 @@ This variable cannot be set; trying to do so will signal an error.  */);
   Vfont_width_table = BUILD_STYLE_TABLE (width_table);
   make_symbol_constant (intern_c_string ("font-width-table"));
 
+  /* Because the above 3 variables are slots in the vector we create
+     below, and because that vector is staticpro'd, we don't explicitly
+     staticpro the variables, to avoid wasting slots in staticvec[].  */
   staticpro (&font_style_table);
   font_style_table = CALLN (Fvector, Vfont_weight_table, Vfont_slant_table,
 			    Vfont_width_table);

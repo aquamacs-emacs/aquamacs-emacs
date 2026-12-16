@@ -1,6 +1,6 @@
 ;;; mail-utils.el --- utility functions used both by rmail and rnews  -*- lexical-binding: t -*-
 
-;; Copyright (C) 1985, 2001-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1985, 2001-2026 Free Software Foundation, Inc.
 
 ;; Maintainer: emacs-devel@gnu.org
 ;; Keywords: mail, news
@@ -45,6 +45,39 @@ Matching addresses are excluded from the Cc field in replies, and
 also the To field, unless this would leave an empty To field."
   :type '(choice regexp (const :tag "Your Name" nil))
   :group 'mail)
+
+(defun mail--wrap-re-regexp (re)
+  (concat "\\`[ \t]*"
+          "\\("
+          re
+          ; Re(1) or Re[1] or Re^1
+          "\\(([0-9]+)\\|\\[[0-9]+\\]\\|\\^[0-9]+\\)?"
+          ; SPC/NBSP followed by various colon variants and TAB/SPC
+          " ?\u00a0*"
+          "[" password-colon-equivalents "]"
+          "[ \t]*"
+          ; Handle repetition, eg "Re[1]: Re[2]:"
+          "\\)*"
+          "[ \t]*"))
+
+;;;###autoload
+(defcustom mail-re-regexps
+  '("RE" "R\u00c9\\.?" "FWD?" "رد" "回复" "回覆" "SV" "Antw\\.?"
+  "VS" "REF" "AW" "ΑΠ" "ΣΧΕΤ" "השב" "Vá" "R" "RIF" "BLS" "RES"
+  "Odp" "YNT" "ATB")
+  "List of localized \"Re\" abbreviations in various languages.
+Each component can be a regular expression or a simple string.  Matching
+is done case-insensitively.  Used to initialize the legacy
+`rmail-re-abbrevs' and `message-subject-re-regexp' user options."
+  :type '(repeat regexp)
+  :set (lambda (sym val)
+         (custom-set-default sym val)
+         (dolist (sym '(rmail-re-abbrevs
+                        message-subject-re-regexp))
+           (when (get sym 'standard-value)
+             (custom-reevaluate-setting sym))))
+  :group 'mail
+  :version "31.1")
 
 (defvar epa-inhibit)
 ;; Returns t if file FILE is an Rmail file.
@@ -286,7 +319,7 @@ If third arg ALL is non-nil, concatenate all such fields with commas between.
 If 4th arg LIST is non-nil, return a list of all such fields.
 If 5th arg DELETE is non-nil, delete all header lines that are
 included in the result.
-The buffer should be narrowed to just the header, else false
+The buffer should be narrowed to just the headers, else false
 matches may be returned from the message body."
   (save-excursion
     (goto-char (point-min))
@@ -371,7 +404,7 @@ matches may be returned from the message body."
 
 (defun mail-mbox-from ()
   "Return an mbox \"From \" line for the current message.
-The buffer should be narrowed to just the header."
+The buffer should be narrowed to just the headers."
   (let* ((from (mail-strip-quoted-names (or (mail-fetch-field "from")
 					    (mail-fetch-field "really-from")
 					    (mail-fetch-field "sender")

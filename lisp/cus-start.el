@@ -1,6 +1,6 @@
 ;;; cus-start.el --- define customization properties of builtins  -*- lexical-binding:t -*-
 
-;; Copyright (C) 1997, 1999-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1997, 1999-2026 Free Software Foundation, Inc.
 
 ;; Author: Per Abrahamsen <abraham@dina.kvl.dk>
 ;; Keywords: internal
@@ -41,34 +41,20 @@
     ;; else as well, so let's just not bother.
     ))
 
-;; Elements of this list have the form:
-;; SYMBOL GROUP TYPE VERSION REST...
-;; SYMBOL is the name of the variable.
-;; GROUP is the custom group to which it belongs (may also be a list
-;; of groups)
-;; TYPE is the defcustom :type.
-;; VERSION is the defcustom :version (or nil).
-;; REST is a set of :KEYWORD VALUE pairs.  Accepted :KEYWORDs are:
-;; :standard - standard value for SYMBOL (else use current value)
-;; :set - custom-set property
-;; :risky - risky-local-variable property
-;; :safe - safe-local-variable property
-;; :tag - custom-tag property
-(let (standard
-      native-p prop propval
-      ;; This function turns a value
-      ;; into an expression which produces that value.
-      (quoter (lambda (sexp)
-                ;; FIXME: We'd like to use macroexp-quote here, but cus-start
-                ;; is loaded too early in loadup.el for that.
-		(if (or (memq sexp '(t nil))
-			(keywordp sexp)
-			(and (listp sexp)
-			     (memq (car sexp) '(lambda)))
-			(stringp sexp)
-			(numberp sexp))
-		    sexp
-		  (list 'quote sexp))))
+(let* ((quoter
+       ;; This function turns a value
+       ;; into an expression which produces that value.
+       (lambda (sexp)
+         ;; FIXME: We'd like to use macroexp-quote here, but cus-start
+         ;; is loaded too early in loadup.el for that.
+	 (if (or (memq sexp '(t nil))
+		 (keywordp sexp)
+		 (and (listp sexp)
+		      (memq (car sexp) '(lambda)))
+		 (stringp sexp)
+		 (numberp sexp))
+	     sexp
+	   (list 'quote sexp))))
       (cursor-type-types
        '(choice
          (const :tag "Frame default" t)
@@ -77,14 +63,26 @@
                (const box) integer)
          (const :tag "Hollow cursor" hollow)
          (const :tag "Vertical bar" bar)
-         (cons  :tag "Vertical bar with specified height"
+         (cons  :tag "Vertical bar with specified width"
                 (const bar) integer)
          (const :tag "Horizontal bar" hbar)
-         (cons  :tag "Horizontal bar with specified width"
+         (cons  :tag "Horizontal bar with specified height"
                 (const hbar) integer)
-         (const :tag "None "nil))))
-  (pcase-dolist
-      (`(,symbol ,group ,type ,version . ,rest)
+         (const :tag "None "nil)))
+      (builtin-cus-vars
+       ;; Elements of this list have the form:
+       ;; SYMBOL GROUP TYPE VERSION REST...
+       ;; SYMBOL is the name of the variable.
+       ;; GROUP is the custom group to which it belongs (may also be a list
+       ;; of groups)
+       ;; TYPE is the defcustom :type.
+       ;; VERSION is the defcustom :version (or nil).
+       ;; REST is a set of :KEYWORD VALUE pairs.  Accepted :KEYWORDs are:
+       ;; :standard - standard value for SYMBOL (else use current value)
+       ;; :set - custom-set property
+       ;; :risky - risky-local-variable property
+       ;; :safe - safe-local-variable property
+       ;; :tag - custom-tag property
            `(;; alloc.c
 	     (gc-cons-threshold alloc integer)
 	     (gc-cons-percentage alloc float)
@@ -102,9 +100,9 @@
 	     (word-wrap display boolean)
              (word-wrap-by-category
               display boolean "28.1"
-              :set (lambda (symbol value)
-                     (set-default symbol value)
-                     (when value (require 'kinsoku))))
+              :set ,(lambda (symbol value)
+                      (set-default symbol value)
+                      (when value (require 'kinsoku))))
 	     (selective-display-ellipses display boolean)
 	     (indicate-empty-lines fringe boolean)
 	     (indicate-buffer-boundaries
@@ -152,14 +150,18 @@ Leaving \"Default\" unchecked is equivalent with specifying a default of
 	     (scroll-down-aggressively windows
 				       (choice (const :tag "off" nil) float)
 				       "21.1")
-	     (line-spacing display (choice (const :tag "none" nil) number)
+	     (line-spacing display
+                           (choice (const :tag "No spacing" nil)
+                                   (number :tag "Spacing below")
+                                   (cons :tag "Spacing above and below"
+                                         number number))
 			   "22.1")
 	     (cursor-in-non-selected-windows
 	      cursor ,cursor-type-types nil
 	      :tag "Cursor In Non-selected Windows"
-	      :set (lambda (symbol value)
-		     (set-default symbol value)
-		     (force-mode-line-update t)))
+	      :set ,(lambda (symbol value)
+		      (set-default symbol value)
+		      (force-mode-line-update t)))
 	     (transient-mark-mode editing-basics boolean nil
 				  :standard (not noninteractive)
 				  :initialize custom-initialize-delay
@@ -173,6 +175,13 @@ Leaving \"Default\" unchecked is equivalent with specifying a default of
 	      "24.1")
              (delete-auto-save-files auto-save boolean)
              (kill-buffer-delete-auto-save-files auto-save boolean "28.1")
+             (abbrev-mode abbrev boolean nil
+                          ;; Not `custom-set-minor-mode' because it is a
+                          ;; buffer-local minor mode.  Customizing it to
+                          ;; non-nil means enabling the mode in all
+                          ;; buffers which don't locally disable it.
+                          :initialize custom-initialize-default
+                          :set custom-set-default)
 	     ;; callint.c
 	     (mark-even-if-inactive editing-basics boolean)
 	     ;; callproc.c
@@ -220,8 +229,8 @@ Leaving \"Default\" unchecked is equivalent with specifying a default of
 			    (coding-system
 			     :tag "Single coding system"
 			     :value undecided
-			     :match (lambda (widget value)
-				      (and value (not (functionp value)))))
+			     :match ,(lambda (_widget value)
+				       (and value (not (functionp value)))))
 			    (function :value ignore))))
 	     ;; dired.c
 	     (completion-ignored-extensions dired
@@ -231,6 +240,7 @@ Leaving \"Default\" unchecked is equivalent with specifying a default of
 	     (inverse-video display boolean)
 	     (visible-bell display boolean)
 	     (no-redraw-on-reenter display boolean)
+	     (mouse-prefer-closest-glyph display boolean)
 
              ;; doc.c
              (text-quoting-style display
@@ -309,16 +319,21 @@ Leaving \"Default\" unchecked is equivalent with specifying a default of
               frames (choice
                       (const :tag "Off" :value nil)
                       (const :tag "On" :value t)
-                      (const :tag "Auto-raise" :value auto-raise)) "26.1")
+                      (const :tag "Auto-raise" :value auto-raise))
+              "26.1")
+             (yes-or-no-prompt menu string "30.1")
 	     ;; fontset.c
 	     ;; FIXME nil is the initial value, fontset.el setqs it.
 	     (vertical-centering-font-regexp display
 					     (choice (const nil) regexp))
 	     ;; frame.c
-	     (default-frame-alist frames
-	       (repeat (cons :format "%v"
-			     (symbol :tag "Parameter")
-			     (sexp :tag "Value"))))
+             (default-frame-alist
+              frames
+              (repeat (cons :format "%v"
+                            (symbol :tag "Parameter"
+                                    :completions ,frame--special-parameters)
+                            (sexp :tag "Value"
+                                  :complete frame--complete-parameter-value))))
 	     (mouse-highlight mouse (choice (const :tag "disabled" nil)
 					    (const :tag "always shown" t)
 					    (other :tag "hidden by keypress" 1))
@@ -341,12 +356,19 @@ Leaving \"Default\" unchecked is equivalent with specifying a default of
                             ;; :initialize custom-initialize-default
 			    :set custom-set-minor-mode)
 	     (frame-resize-pixelwise frames boolean "24.4")
+	     (alter-fullscreen-frames frames
+	                              (choice
+					    (const :tag "Forward request to window manager" nil)
+					    (const :tag "Reset fullscreen status first" t)
+					    (const :tag "Inhibit altering fullscreen frames" inhibit))
+				      "31.1")
 	     (frame-inhibit-implied-resize frames
 					   (choice
 					    (const :tag "Never" nil)
 					    (const :tag "Always" t)
+					    (const :tag "Force" force)
 					    (repeat (symbol :tag "Parameter")))
-					   "27.1")
+					   "31.1")
 	     (iconify-child-frame frames
 				  (choice
 				   (const :tag "Do nothing" nil)
@@ -356,9 +378,18 @@ Leaving \"Default\" unchecked is equivalent with specifying a default of
 				  "26.1")
 	     (tooltip-reuse-hidden-frame tooltip boolean "26.1")
              (use-system-tooltips tooltip boolean "29.1")
+             (delete-frame-choose-selected
+              frames
+              (choice (const :tag "Most recently used" mru)
+                      (const :tag "Oldest visible " nil))
+              "31.1")
 	     ;; fringe.c
 	     (overflow-newline-into-fringe fringe boolean)
 	     ;; image.c
+             (image-scaling-factor image
+                                   (choice number
+                                           (const :tag "Automatically compute" auto))
+                                   "26.1")
 	     (imagemagick-render-type image integer "24.1")
 	     ;; indent.c
 	     (indent-tabs-mode indent boolean)
@@ -369,6 +400,7 @@ Leaving \"Default\" unchecked is equivalent with specifying a default of
 	     (auto-save-timeout auto-save (choice (const :tag "off" nil)
 						  (integer :format "%v")))
 	     (echo-keystrokes minibuffer number)
+             (echo-keystrokes-help minibuffer boolean "30.1")
 	     (polling-period keyboard float)
 	     (double-click-time mouse (restricted-sexp
 				       :match-alternatives (integerp 'nil 't)))
@@ -398,6 +430,7 @@ Leaving \"Default\" unchecked is equivalent with specifying a default of
 	     ;;    			(directory :format "%v"))))
 	     (load-prefer-newer lisp boolean "24.4")
              (record-all-keys keyboard boolean)
+             (multiple-terminals-merge-keyboards keyboard boolean "31.1")
 	     ;; minibuf.c
 	     (minibuffer-follows-selected-frame
               minibuffer (choice (const :tag "Always" t)
@@ -574,6 +607,12 @@ Leaving \"Default\" unchecked is equivalent with specifying a default of
              (ns-use-fullscreen-animation ns boolean "25.1")
              (ns-use-srgb-colorspace ns boolean "24.4")
              (ns-scroll-event-delta-factor ns float "29.1")
+
+             (ns-click-through
+	      ns (choice (const :tag "Never (nil)" :value nil)
+                  (const :tag "Always (t)" :value t))
+              "31.1")
+
 	     ;; process.c
 	     (delete-exited-processes processes-basics boolean)
              (process-error-pause-time processes-basics integer "29.1")
@@ -590,6 +629,9 @@ Leaving \"Default\" unchecked is equivalent with specifying a default of
                (const :tag "Default" nil)
                (const :tag "Silent" ignore)
                function))
+             ;; treesit.c
+             (treesit-extra-load-path
+              treesit (repeat (directory :format "%v")))
 	     ;; undo.c
 	     (undo-limit undo integer "27.1")
 	     (undo-strong-limit undo integer "27.1")
@@ -604,6 +646,8 @@ This should only be chosen under exceptional circumstances,
 since it could result in memory overflow and make Emacs crash."
 					      nil))
 			       "27.1")
+             ;; w32fns.c
+             (w32-follow-system-dark-mode display boolean "30.1")
 	     ;; window.c
 	     (temp-buffer-show-function windows (choice (const nil) function))
 	     (next-screen-context-lines windows integer)
@@ -684,26 +728,28 @@ since it could result in memory overflow and make Emacs crash."
 	      display (choice
 		       (const :tag "Off" :value nil)
 		       (const :tag "Immediate" :value t)
-		       (number :tag "Delay by secs" :value 0.5)) "22.1")
+		       (number :tag "Delay by secs" :value 0.5))
+              "22.1")
              (tool-bar-style
 	      frames (choice
 		      (const :tag "Images" :value image)
 		      (const :tag "Text" :value text)
-		      (const :tag "Both" :value both)
-		      (const :tag "Both-horiz" :value both-horiz)
-		      (const :tag "Text-image-horiz" :value text-image-horiz)
-		      (const :tag "System default" :value nil)) "24.1")
+		      (const :tag "Both, text below image" :value both)
+		      (const :tag "Both, text to right of image" :value both-horiz)
+		      (const :tag "Both, text to left of image" :value text-image-horiz)
+		      (const :tag "System default" :value nil))
+              "24.1")
              (tool-bar-max-label-size frames integer "24.1")
              (tab-bar-position
               tab-bar (choice
                        (const :tag "Tab bar above tool bar" nil)
                        (const :tag "Tab bar below tool bar" t))
               "27.1"
-              :set (lambda (sym val)
-                     (set-default sym val)
-                     ;; Redraw the bars:
-                     (tab-bar-mode -1)
-                     (tab-bar-mode 1)))
+              :set ,(lambda (sym val)
+                      (set-default sym val)
+                      ;; Redraw the bars:
+                      (tab-bar-mode -1)
+                      (tab-bar-mode 1)))
 	     (auto-hscroll-mode scrolling
                                 (choice
                                  (const :tag "Don't scroll automatically"
@@ -798,7 +844,7 @@ since it could result in memory overflow and make Emacs crash."
                       :format "%v")
                integer)
               "27.1"
-              :safe (lambda (value) (or (booleanp value) (integerp value))))
+              :safe ,(lambda (value) (or (booleanp value) (integerp value))))
              (display-fill-column-indicator-character
               display-fill-column-indicator
               (choice
@@ -810,7 +856,7 @@ since it could result in memory overflow and make Emacs crash."
                       :value nil)
                character)
               "27.1"
-              :safe (lambda (value) (or (characterp value) (null value))))
+              :safe ,(lambda (value) (or (characterp value) (null value))))
              (composition-break-at-point display boolean "29.1")
 	     ;; xfaces.c
 	     (scalable-fonts-allowed
@@ -841,96 +887,110 @@ since it could result in memory overflow and make Emacs crash."
 	     (x-select-enable-clipboard-manager killing boolean "24.1")
 	     ;; xsettings.c
 	     (font-use-system-font font-selection boolean "23.2")
+             ;; xwidget.c
+             (xwidget-webkit-disable-javascript xwidget boolean "30.1")
              ;; haikuterm.c
              (haiku-debug-on-fatal-error debug boolean "29.1")
              ;; haikufns.c
              (haiku-use-system-tooltips tooltip boolean "29.1")))
-    (setq ;; If we did not specify any standard value expression above,
-	  ;; use the current value as the standard value.
-	  standard (if (setq prop (memq :standard rest))
-		       (cadr prop)
-		     (if (default-boundp symbol)
-			 (funcall quoter (default-value symbol))))
-	  ;; Don't complain about missing variables which are
-	  ;; irrelevant to this platform.
-	  native-p (save-match-data
-		     (cond
-		      ((string-match "\\`dos-" (symbol-name symbol))
-		       (eq system-type 'ms-dos))
-		      ((string-match "\\`w32-" (symbol-name symbol))
-		       (eq system-type 'windows-nt))
-		      ((string-match "\\`ns-" (symbol-name symbol))
-		       (featurep 'ns))
-                      ((string-match "\\`haiku-" (symbol-name symbol))
-                       (featurep 'haiku))
-                      ((eq symbol 'process-error-pause-time)
-                       (not (eq system-type 'ms-dos)))
-                      ((eq symbol 'x-gtk-use-native-input)
-                       (and (featurep 'x)
-                            (featurep 'gtk)))
-		      ((string-match "\\`x-.*gtk" (symbol-name symbol))
-		       (featurep 'gtk))
-		      ((string-match "clipboard-manager" (symbol-name symbol))
-		       (boundp 'x-select-enable-clipboard-manager))
-                      ((or (equal "scroll-bar-adjust-thumb-portion"
-			          (symbol-name symbol))
-                           (equal "x-scroll-event-delta-factor"
-                                  (symbol-name symbol))
-                           (equal "x-dnd-disable-motif-drag"
-                                  (symbol-name symbol))
-                           (equal "x-auto-preserve-selections"
-                                  (symbol-name symbol)))
-		       (featurep 'x))
-		      ((string-match "\\`x-" (symbol-name symbol))
-		       (fboundp 'x-create-frame))
-		      ((string-match "selection" (symbol-name symbol))
-		       (fboundp 'x-selection-exists-p))
-		      ((string-match "fringe" (symbol-name symbol))
-		       (boundp 'fringe-bitmaps))
-		      ((string-match "\\`imagemagick" (symbol-name symbol))
-		       (fboundp 'imagemagick-types))
-		      ((equal "font-use-system-font" (symbol-name symbol))
-		       (featurep 'system-font-setting))
-		      ;; Conditioned on x-create-frame, because that's
-		      ;; the condition for loadup.el to preload tool-bar.el.
-		      ((string-match "tool-bar-" (symbol-name symbol))
-		       (fboundp 'x-create-frame))
-		      ((string-match "tab-bar-" (symbol-name symbol))
-		       (fboundp 'x-create-frame))
-		      ((equal "vertical-centering-font-regexp"
-			      (symbol-name symbol))
-		       ;; Any function from fontset.c will do.
-		       (fboundp 'new-fontset))
-		      (t t))))
+      )
+  (pcase-dolist (`(,symbol ,group ,type ,version . ,rest) builtin-cus-vars)
     (if (not (boundp symbol))
 	;; If variables are removed from C code, give an error here!
-	(and native-p
-	     (message "Note, built-in variable `%S' not bound" symbol))
+        (let ((native-p
+	       ;; Don't complain about missing variables which are
+	       ;; irrelevant to this platform.
+               (let ((sym-name (symbol-name symbol)))
+		 (cond
+		  ((string-prefix-p "dos-" sym-name)
+                   (eq system-type 'ms-dos))
+		  ((string-prefix-p "w32-" sym-name)
+                   (eq system-type 'windows-nt))
+		  ((string-prefix-p "ns-" sym-name)
+		   (featurep 'ns))
+                  ((string-prefix-p "haiku-" sym-name)
+                   (featurep 'haiku))
+                  ((eq symbol 'process-error-pause-time)
+                   (not (eq system-type 'ms-dos)))
+                  ((eq symbol 'x-gtk-use-native-input)
+                   (and (featurep 'x)
+                        (featurep 'gtk)))
+		  ((string-match-p "\\`x-.*gtk" sym-name)
+		   (featurep 'gtk))
+		  ((string-search "clipboard-manager" sym-name)
+		   (boundp 'x-select-enable-clipboard-manager))
+                  ((memq symbol
+                         '(scroll-bar-adjust-thumb-portion
+                           x-scroll-event-delta-factor
+                           x-dnd-disable-motif-drag
+                           x-auto-preserve-selections))
+		   (featurep 'x))
+		  ((string-prefix-p "x-" sym-name)
+		   (fboundp 'x-create-frame))
+		  ((string-search "selection" sym-name)
+		   (fboundp 'x-selection-exists-p))
+		  ((string-search "fringe" sym-name)
+		   (boundp 'fringe-bitmaps))
+		  ((string-prefix-p "imagemagick" sym-name)
+		   (fboundp 'imagemagick-types))
+		  ((eq symbol 'font-use-system-font)
+		   (featurep 'system-font-setting))
+		  ;; Conditioned on x-create-frame, because that's
+		  ;; the condition for loadup.el to preload tool-bar.el.
+		  ((string-prefix-p "tool-bar-" sym-name)
+		   (fboundp 'x-create-frame))
+		  ((string-prefix-p "tab-bar-" sym-name)
+		   (fboundp 'x-create-frame))
+                  ((string-prefix-p "image-" sym-name)
+                   (fboundp 'x-create-frame))
+		  ((eq symbol 'vertical-centering-font-regexp)
+		   ;; Any function from fontset.c will do.
+		   (fboundp 'new-fontset))
+                  ((string-prefix-p "xwidget-" sym-name)
+                   (boundp 'xwidget-internal))
+                  ((string-prefix-p "treesit-" sym-name)
+                   ;; Any function from treesit.c will do.
+                   (fboundp 'treesit-language-available-p))
+		  (t t)))))
+	  (when native-p
+	    (error "built-in variable `%S' not bound" symbol)))
+
       ;; Save the standard value, unless we already did.
-      (or (get symbol 'standard-value)
-	  (put symbol 'standard-value (list standard)))
+      (unless (get symbol 'standard-value)
+        (let* ((prop (memq :standard rest))
+               (standard
+                ;; If we did not specify any standard value expression above,
+	        ;; use the current value as the standard value.
+	        (cond (prop (cadr prop))
+	              ((default-boundp symbol)
+		       (funcall quoter (default-value symbol))))))
+	  (put symbol 'standard-value (list standard))))
+
       ;; We need these properties independent of whether cus-start is loaded.
-      (if (setq prop (memq :safe rest))
-	  (put symbol 'safe-local-variable (cadr prop)))
-      (if (setq prop (memq :risky rest))
-	  (put symbol 'risky-local-variable (cadr prop)))
-      (if (setq prop (memq :set rest))
-	  (put symbol 'custom-set (cadr prop)))
+      (let ((safe  (memq :safe  rest))
+            (risky (memq :risky rest))
+            (set   (memq :set   rest)))
+        (when safe  (put symbol 'safe-local-variable  (cadr safe)))
+        (when risky (put symbol 'risky-local-variable (cadr risky)))
+        (when set   (put symbol 'custom-set           (cadr set))))
+
       ;; This is used by describe-variable.
       (if version (put symbol 'custom-version version))
-      ;; Don't re-add to custom-delayed-init-variables post-startup.
-      (unless after-init-time
-	;; Note this is the _only_ initialize property we handle.
-	(if (eq (cadr (memq :initialize rest)) #'custom-initialize-delay)
-	    ;; These vars are defined early and should hence be initialized
-	    ;; early, even if this file happens to be loaded late.  so add them
-	    ;; to the end of custom-delayed-init-variables.  Otherwise,
-	    ;; auto-save-file-name-transforms will appear in customize-rogue.
-	    (add-to-list 'custom-delayed-init-variables symbol 'append)))
-      ;; If this is NOT while dumping Emacs, set up the rest of the
-      ;; customization info.  This is the stuff that is not needed
-      ;; until someone does M-x customize etc.
-      (unless dump-mode
+      ;; `cus-start' can be loaded twice: it's preloaded by `loadup.el'
+      ;; (at which point we don't set up all the info) but can be *re*loaded
+      ;; later on demand by `custom' (and `info-xref') to get the full info.
+      ;; `cus-start--preload' is bound to t by loadup.el before it loads
+      ;; this file.
+      (if (bound-and-true-p cus-start--preload)
+	  ;; Note this is the _only_ initialize property we handle.
+	  (if (eq (cadr (memq :initialize rest)) #'custom-initialize-delay)
+	      ;; These vars are defined early and should hence be initialized
+	      ;; early, even if this file happens to be loaded late.  so add
+              ;; them to the end of custom-delayed-init-variables.  Otherwise,
+	      ;; auto-save-file-name-transforms will appear in customize-rogue.
+	      (add-to-list 'custom-delayed-init-variables symbol 'append))
+	;; We're not preloading, so set up the rest of the customization info.
+        ;; This is the stuff that is not needed until M-x customize etc.
 	;; Add it to the right group(s).
 	(if (listp group)
 	    (dolist (g group)
@@ -939,12 +999,14 @@ since it could result in memory overflow and make Emacs crash."
 	;; Set the type.
 	(put symbol 'custom-type type)
 	(while rest
-	  (setq prop (car rest)
-		propval (cadr rest)
-		rest (nthcdr 2 rest))
-	  (cond ((memq prop '(:standard :risky :safe :set))) ; handled above
-		((eq prop :tag)
-		 (put symbol 'custom-tag propval))))))))
+	  (let ((prop (car rest))
+		(propval (cadr rest)))
+	    (setq rest (nthcdr 2 rest))
+	    (cond ((memq prop '(:standard :risky :safe :set :initialize))
+                   nil)  ; handled above
+		  ((eq prop :tag)
+		   (put symbol 'custom-tag propval))
+                  (t (error "bad keyword in cus-start.el: %S" prop)))))))))
 
 (custom-add-to-group 'font-lock 'open-paren-in-column-0-is-defun-start
 		     'custom-variable)

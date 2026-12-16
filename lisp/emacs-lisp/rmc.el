@@ -1,6 +1,6 @@
 ;;; rmc.el --- read from a multiple choice question -*- lexical-binding: t -*-
 
-;; Copyright (C) 2016-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2016-2026 Free Software Foundation, Inc.
 
 ;; Maintainer: emacs-devel@gnu.org
 
@@ -63,7 +63,15 @@
   (let* ((buf-name (if (stringp show-help)
                        show-help
                      "*Multiple Choice Help*"))
-         (buf (get-buffer-create buf-name)))
+         (buf (get-buffer-create buf-name))
+         ;; Show non-selected resized Help window at bottom.
+         (help-window-select nil)
+         (display-buffer-base-action
+          `(display-buffer--maybe-at-bottom
+            . ((window-height . ,#'fit-window-to-buffer))))
+         ;; Inhibit useless message "Type q in help window to delete it".
+         (set-message-functions (cons 'inhibit-message set-message-functions))
+         (inhibit-message-regexps (cons "^Type " inhibit-message-regexps)))
     (if (stringp help-string)
         (with-help-window buf
           (with-current-buffer buf
@@ -71,7 +79,6 @@
       (with-help-window buf
         (with-current-buffer buf
           (erase-buffer)
-          (pop-to-buffer buf)
           (insert prompt "\n\n")
           (let* ((columns (/ (window-width) 25))
                  (fill-column 21)
@@ -126,7 +133,8 @@
 (defun read-multiple-choice (prompt choices &optional help-string show-help
                                     long-form)
   "Ask user to select an entry from CHOICES, prompting with PROMPT.
-This function allows to ask the user a multiple-choice question.
+This function is used to ask the user a question with multiple
+choices.
 
 CHOICES should be a list of the form (KEY NAME [DESCRIPTION]).
 KEY is a character the user should type to select the entry.
@@ -144,11 +152,16 @@ If optional argument SHOW-HELP is non-nil, show the help screen
 immediately, before any user input.  If SHOW-HELP is a string,
 use it as the name of the help buffer.
 
-This function translates user input into responses by consulting
-the bindings in `query-replace-map'; see the documentation of
-that variable for more information.  The relevant bindings for the
-purposes of this function are `recenter', `scroll-up', `scroll-down',
-and `edit'.
+By default, this function uses the minibuffer to read the key
+non-modally (see `read-from-minibuffer').  However, if
+`read-char-choice-use-read-key' is non-nil, the modal `read-key'
+function is used instead.
+
+In case of using the modal `read-key', this function translates user
+input into responses by consulting the bindings in `query-replace-map';
+see the documentation of that variable for more information.  The
+relevant bindings for the purposes of this function are `recenter',
+`scroll-up', `scroll-down', and `edit'.
 If the user types the `recenter', `scroll-up', or `scroll-down'
 responses, the function performs the requested window recentering or
 scrolling, and then asks the question again.  If the user enters `edit',
@@ -173,10 +186,17 @@ Usage example:
                       \\='((?a \"always\")
                         (?s \"session only\")
                         (?n \"no\")))"
-  (if long-form
-      (read-multiple-choice--long-answers prompt choices)
-    (read-multiple-choice--short-answers
-     prompt choices help-string show-help)))
+  (cond (long-form
+         (read-multiple-choice--long-answers prompt choices))
+        ((or read-char-choice-use-read-key (use-dialog-box-p))
+         (read-multiple-choice--short-answers
+          prompt choices help-string show-help))
+        (t
+         (read-multiple-choice--from-minibuffer
+          prompt choices help-string show-help))))
+
+(declare-function touch-screen-scroll "touch-screen.el")
+(declare-function touch-screen-pinch "touch-screen.el")
 
 (defun read-multiple-choice--short-answers (prompt choices help-string show-help)
   (let* ((dialog-p (use-dialog-box-p))
@@ -187,8 +207,8 @@ Usage example:
           (format
            "%s (%s): "
            prompt
-           (mapconcat (lambda (e) (cdr e)) altered-names ", ")))
-         tchar buf wrong-char answer)
+           (mapconcat #'cdr altered-names ", ")))
+         tchar buf wrong-char answer command)
     (save-window-excursion
       (save-excursion
         (if show-help
@@ -212,43 +232,88 @@ Usage example:
                                     (car elem)))
                             prompt-choices)))
                   (condition-case nil
-                      (let ((cursor-in-echo-area t))
-                        (read-event))
+                      (let ((cursor-in-echo-area t)
+                            ;; Do NOT use read-event here.  That
+                            ;; function does not consult
+                            ;; input-decode-map (bug#75886).
+                            (key (read-key)))
+                        (when (eq key ?\C-g)
+                          (signal 'quit nil))
+                        key)
                     (error nil))))
-          (setq answer (lookup-key query-replace-map (vector tchar) t))
-          (setq tchar
-                (cond
-                 ((eq answer 'recenter)
-                  (recenter) t)
-                 ((eq answer 'scroll-up)
-                  (ignore-errors (scroll-up-command)) t)
-                 ((eq answer 'scroll-down)
-                  (ignore-errors (scroll-down-command)) t)
-                 ((eq answer 'scroll-other-window)
-                  (ignore-errors (scroll-other-window)) t)
-                 ((eq answer 'scroll-other-window-down)
-                  (ignore-errors (scroll-other-window-down)) t)
-                 ((eq answer 'edit)
-                  (save-match-data
-                    (save-excursion
-                      (message "%s"
-                               (substitute-command-keys
-                                "Recursive edit; type \\[exit-recursive-edit] to return to help screen"))
-                      (recursive-edit))))
-                 (t tchar)))
-          (when (eq tchar t)
-            (setq wrong-char nil
-                  tchar nil))
-          ;; The user has entered an invalid choice, so display the
-          ;; help messages.
-          (when (and (not (eq tchar nil))
-                     (not (assq tchar choices)))
-	    (setq wrong-char (not (memq tchar `(?? ,help-char)))
-                  tchar nil)
-            (when wrong-char
-              (ding))
-            (setq buf (rmc--show-help prompt help-string show-help
-                                      choices altered-names))))))
+          (if (memq (car-safe tchar) '(touchscreen-begin
+                                       touchscreen-end
+                                       touchscreen-update))
+              ;; Execute commands generally bound to certain touchscreen
+              ;; events.
+              (progn
+                (when (setq command
+                            (let ((current-key-remap-sequence
+                                   (vector tchar)))
+                              ;; Provide an empty prompt so that it may
+                              ;; not repeatedly display and/or disable
+                              ;; the on-screen keyboard, or move point.
+                              (touch-screen-translate-touch "")))
+                  (setq command (if (> (length command) 0)
+                                    (aref command 0)
+                                  nil))
+                  (setq tchar nil)
+                  (cond
+                   ((null command)) ; Read another event.
+                   ((memq (car-safe command) '(mouse-1 mouse-2))
+                    ;; Display the on-screen keyboard if a tap should be
+                    ;; registered.
+                    (frame-toggle-on-screen-keyboard (selected-frame)
+                                                     nil))
+                   ;; Respond to scroll and pinch events as if RMC were
+                   ;; not in progress.
+                   ((eq (car-safe command) 'touchscreen-scroll)
+                    (touch-screen-scroll command))
+                   ((eq (car-safe command) 'touchscreen-pinch)
+                    (touch-screen-pinch command))
+                   ;; Prevent other touchscreen-generated events from
+                   ;; reaching the default conditional.
+                   ((memq (or (and (symbolp command) command)
+                              (car-safe command))
+                          '(touchscreen-hold touchscreen-drag
+                                             touchscreen-restart-drag))
+                    nil)
+                   (t (setq tchar command)))))
+            (setq answer (lookup-key query-replace-map (vector tchar) t))
+            (setq tchar
+                  (cond
+                   ((eq answer 'recenter)
+                    (recenter) t)
+                   ((eq answer 'scroll-up)
+                    (ignore-errors (scroll-up-command)) t)
+                   ((eq answer 'scroll-down)
+                    (ignore-errors (scroll-down-command)) t)
+                   ((eq answer 'scroll-other-window)
+                    (ignore-errors (scroll-other-window)) t)
+                   ((eq answer 'scroll-other-window-down)
+                    (ignore-errors (scroll-other-window-down)) t)
+                   ((eq answer 'edit)
+                    (save-match-data
+                      (save-excursion
+                        (message
+                         "%s"
+                         (substitute-command-keys
+                          "Recursive edit; type \\[exit-recursive-edit] to return to help screen"))
+                        (recursive-edit))))
+                   (t tchar)))
+            (when (eq tchar t)
+              (setq wrong-char nil
+                    tchar nil))
+            ;; The user has entered an invalid choice, so display the
+            ;; help messages.
+            (when (and (not (eq tchar nil))
+                       (not (assq tchar choices)))
+	      (setq wrong-char (not (memq tchar `(?? ,help-char)))
+                    tchar nil)
+              (when wrong-char
+                (ding))
+              (setq buf (rmc--show-help prompt help-string show-help
+                                        choices altered-names)))))))
     (when (buffer-live-p buf)
       (kill-buffer buf))
     (assq tchar choices)))
@@ -263,6 +328,66 @@ Usage example:
     (seq-find (lambda (elem)
                 (equal (cadr elem) answer))
               choices)))
+
+(defvar overriding-text-conversion-style)
+
+(defun read-multiple-choice--from-minibuffer (prompt choices help-string show-help)
+  ;; Read short answers from the minibuffer.
+  (let* ((prompt-choices
+          (if show-help choices (append choices '((?? "?")))))
+         (altered-names (mapcar #'rmc--add-key-description prompt-choices))
+         (full-prompt
+          (format
+           "%s (%s): "
+           prompt
+           (mapconcat #'cdr altered-names ", ")))
+         tchar buf
+         (map (make-sparse-keymap))
+         (cmd-char
+          (lambda ()
+            (interactive)
+            (setq tchar last-command-event)
+            (exit-minibuffer)))
+         (cmd-help
+          (lambda ()
+            (interactive)
+            (setq buf (rmc--show-help prompt help-string show-help
+                                      choices altered-names))))
+         (cmd-wrong
+          (lambda ()
+            (interactive)
+            (ding)
+            (setq buf (rmc--show-help prompt help-string show-help
+                                      choices altered-names))
+            (minibuffer-message "Invalid choice")
+            (sit-for 2)))
+         (this-command this-command)
+         (real-this-command real-this-command)
+         (enable-recursive-minibuffers t)
+         (overriding-text-conversion-style nil))
+
+    (unwind-protect
+        (progn
+          (when show-help
+            (setq buf (rmc--show-help prompt help-string show-help
+                                      choices altered-names)))
+
+          (set-keymap-parent map minibuffer-local-map)
+          (dolist (char choices)
+            (define-key map `[,(car char)] cmd-char))
+          (define-key map [help-char] cmd-help)
+          (unless show-help (define-key map [??] cmd-help))
+          (define-key map [remap self-insert-command] cmd-wrong)
+
+          (when (fboundp 'set-text-conversion-style)
+            (set-text-conversion-style text-conversion-style))
+          (read-from-minibuffer full-prompt nil map))
+
+      (when (buffer-live-p buf)
+        (let ((kill-buffer-quit-windows t))
+          (kill-buffer buf))))
+
+    (assq tchar choices)))
 
 (provide 'rmc)
 

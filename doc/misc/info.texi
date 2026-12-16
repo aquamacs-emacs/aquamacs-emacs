@@ -5,6 +5,7 @@
 @comment %**start of header
 @setfilename info.info
 @settitle Info
+@documentlanguage en
 @include docstyle.texi
 @syncodeindex fn cp
 @syncodeindex vr cp
@@ -15,7 +16,7 @@
 This file describes how to use Info, the menu-driven GNU
 documentation system.
 
-Copyright @copyright{} 1989, 1992, 1996--2024 Free Software Foundation,
+Copyright @copyright{} 1989, 1992, 1996--2026 Free Software Foundation,
 Inc.
 
 @quotation
@@ -463,7 +464,10 @@ Now type @kbd{]}, to learn about the @kbd{]} and @kbd{[} commands.
 @end menu
 
 @node Help-], , , Help-Inv
-@subsection The @kbd{]} and @kbd{[} commands
+@c @subheading and not @section to avoid warnings from makeinfo due to
+@c the fact that all the 3 items in the above menu point to the same
+@c node.  The downside is that the section name has no number.
+@subheading The @kbd{]} and @kbd{[} commands
 
 If you type @kbd{n} now, you get an error message saying that this
 node has no next node.  Similarly, if you type @kbd{p}, the error
@@ -473,7 +477,7 @@ depends on the Info reader you use.)  This is because @kbd{n} and
 level}.  The present node is contained in a menu (see next) of the
 node you came from, and hence is considered to be at a lower level.
 It is the only node in the previous node's menu (even though it was
-listed three times). Hence it has no next or previous node that
+listed three times).  Hence it has no next or previous node that
 @kbd{n} or @kbd{p} could move to.
 
 If you systematically move through a manual by typing @kbd{n}, you run
@@ -708,7 +712,10 @@ there's no next node.
 @end format
 
 @node Help-FOO,  ,  , Help-M
-@subsection The @kbd{u} command
+@c @subheading and not @subsection to avoid warnings from makeinfo due to
+@c the fact that all the 3 items in the above menu point to the same
+@c node.  The downside is that the subsection name has no number.
+@subheading The @kbd{u} command
 
   Congratulations!  This is the node @samp{Help-FOO}.  It has an @samp{Up}
 pointer @samp{Help-M}, the node you just came from via the @kbd{m}

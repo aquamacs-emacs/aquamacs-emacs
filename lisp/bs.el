@@ -1,6 +1,6 @@
 ;;; bs.el --- menu for selecting and displaying buffers -*- lexical-binding: t -*-
 
-;; Copyright (C) 1998-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1998-2026 Free Software Foundation, Inc.
 
 ;; Author: Olaf Sylvester <Olaf.Sylvester@netsurf.de>
 ;; Maintainer: emacs-devel@gnu.org
@@ -73,8 +73,8 @@
 ;; This package offers two functions for buffer cycling.  If you want to cycle
 ;; through buffer list you can use `bs-cycle-next' or `bs-cycle-previous'.
 ;; Bind these function to a key like
-;;   (global-set-key [(f9)]   'bs-cycle-previous)
-;;   (global-set-key [(f10)]  'bs-cycle-next)
+;;   (keymap-global-set "<f9>"  #'bs-cycle-previous)
+;;   (keymap-global-set "<f10>" #'bs-cycle-next)
 ;;
 ;; Both functions use a special subset of all buffers for cycling to avoid
 ;; to go through internal buffers like *Messages*.
@@ -180,15 +180,14 @@ must return a string representing the column's value."
 
 ;; Font-Lock-Settings
 (defvar bs-mode-font-lock-keywords
-  (list ;; header in font-lock-type-face
-   (list (bs--make-header-match-string)
-	 '(1 font-lock-type-face append) '(1 'bold append))
-   ;; Buffername embedded by *
-   (list "^\\(.*\\*.*\\*.*\\)$" 1 'font-lock-constant-face)
-   ;; Dired-Buffers
-   '("^..\\(.*Dired .*\\)$" 1 font-lock-function-name-face)
-   ;; the star for modified buffers
-   '("^.\\(\\*\\) +[^\\*]"     1 font-lock-comment-face))
+  `(;; header in bold font-lock-type-face
+    (,(bs--make-header-match-string) (1 '(font-lock-type-face bold)))
+    ;; Buffername embedded by *
+    ("^\\(.*\\*.*\\*.*\\)$" (1 'font-lock-constant-face))
+    ;; Dired-Buffers
+    ("^..\\(.*Dired .*\\)$" (1 'font-lock-function-name-face))
+    ;; the star for modified buffers
+    ("^.\\(\\*\\) +[^\\*]"  (1 'font-lock-comment-face)))
   "Default font lock expressions for Buffer Selection Menu.")
 
 (defcustom bs-max-window-height 20
@@ -255,7 +254,7 @@ See also `bs-maximal-buffer-name-column'."
 (defcustom bs-configurations
   '(("all" nil nil nil nil nil)
     ("files" nil nil nil bs-visits-non-file bs-sort-buffer-interns-are-last)
-    ("files-and-scratch" "^\\*scratch\\*$" nil nil bs-visits-non-file
+    ("files-and-scratch" "\\`\\*scratch\\*\\'" nil nil bs-visits-non-file
      bs-sort-buffer-interns-are-last)
     ("all-intern-last" nil nil nil nil bs-sort-buffer-interns-are-last))
   "List of all configurations you can use in the Buffer Selection Menu.
@@ -420,10 +419,7 @@ naming a sort behavior.  Default is \"by nothing\" which means no sorting."
 Non-nil means to show all buffers.  Otherwise show buffers
 defined by current configuration `bs-current-configuration'.")
 
-(defvar bs--window-config-coming-from nil
-  "Window configuration before starting Buffer Selection Menu.")
-
-(defvar bs--intern-show-never "^ \\|\\*buffer-selection\\*"
+(defvar bs--intern-show-never "\\` \\|\\*buffer-selection\\*"
   "Regular expression specifying which buffers never to show.
 A buffer whose name matches this regular expression will never be
 included in the buffer list.")
@@ -442,17 +438,6 @@ Used internally, only.")
   "v"       #'bs-view
   "!"       #'bs-select-in-one-window
   "F"       #'bs-select-other-frame
-  "1"       #'digit-argument
-  "2"       #'digit-argument
-  "3"       #'digit-argument
-  "4"       #'digit-argument
-  "5"       #'digit-argument
-  "6"       #'digit-argument
-  "7"       #'digit-argument
-  "8"       #'digit-argument
-  "9"       #'digit-argument
-  "-"       #'negative-argument
-  "ESC -"   #'negative-argument
   "o"       #'bs-select-other-window
   "C-o"     #'bs-tmp-select-other-window
   "<up>"    #'bs-up
@@ -467,7 +452,6 @@ Used internally, only.")
   "d"       #'bs-delete
   "C-d"     #'bs-delete-backward
   "k"       #'bs-delete
-  "g"       #'bs-refresh
   "C"       #'bs-set-configuration-and-refresh
   "c"       #'bs-select-next-configuration
   "q"       #'bs-kill
@@ -490,6 +474,23 @@ Used internally, only.")
   "?"       #'describe-mode
   "<mouse-2>" #'bs-mouse-select
   "<mouse-3>" #'bs-mouse-select-other-frame)
+
+(defcustom bs-default-action-list '((display-buffer-reuse-window
+				     display-buffer-below-selected)
+				    (reusable-frames . nil)
+				    (window-height . window-min-height))
+  "Default action list for showing the '*bs-selection*' buffer.
+
+This list will be passed to `pop-to-buffer' as its ACTION argument.
+It should be a cons cell (FUNCTIONS . ALIST), where FUNCTIONS is
+an action function or a list of action functions and ALIST is an
+action alist.  Each such action function should accept two
+arguments: a buffer to display and an alist of the same form as
+ALIST.  See `display-buffer' for details."
+  :type display-buffer--action-custom-type
+  :risky t
+  :version "30.1"
+  :group 'bs)
 
 ;; ----------------------------------------------------------------------
 ;; Functions
@@ -560,11 +561,11 @@ function.  SORT-DESCRIPTION is an element of `bs-sort-functions'."
   "Redisplay whole Buffer Selection Menu.
 If KEEP-LINE-P is non-nil the point will stay on current line.
 SORT-DESCRIPTION is an element of `bs-sort-functions'."
-  (let ((line (count-lines 1 (point))))
+  (let ((line (line-number-at-pos)))
     (bs-show-in-buffer (bs-buffer-list nil sort-description))
     (when keep-line-p
       (goto-char (point-min))
-      (forward-line line))
+      (forward-line (1- line)))
     (beginning-of-line)))
 
 (defun bs--goto-current-buffer ()
@@ -572,9 +573,8 @@ SORT-DESCRIPTION is an element of `bs-sort-functions'."
 Actually, it goes to the line which begins with the character
 in `bs-string-current' or `bs-string-current-marked'."
   (let ((regexp (concat "^"
-			(regexp-quote bs-string-current)
-			"\\|^"
-			(regexp-quote bs-string-current-marked)))
+			(regexp-opt (list bs-string-current
+			                  bs-string-current-marked))))
 	point)
     (save-excursion
       (goto-char (point-min))
@@ -590,24 +590,7 @@ in `bs-string-current' or `bs-string-current-marked'."
     (format "Show buffer by configuration %S"
 	    bs-current-configuration)))
 
-(defun bs--track-window-changes (frame)
-  "Track window changes to refresh the buffer list.
-Used from `window-size-change-functions'."
-  (let ((win (get-buffer-window "*buffer-selection*" frame)))
-    (when win
-      (with-selected-window win
-	(bs--set-window-height)))))
-
-(defun bs--remove-hooks ()
-  "Remove `bs--track-window-changes' and auxiliary hooks."
-  (remove-hook 'window-size-change-functions 'bs--track-window-changes)
-  ;; Remove itself
-  (remove-hook 'kill-buffer-hook 'bs--remove-hooks t)
-  (remove-hook 'change-major-mode-hook 'bs--remove-hooks t))
-
-(put 'bs-mode 'mode-class 'special)
-
-(define-derived-mode bs-mode nil "Buffer-Selection-Menu"
+(define-derived-mode bs-mode special-mode "Buffer-Selection-Menu"
   "Major mode for editing a subset of Emacs's buffers.
 \\<bs-mode-map>
 Aside from two header lines each line describes one buffer.
@@ -654,34 +637,21 @@ apply it.
 \\[bs-show-sorted] -- display buffer list sorted by next sort aspect.
 
 \\[bs-kill] -- leave Buffer Selection Menu without a selection.
-\\[bs-refresh] -- refresh Buffer Selection Menu.
+\\[revert-buffer] -- refresh Buffer Selection Menu.
 \\[describe-mode] -- display this help text."
   (buffer-disable-undo)
-  (setq buffer-read-only t
-	truncate-lines t
+  (setq truncate-lines t
 	show-trailing-whitespace nil)
   (setq-local font-lock-defaults '(bs-mode-font-lock-keywords t))
   (setq-local font-lock-verbose nil)
   (setq-local font-lock-global-modes '(not bs-mode))
-  (setq-local revert-buffer-function 'bs-refresh)
-  (add-hook 'window-size-change-functions 'bs--track-window-changes)
-  (add-hook 'kill-buffer-hook 'bs--remove-hooks nil t)
-  (add-hook 'change-major-mode-hook 'bs--remove-hooks nil t))
-
-(defun bs--restore-window-config ()
-  "Restore window configuration on the current frame."
-  (when bs--window-config-coming-from
-    (let ((frame (selected-frame)))
-      (unwind-protect
-	   (set-window-configuration bs--window-config-coming-from)
-	(select-frame frame)))
-    (setq bs--window-config-coming-from nil)))
+  (setq-local revert-buffer-function #'bs-refresh))
 
 (defun bs-kill ()
   "Let buffer disappear and reset window configuration."
   (interactive)
   (bury-buffer (current-buffer))
-  (bs--restore-window-config))
+  (quit-window))
 
 (defun bs-abort ()
   "Ding and leave Buffer Selection Menu without a selection."
@@ -705,14 +675,16 @@ Arguments are IGNORED (for `revert-buffer')."
 (defun bs--set-window-height ()
   "Change the height of the selected window to suit the current buffer list."
   (unless (one-window-p t)
-    (fit-window-to-buffer (selected-window) bs-max-window-height)))
+    (fit-window-to-buffer (selected-window) bs-max-window-height nil nil nil
+			  ;; preserve-size
+			  t)))
 
 (defun bs--current-buffer ()
   "Return buffer on current line.
 Raise an error if not on a buffer line."
   (beginning-of-line)
   (let ((line (+ (- bs-header-lines-length)
-		 (count-lines 1 (point)))))
+		 (count-lines (point-min) (point)))))
     (when (< line 0)
       (error "You are on a header row"))
     (nth line bs-current-list)))
@@ -742,7 +714,7 @@ Leave Buffer Selection Menu."
   (interactive)
   (let ((buffer (bs--current-buffer)))
     (bury-buffer (current-buffer))
-    (bs--restore-window-config)
+    (quit-window)
     (switch-to-buffer buffer)
     (when bs--marked-buffers
       ;; Some marked buffers for selection
@@ -765,7 +737,7 @@ Leave Buffer Selection Menu."
   (interactive)
   (let ((buffer (bs--current-buffer)))
     (bury-buffer (current-buffer))
-    (bs--restore-window-config)
+    (quit-window)
     (switch-to-buffer-other-window buffer)))
 
 (defun bs-tmp-select-other-window ()
@@ -781,7 +753,7 @@ Leave Buffer Selection Menu."
   (interactive)
   (let ((buffer (bs--current-buffer)))
     (bury-buffer (current-buffer))
-    (bs--restore-window-config)
+    (quit-window)
     (switch-to-buffer-other-frame buffer)))
 
 (defun bs-mouse-select-other-frame (event)
@@ -944,7 +916,7 @@ WHAT is a value of nil, `never', or `always'."
 			     (end-of-line)
 			     (if (eobp) (point) (1+ (point)))))
     (when (eobp)
-      (backward-delete-char 1)
+      (delete-char -1)
       (beginning-of-line)
       (recenter -1))
     (bs--set-window-height)))
@@ -1022,7 +994,7 @@ Uses function `read-only-mode'."
 (defun bs--up ()
   "Move point vertically up one line.
 If on top of buffer list go to last line."
-  (if (> (count-lines 1 (point)) bs-header-lines-length)
+  (if (> (count-lines (point-min) (point)) bs-header-lines-length)
       (forward-line -1)
     (goto-char (point-max))
     (beginning-of-line)
@@ -1052,7 +1024,7 @@ A value of nil means BUFFER belongs to a file."
 
 (defun bs-sort-buffer-interns-are-last (_b1 b2)
   "Function for sorting internal buffers at the end of all buffers."
-  (string-match-p "^\\*" (buffer-name b2)))
+  (string-match-p "\\`\\*" (buffer-name b2)))
 
 ;; ----------------------------------------------------------------------
 ;; Configurations:
@@ -1073,19 +1045,19 @@ These variables are `bs-dont-show-regexp', `bs-must-show-regexp',
   "Define a configuration for showing only buffers visiting a file."
   (bs-config-clear)
   (setq ;; I want to see *-buffers at the end
-   bs-buffer-sort-function 'bs-sort-buffer-interns-are-last
+   bs-buffer-sort-function #'bs-sort-buffer-interns-are-last
    ;; Don't show files who don't belong to a file
-   bs-dont-show-function 'bs-visits-non-file))
+   bs-dont-show-function #'bs-visits-non-file))
 
 (defun bs-config--files-and-scratch ()
   "Define a configuration for showing buffer *scratch* and file buffers."
   (bs-config-clear)
   (setq ;; I want to see *-buffers at the end
-   bs-buffer-sort-function 'bs-sort-buffer-interns-are-last
+   bs-buffer-sort-function #'bs-sort-buffer-interns-are-last
    ;; Don't show files who don't belong to a file
-   bs-dont-show-function 'bs-visits-non-file
+   bs-dont-show-function #'bs-visits-non-file
    ;; Show *scratch* buffer.
-   bs-must-show-regexp "^\\*scratch\\*$"))
+   bs-must-show-regexp "\\`\\*scratch\\*\\'"))
 
 (defun bs-config--all ()
   "Define a configuration for showing all buffers.
@@ -1097,7 +1069,7 @@ Reset all according variables by `bs-config-clear'."
 Internal buffers appear at end of all buffers."
   (bs-config-clear)
   ;; I want to see *-buffers at the end
-  (setq bs-buffer-sort-function 'bs-sort-buffer-interns-are-last))
+  (setq bs-buffer-sort-function #'bs-sort-buffer-interns-are-last))
 
 (defun bs-set-configuration (name)
   "Set configuration to the one saved under string NAME in `bs-configurations'.
@@ -1165,12 +1137,23 @@ Select buffer *buffer-selection* and display buffers according to current
 configuration `bs-current-configuration'.  Set window height, fontify buffer
 and move point to current buffer."
   (setq bs-current-list list)
-  (switch-to-buffer (get-buffer-create "*buffer-selection*"))
+  (let* ((window-combination-limit 'window-size)
+	 (bs-buf (get-buffer-create "*buffer-selection*"))
+	 (bs-win (progn
+		   (pop-to-buffer bs-buf bs-default-action-list)
+		   (selected-window))))
+    ;; Delete other windows showing *buffer-selection*.
+    ;; Done after pop-to-buffer, instead of just calling delete-windows-on,
+    ;; to allow display-buffer-reuse(-mode)?-window to be used in ALIST.
+    (dolist (w (get-buffer-window-list bs-buf 'not t))
+      (unless (eq w bs-win)
+	(with-demoted-errors "Error deleting window: %S"
+	  (delete-window w)))))
   (bs-mode)
   (let* ((inhibit-read-only t)
 	 (map-fun (lambda (entry)
 		    (string-width (buffer-name entry))))
-	 (max-length-of-names (apply 'max
+	 (max-length-of-names (apply #'max
 				     (cons 0 (mapcar map-fun list))))
 	 (name-entry-length (min bs-maximal-buffer-name-column
 				 (max bs-minimal-buffer-name-column
@@ -1219,7 +1202,7 @@ buffer list used for buffer cycling."
   "Like `message' but don't log it on the message log.
 All arguments ARGS are transferred to function `message'."
   (let ((message-log-max nil))
-    (apply 'message args)))
+    (apply #'message args)))
 
 (defvar bs--cycle-list nil
   "Current buffer list used for cycling.")
@@ -1346,11 +1329,11 @@ ALL-BUFFERS is the list of buffers appearing in Buffer Selection Menu."
               'help-echo "mouse-2: select this buffer, mouse-3: select in other frame"
               'mouse-face 'highlight))
 
-(defun bs--get-mode-name (start-buffer _all-buffers)
+(defun bs--get-mode-name (_start-buffer _all-buffers)
   "Return the name of mode of current buffer for Buffer Selection Menu.
 START-BUFFER is the buffer where we started buffer selection.
 ALL-BUFFERS is the list of buffers appearing in Buffer Selection Menu."
-  (format-mode-line mode-name nil nil start-buffer))
+  (format-mode-line mode-name nil nil nil))
 
 (defun bs--get-file-name (_start-buffer _all-buffers)
   "Return string for column `File' in Buffer Selection Menu.
@@ -1415,8 +1398,7 @@ function of one argument, the string heading for the column."
 	       (bs--format-aux (funcall col (bs--get-value (car column)))
 			       (nth 3 column) ; align
 			       (bs--get-value (nth 1 column))))
-	     bs-attributes-list
-	     ""))
+	     bs-attributes-list))
 
 (defun bs--show-with-configuration (name &optional arg)
   "Display buffer list of configuration with name NAME.
@@ -1435,21 +1417,8 @@ for buffer selection."
       ;; Only when not in buffer *buffer-selection*
       ;; we have to set the buffer we started the command
       (setq bs--buffer-coming-from (current-buffer)))
-    (let ((liste (bs-buffer-list))
-	  (active-window (get-window-with-predicate
-			  (lambda (w)
-			    (string= (buffer-name (window-buffer w))
-				     "*buffer-selection*"))
-			  nil (selected-frame))))
-      (if active-window
-	  (select-window active-window)
-	(bs--restore-window-config)
-	(setq bs--window-config-coming-from (current-window-configuration))
-	(when (> (window-height) 7)
-          ;; Errors would mess with the window configuration (bug#10882).
-          (ignore-errors (select-window (split-window-below)))))
-      (bs-show-in-buffer liste)
-      (bs-message-without-log "%s" (bs--current-config-message)))))
+    (bs-show-in-buffer (bs-buffer-list))
+    (bs-message-without-log "%s" (bs--current-config-message))))
 
 (defun bs--configuration-name-for-prefix-arg (prefix)
   "Convert prefix argument PREFIX to a name of a buffer configuration.

@@ -1,6 +1,6 @@
 ;;; dabbrev.el --- dynamic abbreviation package  -*- lexical-binding: t -*-
 
-;; Copyright (C) 1985-1986, 1992, 1994, 1996-1997, 2000-2024 Free
+;; Copyright (C) 1985-1986, 1992, 1994, 1996-1997, 2000-2026 Free
 ;; Software Foundation, Inc.
 
 ;; Author: Don Morrison
@@ -395,11 +395,32 @@ then it searches *all* buffers."
   (setq dabbrev--check-other-buffers (and arg t))
   (setq dabbrev--check-all-buffers
         (and arg (= (prefix-numeric-value arg) 16)))
+  ;; Set it so `dabbrev-capf' won't reset the vars.
+  (setq dabbrev--last-abbrev-location (point-marker))
   (let ((completion-at-point-functions '(dabbrev-capf)))
-    (completion-at-point)))
+    (unless (completion-at-point)
+      (user-error "No dynamic expansion for \"%s\" found%s"
+                  (dabbrev--abbrev-at-point)
+                  (if dabbrev--check-other-buffers
+                      "" " in this-buffer")))))
 
 (defun dabbrev-capf ()
   "Dabbrev completion function for `completion-at-point-functions'."
+  ;; Don't reset the vars if we're in the "same" completion, especially since
+  ;; they may have been set to different values, e.g. if the user passes
+  ;; a non-nil ARG to `dabbrev-completion'.
+  (unless (and (markerp dabbrev--last-abbrev-location)
+               (eq (current-buffer)
+                   (marker-buffer dabbrev--last-abbrev-location))
+               (= (point) dabbrev--last-abbrev-location))
+    (dabbrev--reset-global-variables)
+    ;; FIXME: Contrary to `dabbrev-completion', the CAPF protocol doesn't
+    ;; have a way to control the scope of the search.  We just default
+    ;; to confine it to the current buffer.
+    (setq dabbrev--check-other-buffers nil)
+    (setq dabbrev--check-all-buffers nil)
+    (setq dabbrev--last-abbrev-location (point-marker)))
+
   (let* ((abbrev (dabbrev--abbrev-at-point))
          (beg (progn (search-backward abbrev) (point)))
          (end (progn (search-forward abbrev) (point)))
@@ -420,11 +441,6 @@ then it searches *all* buffers."
                   (let ((completion-list
                          (dabbrev--find-all-expansions abbrev ignore-case-p))
                         (completion-ignore-case ignore-case-p))
-                    (or (consp completion-list)
-                        (user-error "No dynamic expansion for \"%s\" found%s"
-                                    abbrev
-                                    (if dabbrev--check-other-buffers
-                                        "" " in this-buffer")))
                     (setq list
                           (cond
                            ((not (and ignore-case-p dabbrev-case-replace))
@@ -464,8 +480,23 @@ direction of search to backward if set non-nil.
 
 See also `dabbrev-abbrev-char-regexp' and \\[dabbrev-completion]."
   (interactive "*P")
-  (let (abbrev record-case-pattern
-	       expansion old direction (orig-point (point)))
+  ;; There are three possible sources of the expansion, which we need to
+  ;; check in a specific order:
+  (let ((buf (cond ((window-minibuffer-p)
+                    ;; If we invoked dabbrev-expand in the minibuffer,
+                    ;; this is the buffer from which we entered the
+                    ;; minibuffer.
+                    (window-buffer (get-mru-window)))
+                   ;; Otherwise, if we found the expansion in another
+                   ;; buffer and that buffer is still live, use that
+                   ;; buffer for further expansions.
+                   ((buffer-live-p dabbrev--last-buffer-found)
+                    dabbrev--last-buffer-found)
+                   ;; Otherwise, use the buffer where we invoked
+                   ;; dabbrev-expand.
+                   (t (current-buffer))))
+        abbrev record-case-pattern expansion old direction
+        (orig-point (point)))
     ;; abbrev -- the abbrev to expand
     ;; expansion -- the expansion found (eventually) or nil until then
     ;; old -- the text currently in the buffer
@@ -480,6 +511,7 @@ See also `dabbrev-abbrev-char-regexp' and \\[dabbrev-completion]."
 			   (point)))))
 	  ;; Find a different expansion for the same abbrev as last time.
 	  (progn
+            (setq dabbrev--last-buffer-found nil)
 	    (setq abbrev dabbrev--last-abbreviation)
 	    (setq old dabbrev--last-expansion)
 	    (setq direction dabbrev--last-direction))
@@ -488,14 +520,21 @@ See also `dabbrev-abbrev-char-regexp' and \\[dabbrev-completion]."
 	(if (and (eq (preceding-char) ?\s)
 		 (markerp dabbrev--last-abbrev-location)
 		 (marker-position dabbrev--last-abbrev-location)
-		 (= (point) (1+ dabbrev--last-abbrev-location)))
+                 ;; Comparing with point only makes sense in the buffer
+                 ;; where we called dabbrev-expand, but if that differs
+                 ;; from the buffer containing the expansion, we want to
+                 ;; get the next word in the latter buffer, so we skip
+                 ;; the comparison.
+		 (if (eq buf (current-buffer))
+                     (= (point) (1+ dabbrev--last-abbrev-location))
+                   t))
 	    (progn
 	      ;; The "abbrev" to expand is just the space.
 	      (setq abbrev " ")
 	      (save-excursion
 		(save-restriction
 		  (widen)
-		  (if dabbrev--last-buffer
+		  (if (buffer-live-p dabbrev--last-buffer)
 		      (set-buffer dabbrev--last-buffer))
 		  ;; Find the end of the last "expansion" word.
 		  (if (or (eq dabbrev--last-direction 1)
@@ -549,28 +588,43 @@ See also `dabbrev-abbrev-char-regexp' and \\[dabbrev-completion]."
                   (if old " further" "") abbrev))
      (t
       (if (not (or (eq dabbrev--last-buffer dabbrev--last-buffer-found)
-		   (minibuffer-window-active-p (selected-window))))
+                   ;; If we are in the minibuffer and an expansion has
+                   ;; been found but dabbrev--last-buffer-found is not
+                   ;; yet set, we need to set it now.
+                   (and dabbrev--last-buffer-found
+		        (minibuffer-window-active-p (selected-window)))))
 	  (progn
             (when (buffer-name dabbrev--last-buffer)
 	      (message "Expansion found in `%s'"
 		       (buffer-name dabbrev--last-buffer)))
 	    (setq dabbrev--last-buffer-found dabbrev--last-buffer))
 	(message nil))
-      (if (and (or (eq (current-buffer) dabbrev--last-buffer)
-		   (null dabbrev--last-buffer))
-	       (numberp dabbrev--last-expansion-location)
-	       (and (> dabbrev--last-expansion-location (point))))
-	  (setq dabbrev--last-expansion-location
-		(copy-marker dabbrev--last-expansion-location)))
+      ;; To get correct further expansions we have to be sure to use the
+      ;; buffer containing the already found expansions.
+      (when (buffer-live-p dabbrev--last-buffer-found)
+        (setq buf dabbrev--last-buffer-found))
+      ;; If the buffer where we called dabbrev-expand differs from the
+      ;; buffer containing the expansion, make sure copy-marker is
+      ;; called in the latter buffer.
+      (with-current-buffer buf
+        (if (and (or (eq (current-buffer) dabbrev--last-buffer)
+		     (null dabbrev--last-buffer)
+                     (buffer-live-p dabbrev--last-buffer))
+	         (numberp dabbrev--last-expansion-location)
+	         (and (> dabbrev--last-expansion-location (point))))
+	    (setq dabbrev--last-expansion-location
+		  (copy-marker dabbrev--last-expansion-location))))
       ;; Success: stick it in and return.
       (setq buffer-undo-list (cons orig-point buffer-undo-list))
       (setq expansion (dabbrev--substitute-expansion old abbrev expansion
                                                      record-case-pattern))
 
-      ;; Save state for re-expand.
-      (setq dabbrev--last-expansion expansion)
-      (setq dabbrev--last-abbreviation abbrev)
-      (setq dabbrev--last-abbrev-location (point-marker))))))
+      ;; Save state for re-expand (making sure it's the state of the
+      ;; buffer containing the already found expansions).
+      (with-current-buffer buf
+        (setq dabbrev--last-expansion expansion)
+        (setq dabbrev--last-abbreviation abbrev)
+        (setq dabbrev--last-abbrev-location (point-marker)))))))
 
 ;;----------------------------------------------------------------
 ;; Local functions
@@ -607,25 +661,24 @@ See also `dabbrev-abbrev-char-regexp' and \\[dabbrev-completion]."
   ;; Return abbrev at point
   (save-excursion
     ;; Record the end of the abbreviation.
-    (setq dabbrev--last-abbrev-location (point))
-    ;; If we aren't right after an abbreviation,
-    ;; move point back to just after one.
-    ;; This is so the user can get successive words
-    ;; by typing the punctuation followed by M-/.
-    (save-match-data
-      (if (save-excursion
-	    (forward-char -1)
-	    (not (looking-at (or dabbrev-abbrev-char-regexp
-                                 "\\sw\\|\\s_"))))
-	  (if (re-search-backward (or dabbrev-abbrev-char-regexp
-				      "\\sw\\|\\s_")
-				  nil t)
-	      (forward-char 1)
-	    (user-error "No possible abbreviation preceding point"))))
-    ;; Now find the beginning of that one.
-    (dabbrev--goto-start-of-abbrev)
-    (buffer-substring-no-properties
-     dabbrev--last-abbrev-location (point))))
+    (let ((end (point)))
+      ;; If we aren't right after an abbreviation,
+      ;; move point back to just after one.
+      ;; This is so the user can get successive words
+      ;; by typing the punctuation followed by M-/.
+      (save-match-data
+	(if (save-excursion
+	      (forward-char -1)
+	      (not (looking-at (or dabbrev-abbrev-char-regexp
+                                   "\\sw\\|\\s_"))))
+	    (if (re-search-backward (or dabbrev-abbrev-char-regexp
+				        "\\sw\\|\\s_")
+				    nil t)
+		(forward-char 1)
+	      (user-error "No possible abbreviation preceding point"))))
+      ;; Now find the beginning of that one.
+      (dabbrev--goto-start-of-abbrev)
+      (buffer-substring-no-properties (point) end))))
 
 (defun dabbrev--reset-global-variables ()
   "Initialize all global variables."
@@ -731,7 +784,7 @@ of the start of the occurrence."
   (save-excursion
     ;; If we were scanning something other than the current buffer,
     ;; continue scanning there.
-    (when dabbrev--last-buffer
+    (when (buffer-live-p dabbrev--last-buffer)
       (set-buffer dabbrev--last-buffer))
     (or
      ;; ------------------------------------------
@@ -748,7 +801,7 @@ of the start of the occurrence."
      ;; or whatever buffer we were last scanning.
      ;; ------------------------------------------
      (and (or (not dabbrev-search-these-buffers-only)
-	      dabbrev--last-buffer)
+	      (buffer-live-p dabbrev--last-buffer))
 	  (<= direction 0)
 	  (setq dabbrev--last-direction -1)
 	  (dabbrev--try-find abbrev nil
@@ -760,7 +813,7 @@ of the start of the occurrence."
      ;; ------------------------------------------
      (progn
        (setq dabbrev--last-direction -1)
-       (unless dabbrev--last-buffer
+       (unless (buffer-live-p dabbrev--last-buffer)
 	 ;; If we have just now begun to search other buffers,
 	 ;; determine which other buffers we should check.
 	 ;; Put that list in dabbrev--friend-buffer-list.

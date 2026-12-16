@@ -1,4 +1,4 @@
-# Copyright (C) 1992-1998, 2000-2024 Free Software Foundation, Inc.
+# Copyright (C) 1992-1998, 2000-2026 Free Software Foundation, Inc.
 #
 # This file is part of GNU Emacs.
 #
@@ -14,6 +14,10 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with GNU Emacs.  If not, see <https://www.gnu.org/licenses/>.
+
+# If you don't want messages from GDB to interfere with ordinary editing
+# whenever it creates a subprocess, uncomment the following line.
+### set print inferior-events off
 
 # Force loading of symbols, enough to give us VALBITS etc.
 set $dummy = main + 8
@@ -37,15 +41,16 @@ handle SIGTSTP nopass
 handle SIGUSR1 noprint pass
 handle SIGUSR2 noprint pass
 
+# Similarly with SIGPIPE (happens, e.g., with GnuTLS).
+handle SIGPIPE nostop noprint pass
+
 # Don't pass SIGALRM to Emacs.  This makes problems when
 # debugging.
 handle SIGALRM ignore
 
-# On selection send failed.
-if defined_HAVE_PGTK
-  handle SIGPIPE nostop noprint
-end
-
+# Helper command to get the pointer to the C struct that holds the data
+# of a Lisp object given as argument, by removing the GC and type-tag bits.
+# Stores the result in $ptr.
 # Use $bugfix so that the value isn't a constant.
 # Using a constant runs into GDB bugs sometimes.
 define xgetptr
@@ -57,6 +62,8 @@ define xgetptr
   set $ptr = (EMACS_INT) $bugfix & VALMASK
 end
 
+# Helper command to extract the C integer value of a Lisp fixnum given as argument.
+# Stores the result in $int.
 define xgetint
   if (CHECK_LISP_OBJECT_TYPE)
     set $bugfix = $arg0.i
@@ -66,6 +73,9 @@ define xgetint
   set $int = (EMACS_INT) $bugfix << (USE_LSB_TAG ? 0 : INTTYPEBITS) >> INTTYPEBITS
 end
 
+# Helper command to produce the type of a Lisp_Object, given as argument,
+# as a value from the 'Lisp_Type' enumeration.
+# Stores the result in $type.
 define xgettype
   if (CHECK_LISP_OBJECT_TYPE)
     set $bugfix = $arg0.i
@@ -75,6 +85,9 @@ define xgettype
   set $type = (enum Lisp_Type) (USE_LSB_TAG ? (EMACS_INT) $bugfix & (1 << GCTYPEBITS) - 1 : (EMACS_UINT) $bugfix >> VALBITS)
 end
 
+# Helper command to get the pointer to 'struct Lisp_Symbol'
+# corresponding to the Lisp object given as argument.
+# Stores the result in $ptr.
 define xgetsym
   xgetptr $arg0
   set $ptr = ((struct Lisp_Symbol *) ((char *) &lispsym + $ptr))
@@ -128,6 +141,10 @@ end
 # an rr session and during live debugging. Calls into lisp.
 define xfmt
   printf "%s\n", debug_format("%S", $arg0)
+end
+document xfmt
+Format the argument Lisp value using %S as format, and print it.
+Works only when an inferior emacs is executing.
 end
 
 # Print out current buffer point and boundaries
@@ -818,15 +835,22 @@ Print $ as a frame pointer.
 This command assumes $ is an Emacs Lisp frame value.
 end
 
-define xcompiled
+define xclosure
   xgetptr $
   print (struct Lisp_Vector *) $ptr
   output ($->contents[0])@($->header.size & 0xff)
   echo \n
 end
+document xclosure
+Print $ as a function pointer.
+This command assumes that $ is an Emacs Lisp byte-code or interpreted function value.
+end
+
+define xcompiled
+  xclosure
+end
 document xcompiled
-Print $ as a compiled function pointer.
-This command assumes that $ is an Emacs Lisp compiled value.
+Obsolete alias for "xclosure".
 end
 
 define xwindow
@@ -913,6 +937,36 @@ end
 document xhashtable
 Set $ as a hash table pointer.
 This command assumes that $ is an Emacs Lisp hash table value.
+end
+
+define xtsparser
+  xgetptr $
+  print (struct Lisp_TS_Parser *) $ptr
+  output *$
+  echo \n
+end
+document xtsparser
+Print the address of the treesit-parser which the Lisp_Object $ points to.
+end
+
+define xtsnode
+  xgetptr $
+  print (struct Lisp_TS_Node *) $ptr
+  output *$
+  echo \n
+end
+document xtsnode
+Print the address of the treesit-node which the Lisp_Object $ points to.
+end
+
+define xtsquery
+  xgetptr $
+  print (struct Lisp_TS_Query *) $ptr
+  output *$
+  echo \n
+end
+document xtsquery
+Print the address of the treesit-query which the Lisp_Object $ points to.
 end
 
 define xcons
@@ -1034,8 +1088,8 @@ define xpr
       if $vec == PVEC_FRAME
 	xframe
       end
-      if $vec == PVEC_COMPILED
-	xcompiled
+      if $vec == PVEC_CLOSURE
+	xclosure
       end
       if $vec == PVEC_WINDOW
 	xwindow
@@ -1058,6 +1112,15 @@ define xpr
       if $vec == PVEC_HASH_TABLE
 	xhashtable
       end
+      if $vec == PVEC_TS_PARSER
+	xtsparser
+      end
+      if $vec == PVEC_TS_NODE
+	xtsnode
+      end
+      if $vec == PVEC_TS_QUERY
+	xtsquery
+      end
     else
       xvector
     end
@@ -1067,6 +1130,10 @@ document xpr
 Print $ as a lisp object of any type.
 end
 
+# Helper command to print the text of a Lisp string given as argument.
+# Stores the pointer to the C string data in $data and its length in
+# characters (excluding the terminating null) in $strsize.
+# Prints "0" for empty strings and strings longer than 1000 characters.
 define xprintstr
   if (! $arg0)
     output "DEAD"
@@ -1257,6 +1324,16 @@ break terminate_due_to_signal
 if defined_HAVE_X_WINDOWS
   break x_error_quitter
 end
+
+if defined_WINDOWSNT
+  while kbdhook.hook_count > 0
+    call remove_w32_kbdhook()
+  end
+end
+
+# Break at default trap function to give control to GDB.
+# Call from Emacs with M-x debugger-trap
+break Fdebugger_trap
 
 
 # Put the Python code at the end of .gdbinit so that if GDB does not

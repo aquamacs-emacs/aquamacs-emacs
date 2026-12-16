@@ -1,6 +1,6 @@
 ;;; semantic/complete.el --- Routines for performing tag completion  -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2003-2005, 2007-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2003-2005, 2007-2026 Free Software Foundation, Inc.
 
 ;; Author: Eric M. Ludlam <zappo@gnu.org>
 ;; Keywords: syntax
@@ -177,6 +177,7 @@ Value should be a ... what?")
     (define-key km "\C-g" #'abort-recursive-edit)
     (define-key km "\M-n" #'next-history-element)
     (define-key km "\M-p" #'previous-history-element)
+    (define-key km "\M-v" #'switch-to-completions)
     (define-key km "\C-n" #'next-history-element)
     (define-key km "\C-p" #'previous-history-element)
     ;; Add history navigation
@@ -913,7 +914,7 @@ tags.")
    (cache :initform nil
 	  :type (or null semanticdb-find-result-with-nil)
 	  :documentation "Cache of tags.
-These tags are re-used during a completion session.
+These tags are reused during a completion session.
 Sometimes these tags are cached between completion sessions.")
    (last-all-completions :initarg nil
 			 :type semanticdb-find-result-with-nil
@@ -1407,7 +1408,7 @@ This object type doesn't do focus, so will never have a focus object."
   ()
   "Display options in *Completions* buffer.
 Traditional display mechanism for a list of possible completions.
-Completions are showin in a new buffer and listed with the ability
+Completions are shown in a new buffer and listed with the ability
 to click on the items to aid in completion.")
 
 (define-obsolete-function-alias 'semantic-displayor-show-request
@@ -1731,7 +1732,7 @@ Display mechanism using tooltip for a list of possible completions.")
       ;; Add any tail info.
       (setq msg (concat msg msg-tail))
       ;; Display tooltip.
-      (when (not (eq msg ""))
+      (when (not (equal msg ""))
 	(semantic-displayer-tooltip-show msg)))))
 
 ;;; Compatibility
@@ -1898,7 +1899,7 @@ completion text in ghost text."
 	  (mapcar
 	   (lambda (class)
 	     (let* ((C (intern (car class)))
-		    (doc (documentation-property C 'variable-documentation))
+		    (doc (cl--class-docstring (cl--find-class C)))
 		    (doc1 (car (split-string doc "\n")))
 		    )
 	       (list 'const
@@ -1929,7 +1930,7 @@ DEFAULT-TAG is a semantic tag or string to use as the default value.
 If INITIAL-INPUT is non-nil, insert it in the minibuffer initially.
 HISTORY is a symbol representing a variable to store the history in."
   (semantic-complete-read-tag-engine
-   (semantic-collector-buffer-deep prompt :buffer (current-buffer))
+   (semantic-collector-buffer-deep :buffer (current-buffer))
    (semantic-displayer-traditional-with-focus-highlight)
    ;;(semantic-displayer-tooltip)
    prompt
@@ -1951,7 +1952,7 @@ DEFAULT-TAG is a semantic tag or string to use as the default value.
 If INITIAL-INPUT is non-nil, insert it in the minibuffer initially.
 HISTORY is a symbol representing a variable to store the history in."
   (semantic-complete-read-tag-engine
-   (semantic-collector-local-members prompt :buffer (current-buffer))
+   (semantic-collector-local-members :buffer (current-buffer))
    (semantic-displayer-traditional-with-focus-highlight)
    ;;(semantic-displayer-tooltip)
    prompt
@@ -1973,8 +1974,7 @@ DEFAULT-TAG is a semantic tag or string to use as the default value.
 If INITIAL-INPUT is non-nil, insert it in the minibuffer initially.
 HISTORY is a symbol representing a variable to store the history in."
   (semantic-complete-read-tag-engine
-   (semantic-collector-project-brutish prompt
-				       :buffer (current-buffer)
+   (semantic-collector-project-brutish :buffer (current-buffer)
 				       :path (current-buffer)
 				       )
    (semantic-displayer-traditional-with-focus-highlight)
@@ -2048,7 +2048,6 @@ prompts.  these are calculated from the CONTEXT variable passed in."
     (setq syms (nreverse (cdr (nreverse syms))))
     (semantic-complete-read-tag-engine
      (semantic-collector-analyze-completions
-      prompt
       :buffer (oref context buffer)
       :context context)
      (semantic-displayer-traditional-with-focus-highlight)

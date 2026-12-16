@@ -1,6 +1,6 @@
 ;;; format-spec.el --- format arbitrary formatting strings -*- lexical-binding: t -*-
 
-;; Copyright (C) 1999-2024 Free Software Foundation, Inc.
+;; Copyright (C) 1999-2026 Free Software Foundation, Inc.
 
 ;; Author: Lars Magne Ingebrigtsen <larsi@gnus.org>
 ;; Keywords: tools
@@ -59,7 +59,7 @@ value associated with ?b in SPECIFICATION, either padding it with
 leading zeros or truncating leading characters until it's ten
 characters wide\".
 
-the substitution for a specification character can also be a
+The substitution for a specification character can also be a
 function, taking no arguments and returning a string to be used
 for the replacement.  It will only be called if FORMAT uses that
 character.  For example:
@@ -73,6 +73,9 @@ like above, so that it is compiled by the byte-compiler.
 
 Any text properties of FORMAT are copied to the result, with any
 text properties of a %-spec itself copied to its substitution.
+However, note that face properties from the two sources are not
+merged; the face properties of %-spec override the face properties
+of substitutions, if any, in the result.
 
 IGNORE-MISSING indicates how to handle %-spec characters not
 present in SPECIFICATION.  If it is nil or omitted, emit an
@@ -84,62 +87,66 @@ any occurrences of \"%%\" in FORMAT verbatim in the result.
 
 If SPLIT, instead of returning a single string, a list of strings
 is returned, where each format spec is its own element."
-  (with-temp-buffer
-    (let ((split-start (point-min))
-          (split-result nil))
-      (insert format)
-      (goto-char (point-min))
-      (while (search-forward "%" nil t)
-        (cond
-         ;; Quoted percent sign.
-         ((= (following-char) ?%)
-          (when (memq ignore-missing '(nil ignore delete))
-            (delete-char 1)))
-         ;; Valid format spec.
-         ((looking-at (rx (? (group (+ (in " 0<>^_-"))))
-                          (? (group (+ digit)))
-                          (? (group ?. (+ digit)))
-                          (group alpha)))
-          (let* ((beg (point))
-                 (end (match-end 0))
-                 (flags (match-string 1))
-                 (width (match-string 2))
-                 (trunc (match-string 3))
-                 (char (string-to-char (match-string 4)))
-                 (text (let ((res (cdr (assq char specification))))
-                         (if (functionp res) (funcall res) res))))
-            (when (and split
-                       (not (= (1- beg) split-start)))
-              (push (buffer-substring split-start (1- beg)) split-result))
-            (cond (text
-                   ;; Handle flags.
-                   (setq text (format-spec--do-flags
-                               (format "%s" text)
-                               (format-spec--parse-flags flags)
-                               (and width (string-to-number width))
-                               (and trunc (car (read-from-string trunc 1)))))
-                   ;; Insert first, to preserve text properties.
-                   (insert-and-inherit text)
-                   ;; Delete the specifier body.
-                   (delete-region (point) (+ end (length text)))
-                   ;; Delete the percent sign.
-                   (delete-region (1- beg) beg))
-                  ((eq ignore-missing 'delete)
-                   ;; Delete the whole format spec.
-                   (delete-region (1- beg) end))
-                  ((not ignore-missing)
-                   (error "Invalid format character: `%%%c'" char)))
-            (when split
-              (push (buffer-substring (1- beg) (point)) split-result)
-              (setq split-start (point)))))
-         ;; Signal an error on bogus format strings.
-         ((not ignore-missing)
-          (error "Invalid format string"))))
-      (if (not split)
-          (buffer-string)
-        (unless (= split-start (point-max))
-          (push (buffer-substring split-start (point-max)) split-result))
-        (nreverse split-result)))))
+  (let ((orig-buffer (current-buffer)))
+    (with-temp-buffer
+      (let ((split-start (point-min))
+            (split-result nil))
+        (insert format)
+        (goto-char (point-min))
+        (while (search-forward "%" nil t)
+          (cond
+           ;; Quoted percent sign.
+           ((= (following-char) ?%)
+            (when (memq ignore-missing '(nil ignore delete))
+              (delete-char 1)))
+           ;; Valid format spec.
+           ((looking-at (rx (? (group (+ (in " 0<>^_-"))))
+                            (? (group (+ digit)))
+                            (? (group ?. (+ digit)))
+                            (group alpha)))
+            (let* ((beg (point))
+                   (end (match-end 0))
+                   (flags (match-string 1))
+                   (width (match-string 2))
+                   (trunc (match-string 3))
+                   (char (string-to-char (match-string 4)))
+                   (text (let ((res (cdr (assq char specification))))
+                           (if (functionp res)
+                               (with-current-buffer orig-buffer
+                                 (funcall res))
+                             res))))
+              (when (and split
+                         (not (= (1- beg) split-start)))
+                (push (buffer-substring split-start (1- beg)) split-result))
+              (cond (text
+                     ;; Handle flags.
+                     (setq text (format-spec--do-flags
+                                 (format "%s" text)
+                                 (format-spec--parse-flags flags)
+                                 (and width (string-to-number width))
+                                 (and trunc (car (read-from-string trunc 1)))))
+                     ;; Insert first, to preserve text properties.
+                     (insert-and-inherit text)
+                     ;; Delete the specifier body.
+                     (delete-region (point) (+ end (length text)))
+                     ;; Delete the percent sign.
+                     (delete-region (1- beg) beg))
+                    ((eq ignore-missing 'delete)
+                     ;; Delete the whole format spec.
+                     (delete-region (1- beg) end))
+                    ((not ignore-missing)
+                     (error "Invalid format character: `%%%c'" char)))
+              (when split
+                (push (buffer-substring (1- beg) (point)) split-result)
+                (setq split-start (point)))))
+           ;; Signal an error on bogus format strings.
+           ((not ignore-missing)
+            (error "Invalid format string"))))
+        (if (not split)
+            (buffer-string)
+          (unless (= split-start (point-max))
+            (push (buffer-substring split-start (point-max)) split-result))
+          (nreverse split-result))))))
 
 (defun format-spec--do-flags (str flags width trunc)
   "Return STR formatted according to FLAGS, WIDTH, and TRUNC.

@@ -1,6 +1,6 @@
 Emacs TODO List                                                   -*-outline-*-
 
-Copyright (C) 2001-2024 Free Software Foundation, Inc.
+Copyright (C) 2001-2026 Free Software Foundation, Inc.
 See the end of the file for license conditions.
 
 
@@ -11,12 +11,16 @@ it best.  Also to check that it hasn't been done already, since we
 don't always remember to update this file!  It is best to consult
 the latest version of this file in the Emacs source code repository.
 
-Since Emacs is an FSF-copyrighted package, please be prepared to sign
-legal papers to transfer the copyright on your work to the FSF.
-Copyright assignment is a simple process.  Residents of some countries
-can do it entirely electronically.  We can help you get started, and
-answer any questions you may have (or point you to the people with the
-answers), at the emacs-devel@gnu.org mailing list.
+Generally speaking, for non-trivial contributions to GNU Emacs and
+packages stored in GNU ELPA, we require that the copyright be assigned
+to the FSF.  For the reasons behind this, see:
+https://www.gnu.org/licenses/why-assign.html
+
+Copyright assignment is a simple process.  Residents of many countries
+can do it entirely electronically.  To get started, follow the
+instructions in the file etc/copyright-assign.txt in the Emacs
+distribution.  We can answer any questions you may have (or point you to
+the people with the answers) at the emacs-devel@gnu.org mailing list.
 
 For more information about getting involved, see the CONTRIBUTE file.
 
@@ -30,6 +34,24 @@ difficult to fix.  Bugs with severity "minor" may be simpler, but this
 is not always true.
 
 * High Priority Items
+
+** Overhaul the customization groups.
+The goal is to present new Emacs users with a reasonable and useful
+hierarchy of customization groups, thus allowing them to easily find a
+customization options they are looking for, by going down this
+hierarchy.
+
+The current customization groups (see "M-x customize-group RET RET") and
+their hierarchy are sporadic and do not systematically cover all the
+areas and domains of Emacs features.  They need to be extensively
+re-thought and overhauled.  One idea is to take the top-level chapters
+of the Emacs user manual and use those as customization groups, then
+define sub-groups using the sections.  Sub-sections could then be used
+where a third level of groups makes sense.  The place to define this
+hierarchy is mainly in cus-edit.el.
+
+Once the two- or three-level hierarchy of defgroups is defined, all the
+defcustom's should be audited and their groups redefined if necessary.
 
 ** Things related to elpa.gnu.org.
 We need to figure out how to best include GNU ELPA packages in the
@@ -68,14 +90,22 @@ Convert those to use it.
 
 ** Remove unnecessary autoload cookies from defcustoms
 This needs a bit of care, since often people have become used to
-expecting such variables to always be defined, eg when they modify
-things in their .emacs.
+expecting such variables to always be defined, for example when they
+modify things in their .emacs.
 
-** See if other files can use generated-autoload-file (see eg ps-print)
+** See if other files can use generated-autoload-file (see e.g. ps-print)
+
+** Come up with better set of keywords for 'finder-known-keywords'.
+Eli writes: "The keywords we use today are IMO not rational and mostly
+not useful.  On the one hand, we have specific keywords like 'abbrevs',
+OTOH we have general and vague keywords like 'convenience' and 'tools'
+...  I'd very much appreciate if someone will volunteer to rethink our
+keywords and come up with a useful list (which probably will be
+longer)."
 
 ** Do interactive mode tagging for commands
 Change "(interactive)" to "(interactive nil foo-mode)" for command
-completion purposes.  Pick a major mode or ELisp library, and check
+completion purposes.  Pick a major mode or Lisp library, and check
 all interactive commands to see if they are only relevant in one
 particular mode.  This requires care as some commands might be useful
 outside of the mode they were written for.
@@ -83,6 +113,15 @@ outside of the mode they were written for.
 ** Convert defvar foo-mode-map to defvar-keymap
 Verify the conversion by comparing the value of the keymap before
 converting it and after (you can see the value in 'C-h v').
+
+** Change documentation examples to use 'setopt' instead of 'setq'
+User options are variables defined with 'defcustom', as opposed to
+'defvar' or 'defconst'.  It is preferable to use 'setopt' to set user
+options instead of 'setq', since it will execute any ‘custom-set’ form
+associated with that variable.  Pick a package and make sure that it
+uses 'setopt' in any examples in its documentation (doc strings, manual,
+Commentary section, etc.).  Note that 'setopt' is new in Emacs 29.1, so
+packages that need support for earlier versions should still use 'setq'.
 
 ** Write more tests
 Pick a fixed bug from the database, write a test case to make sure it
@@ -172,10 +211,6 @@ Change them to use report-emacs-bug.
 **** lm-report-bug
 **** tramp-bug
 **** c-submit-bug-report
-
-** Allow fringe indicators to display a tooltip
-Provide a help-echo property?
-
 ** Add a defcustom that supplies a function to name numeric backup files
 Like 'make-backup-file-name-function' for non-numeric backup files.
 
@@ -186,6 +221,31 @@ Needed for dired buffers and DTRT WRT 'auto-revert-mode'.
 https://lists.gnu.org/r/emacs-devel/2008-08/msg00456.html
 
 * Important features
+
+** Make it easier to contribute
+
+*** New script to catch common mistakes in patches.
+Examples of things to catch are missing or malformed ChangeLog, style
+issues in C, Lisp, and Texinfo, etc.  There is no need to be overly
+ambitious in a first draft, making a start is better than nothing.  It
+could draw inspiration from checkpatch.pl used by the Linux kernel.
+
+*** New make target or script to run tests for changed files.
+This might require some kind of data structure mapping a source file to
+the tests which exercise some of the code in that source file.  The
+first approximation is to run FOO-tests when you modify a file FOO, but
+some FOO's get used in many places in the test suite, so this is not a
+simple 1:1 relation.  Then we could ask contributors to run the relevant
+tests as part of the submission process.
+
+*** Automated emails to contributors when their commits make tests fail
+Having EMBA or something similar email the guilty parties in case of
+new test failures (or maybe even warnings) would be great.
+
+*** Automated testing of patches submitted to the bug tracker
+Create a bot that can run the above "check patch" script, and perhaps
+even run unit tests, for every patch submitted to the bug tracker, and
+then send an automated email with the results.  Can EMBA help with this?
 
 ** Speed up Elisp execution
 
@@ -472,21 +532,48 @@ For some discussion and implementation ideas (including possibly using
 LSP), see the thread starting at
 https://lists.gnu.org/archive/html/emacs-devel/2023-09/msg00609.html
 
+** Add indentation guide support to the display engine
+Support vertical lines that indicate the current level of indentation,
+which is useful when editing source code.  This feature should be
+implemented in the display engine.
+
+See the indent-bars package, which implements this in Emacs Lisp:
+https://github.com/jdtsmith/indent-bars
+
 ** FFI (foreign function interface)
-See eg https://lists.gnu.org/r/emacs-devel/2013-10/msg00246.html
+See e.g. https://lists.gnu.org/r/emacs-devel/2013-10/msg00246.html
 
 One way of doing this is to start with fx's dynamic loading, and use it
 to implement things like auto-loaded buffer parsers and database
 access in cases which need more than Lisp.
 
-** Fix portable dumping so that you can redump without using -batch
+** In Info, support image files generated from @math expressions
+See this discussion on the Texinfo mailing list for the details:
 
-*** Redumps and native compiler "preloaded" sub-folder.
-In order to depose new .eln files being compiled into the "preloaded"
-sub-folder the native compiler needs to know in advance if this file
-will be preloaded or not.  As .eln files are not moved afterwards
-subsequent redumps might refer to .eln file out of the "preloaded"
-sub-folder.
+ https://lists.gnu.org/archive/html/bug-texinfo/2024-12/msg00061.html
+ https://lists.gnu.org/archive/html/bug-texinfo/2025-01/msg00004.html
+ https://lists.gnu.org/archive/html/bug-texinfo/2025-11/msg00002.html
+
+The job here is to figure out the image attributes that will produce
+good-looking display of math formulas in images created by LaTeX from
+Texinfo @math elements.  The above discussion concluded that just
+showing these images as any other image sometimes produces misaligned
+display and sometimes the size of the image needs tweaking to make it
+similar to the default face's font used for showing the text in Info
+buffers.  The assumption is that using some non-default attributes of
+image specs, like :ascent, :margin, and :height, and perhaps also using
+:scale with the value 'auto', should be able to improve the display.
+The conclusions should be communicated to the Texinfo developers, so
+that 'makeinfo' could embed the necessary image attributes in the Info
+output it produces from @math.
+
+The function in info.el which handles image display is
+'Info-display-images-node'.
+
+The message below in Texinfo mailing list archives includes files that
+could be used to work in this feature:
+
+  https://lists.gnu.org/archive/html/bug-texinfo/2025-11/msg00012.html
 
 ** Imenu could be extended into a file-structure browsing mechanism
 This could use code like that of customize-groups.
@@ -612,7 +699,7 @@ Ideally from someone familiar with GNUstep and Objective C.
 ** A more modern printing interface
 A UI that pops up a dialog that lets you choose printer, page style,
 etc.  Integration with the Gtk print dialog is apparently difficult.
-See eg: https://lists.gnu.org/r/emacs-devel/2009-03/msg00501.html
+See e.g.: https://lists.gnu.org/r/emacs-devel/2009-03/msg00501.html
 https://lists.gnu.org/r/emacs-devel/2009-04/msg00034.html
 
 ** Allow frames(terminals) created by emacsclient to inherit their environment
@@ -671,9 +758,9 @@ H-S-C-M-s-double-wheel-up, ...
 
 *** Support for the $ (paired delimiter) in parse-partial-sexp
 
-*** Support for hook-chars whose effect is specified by ELisp code
+*** Support for hook-chars whose effect is specified by Lisp
 Hook-chars could have their effect on the parsing-state specified by
-ELisp code.  Thus a character could both close a string and open a
+Lisp code.  Thus a character could both close a string and open a
 comment at the same time and do it in a context-sensitive way.
 
 *** Ability to add mode-specific data to the partial-parse-state
@@ -730,7 +817,8 @@ bar.  In the mean time, it should process other messages.
 *** PSGML, _possibly_ ECB
 https://lists.gnu.org/r/emacs-devel/2007-05/msg01493.html Check the
 assignments file for other packages which might go in and have been
-missed.
+missed.  (Not sure if this is still relevant in 2024.  For example, both
+packages seem to be unmaintained.)
 
 ** Make byte-compiler warnings smarter
 Byte-compiler warnings about functions that might be undefined at run
@@ -746,8 +834,8 @@ them.
 Zlib is required for PNG, so may be linked anyhow.
 
 ** Improve the GC
-Introduce generational or incremental GC.  We may be able to use the
-Boehm collector.)  See the Boehm-GC branch in CVS for work on this.
+Introduce generational or incremental GC.  (We may be able to use the
+Boehm collector.)  See the Boehm-GC branch in Git for work on this.
 
 ** Check what hooks would help Emacspeak
 See the defadvising in W3.
@@ -779,9 +867,6 @@ to ASCII.
 
 *** Provide a user friendly interface to specify fonts
 
-** Use the XIE X extension, if available, for image display
-This is obsolete, as XIE itself is now considered obsolete.
-
 ** Make monochrome images honor the face
 Display those images using the foreground and background colors of the
 applicable faces.
@@ -803,7 +888,7 @@ for completeness, but some may be worth documenting.
 
 Here's a list which is probably not complete/correct: align, allout,
 artist, ansi-color, array, calculator, cdl, cmuscheme, completion,
-delim-col, dirtrack, double, echistory, elide-head, easymenu, expand,
+delim-col, dirtrack, double, elide-head, easymenu, expand,
 flow-ctrl, format [format-alist], generic/generic-x [various modes],
 kermit, log-edit, makesum, midnight [other than in Kill Buffer node],
 mouse-copy [?], mouse-drag, mouse-sel, net-utils, snmp-mode
@@ -904,6 +989,42 @@ It would make it easy to add (and remove) mappings like
 
 * Things to be done for specific packages or features
 
+** Native compiler improvements
+
+*** Performance
+
+**** Intra compilation unit call optimization
+
+We could have a mechanism similar to what we use for optimizing calls
+to primitive functions.  IE using a link table for each compilation
+unit (CU) such that calls from functions in a CU targeting functions
+in the same CU don't have to go through funcall.  If one of these
+functions is redefined, a trampoline is compiled and installed to
+restore the redirection through funcall.
+
+**** Better runtime function inlining
+
+Several functions could be open-coded in generated code once exposed to
+libgccjit.  Two simple first candidates are probably 'maybe_quit' and
+'maybe_gc'.
+
+*** Features to be improved or missing
+
+**** Make use of function type declaration
+
+The native compiler should make use of function type declarations (when
+available) to propagate parameter types inside the function for better
+value/type predictions.
+
+**** Fix portable dumping so that you can redump without using -batch
+
+***** Redumps and native compiler "preloaded" sub-folder.
+In order to depose new .eln files being compiled into the "preloaded"
+sub-folder the native compiler needs to know in advance if this file
+will be preloaded or not.  As .eln files are not moved afterwards
+subsequent redumps might refer to .eln file out of the "preloaded"
+sub-folder.
+
 ** NeXTstep port
 
 *** Missing features
@@ -913,13 +1034,13 @@ This sections contains features found in other official Emacs ports.
 Emacs 25 has support for xwidgets, a system to include WebKit widgets
 into an Emacs buffer.
 
-They work on NS, but not very well.  For example, trying to display a
-xwidget in the "killed" state will make Emacs crash.  This is because
-the NS code has not been updated to keep with recent changes to the
-X11 and GTK code.
+They work on NS, but not very well.  This is because the NS code has
+not been updated to keep with recent changes to the X11 and GTK code.
 
-Many features such as xwidget-webkit-edit-mode do not work correctly
-on NS either.
+Many features do not work correctly on NS, such as:
+ - xwidget-webkit-edit-mode
+ - xwidget-webkit-isearch-mode
+ - xwidget-webkit-browse-history.
 
 **** Respect 'frame-inhibit-implied-resize'
 When the variable 'frame-inhibit-implied-resize' is non-nil, frames
@@ -928,25 +1049,6 @@ the tool bar is performed.
 
 Unfortunately, the tool bar (and possible other operations) always
 resize the frame.
-
-**** Support 'proced' (implement 'process-attributes')
-Unfortunately, a user-level process like Emacs does not have the
-privileges to get information about other processes under macOS.
-
-There are other ways to do this:
-
- 1) Spawn "ps" and parse the output ("ps" has superuser privileges).
-
- 2) Sign Emacs as part of the distribution process.
-
- 3) Ask the user to self-sign Emacs, if this feature is of interest.
-
-Anders Lindgren <andlind@gmail.com> has implemented
-'process-attributes' for macOS, which currently only work when
-running Emacs as root.
-
-See this article by Bozhidar Batsov for an overview of Proced:
-https://emacsredux.com/blog/2013/05/02/manage-processes-with-proced/
 
 **** Tooltip properties
 Tooltip properties like the background color and font are hard-wired,
@@ -1050,7 +1152,7 @@ Anders Lindgren <andlind@gmail.com> has implemented some (very basic)
 tests for full screen, toolbar, and auto-hiding the menu bar.
 
 **** Make sure all build variants work
-Emacs can be build in a number of different ways.  For each feature,
+Emacs can be built in a number of different ways.  For each feature,
 consider if is really is "NS" specific, or if it should be applied to
 all build versions.
 
@@ -1088,10 +1190,6 @@ There was a special trick to detect mouse press in the lower right
 corner and track mouse movements, but this did not work well, and was
 not scalable to the new Lion "resize on every window edge" behavior.
 [As of trunk r109635, 2012-08-15, the event loop no longer polls.]
-
-**** mouse-avoidance-mode
-(mouse-avoidance-mode 'banish) then minimize Emacs, will pop window back
-up on top of all others (probably fixed in bug#17439).
 
 **** free_frame_resources, face colors
 
@@ -1245,7 +1343,7 @@ Necessary for indirect buffers to work?
 
 *** Locating schemas
 
-**** Should 'rng-validate-mode' allow to specify a schema?
+**** Should 'rng-validate-mode' allow specifying a schema?
 Give the user an opportunity to specify a schema if there is currently
 none?  Or should it at least give a hint to the user how to specify a
 non-vacuous schema?
@@ -1736,16 +1834,23 @@ https://lists.gnu.org/r/emacs-devel/2012-06/msg00354.html
 It wouldn't have to be a complete replacement, just enough
 for vc-rcs-update-changelog.
 
-** Allow Emacs to use the bottom-right corner of a TTY
-Emacs doesn't use the bottom-right corner of a TTY when terminfo
-capability "am" (auto_right_margin) is defined.  It could use the
-bottom-right corner nonetheless when certain other capabilities are
-defined.  See bug#57607.
-
 ** Replace tramp-archive.el by a native libarchive(3) implementation.
 The former is based on the GVFS archive backend, which makes it
 available on GNU/Linux only.  That implementation has further
 drawbacks like it doesn't support to write into archives.
+
+** Provide support for CFF outlines in the Android port.
+
+The file src/sfnt.c supplies the font backend for the Android port.
+It is presently a self contained TrueType scaler, implementing both a
+grayscale outline generator and an instruction code interpreter.
+
+Support for CFF (Compact Font Format) outlines will facilitate
+utilizing fonts distributed as ".otf" files, a category that currently
+encompasses all CJK and some Middle Eastern and Indic fonts
+distributed with Android, obviating the present requirement for users
+of such scripts to actively install TrueType versions of fonts
+otherwise bundled with the system.
 
 * Other known bugs
 

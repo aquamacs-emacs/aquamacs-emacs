@@ -46,12 +46,13 @@ ac_cv_search_clock_gettime="none required"
 ac_cv_func_clock_gettime=no
 ac_cv_func_clock_settime=no
 
-# ACL functions are implemented in w32.c
+# ACL functions are either implemented in w32.c or not needed
 ac_cv_search_acl_get_file="none required"
 ac_cv_func_acl_get_file=yes
 ac_cv_func_acl_set_file=yes
 ac_cv_func_acl_free=yes
 ac_cv_func_acl_from_text=yes
+ac_cv_func_acl_entries=yes
 gl_cv_func_working_acl_get_file=yes
 # Autoconf's test program is not smart enough, and fails to detect gethostname
 ac_cv_func_gethostname=yes
@@ -124,7 +125,7 @@ gl_cv_func_pthread_sigmask_return_works=yes
 gl_cv_func_pthread_sigmask_unblock_works="not relevant"
 gl_cv_func_pthread_sigmask_macro=no
 # Implemented in w32proc.c
-emacs_cv_langinfo_codeset=yes
+am_cv_langinfo_codeset=yes
 emacs_cv_langinfo__nl_paper_width=yes
 # Declared in ms-w32.h
 ac_cv_have_decl_alarm=yes
@@ -167,6 +168,14 @@ ac_cv_func_strsignal=no
 # implementation of 'free' doesn't touch errno, and it emits a
 # compilation warning.
 gl_cv_func_free_preserves_errno=yes
+# Don't build the Gnulib malloc.c: it is not needed, and it emits a
+# compilation warning.
+ac_cv_func_malloc_0_nonnull=yes
+gl_cv_malloc_ptrdiff=yes
+gl_cv_func_malloc_posix=yes
 # Don't build the Gnulib nanosleep module: it requires W2K or later,
 # and MinGW does have nanosleep.
 gl_cv_func_nanosleep=yes
+# Suppress configure-time diagnostic from unnecessary libxattr check,
+# as xattr will not be supported here.
+enable_xattr=no

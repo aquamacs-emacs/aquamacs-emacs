@@ -1,6 +1,6 @@
 ;;; map-tests.el --- Tests for map.el  -*- lexical-binding:t -*-
 
-;; Copyright (C) 2015-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2015-2026 Free Software Foundation, Inc.
 
 ;; Author: Nicolas Petton <nicolas@petton.fr>
 ;; Maintainer: emacs-devel@gnu.org
@@ -121,49 +121,49 @@ Evaluate BODY for each created map."
   (let ((sort (lambda (map) (sort (map-pairs map) #'car-less-than-car))))
     (with-empty-maps-do map
       ;; Empty map, without default.
-      (should-error (cl-incf (map-elt map 1)) :type 'wrong-type-argument)
+      (should-error (incf (map-elt map 1)) :type 'wrong-type-argument)
       (with-suppressed-warnings ((callargs map-elt))
-        (should-error (cl-incf (map-elt map 1.0 nil #'=))
+        (should-error (incf (map-elt map 1.0 nil #'=))
                       :type 'wrong-type-argument))
       (should (map-empty-p map))
       ;; Empty map, with default.
       (if (vectorp map)
           (progn
-            (should-error (cl-incf (map-elt map 1 3)) :type 'args-out-of-range)
+            (should-error (incf (map-elt map 1 3)) :type 'args-out-of-range)
             (with-suppressed-warnings ((callargs map-elt))
-              (should-error (cl-incf (map-elt map 1 3 #'=))
+              (should-error (incf (map-elt map 1 3 #'=))
                             :type 'args-out-of-range))
             (should (map-empty-p map)))
-        (should (= (cl-incf (map-elt map 1 3) 10) 13))
+        (should (= (incf (map-elt map 1 3) 10) 13))
         (with-suppressed-warnings ((callargs map-elt))
-          (should (= (cl-incf (map-elt map 2.0 5 #'=) 12) 17)))
+          (should (= (incf (map-elt map 2.0 5 #'=) 12) 17)))
         (should (equal (funcall sort map) '((1 . 13) (2.0 . 17))))))
     (with-maps-do map
       ;; Nonempty map, without predicate.
-      (should (= (cl-incf (map-elt map 1 3) 10) 14))
+      (should (= (incf (map-elt map 1 3) 10) 14))
       (should (equal (funcall sort map) '((0 . 3) (1 . 14) (2 . 5))))
       ;; Nonempty map, with predicate.
       (with-suppressed-warnings ((callargs map-elt))
         (pcase-exhaustive map
           ((pred consp)
-           (should (= (cl-incf (map-elt map 2.0 6 #'=) 12) 17))
+           (should (= (incf (map-elt map 2.0 6 #'=) 12) 17))
            (should (equal (funcall sort map) '((0 . 3) (1 . 14) (2 . 17))))
-           (should (= (cl-incf (map-elt map 0 7 #'=) 13) 16))
+           (should (= (incf (map-elt map 0 7 #'=) 13) 16))
            (should (equal (funcall sort map) '((0 . 16) (1 . 14) (2 . 17)))))
           ((pred vectorp)
-           (should-error (cl-incf (map-elt map 2.0 6 #'=))
+           (should-error (incf (map-elt map 2.0 6 #'=))
                          :type 'wrong-type-argument)
            (should (equal (funcall sort map) '((0 . 3) (1 . 14) (2 . 5))))
-           (should (= (cl-incf (map-elt map 2 6 #'=) 12) 17))
+           (should (= (incf (map-elt map 2 6 #'=) 12) 17))
            (should (equal (funcall sort map) '((0 . 3) (1 . 14) (2 . 17))))
-           (should (= (cl-incf (map-elt map 0 7 #'=) 13) 16))
+           (should (= (incf (map-elt map 0 7 #'=) 13) 16))
            (should (equal (funcall sort map) '((0 . 16) (1 . 14) (2 . 17)))))
           ((pred hash-table-p)
-           (should (= (cl-incf (map-elt map 2.0 6 #'=) 12) 18))
+           (should (= (incf (map-elt map 2.0 6 #'=) 12) 18))
            (should (member (funcall sort map)
                            '(((0 . 3) (1 . 14) (2 . 5) (2.0 . 18))
                              ((0 . 3) (1 . 14) (2.0 . 18) (2 . 5)))))
-           (should (= (cl-incf (map-elt map 0 7 #'=) 13) 16))
+           (should (= (incf (map-elt map 0 7 #'=) 13) 16))
            (should (member (funcall sort map)
                            '(((0 . 16) (1 . 14) (2 . 5) (2.0 . 18))
                              ((0 . 16) (1 . 14) (2.0 . 18) (2 . 5)))))))))))
@@ -577,6 +577,13 @@ See bug#58531#25 and bug#58563."
     (should (= b 2))
     (should-not c)))
 
+(ert-deftest test-map-let-default ()
+  (map-let (('foo a 3)
+            ('baz b 4))
+      '((foo . 1))
+    (should (equal a 1))
+    (should (equal b 4))))
+
 (ert-deftest test-map-merge ()
   "Test `map-merge'."
   (should (equal (sort (map-merge 'list '(a 1) '((b . 2) (c . 3))
@@ -616,6 +623,58 @@ See bug#58531#25 and bug#58563."
     (should (equal (pcase-let (((map :one (:two two)) plist))
                      (list one two))
                    '(1 2)))))
+
+(ert-deftest test-map-plist-pcase-default ()
+  (let ((plist '(:two 2)))
+    (should (equal (pcase-let (((map (:two two 33)
+                                     (:three three 44))
+                                plist))
+                     (list two three))
+                   '(2 44)))))
+
+(ert-deftest test-map-pcase-matches ()
+  (let ((plist '(:two 2)))
+    (should (equal (pcase plist
+                     ((map (:two two 33)
+                           (:three three))
+                      (list two three))
+                     (_ 'fail))
+                   '(2 nil)))
+
+    (should (equal (pcase plist
+                     ((map (:two two 33)
+                           (:three three 44))
+                      (list two three))
+                     (_ 'fail))
+                   '(2 44)))
+
+    (should (equal (pcase plist
+                     ((map (:two two 33)
+                           (:three `(,a . ,b) '(11 . 22)))
+                      (list two a b))
+                     (_ 'fail))
+                   '(2 11 22)))
+
+    (should (equal 'fail
+                   (pcase plist
+                     ((map (:two two 33)
+                           (:three `(,a . ,b) 44))
+                      (list two a b))
+                     (_ 'fail))))
+
+    (should (equal 'fail
+                   (pcase plist
+                     ((map (:two two 33)
+                           (:three `(,a . ,b) nil))
+                      (list two a b))
+                     (_ 'fail))))
+
+    (should (equal 'fail
+                   (pcase plist
+                     ((map (:two two 33)
+                           (:three `(,a . ,b)))
+                      (list two a b))
+                     (_ 'fail))))))
 
 (ert-deftest test-map-setf-alist-insert-key ()
   (let ((alist))
@@ -659,7 +718,7 @@ See bug#58531#25 and bug#58563."
         (map nil))
     (setf (map-elt map 'foo)
           (funcall (lambda ()
-                     (cl-incf num))))
+                     (incf num))))
     (should (equal map '((foo . 1))))
     ;; Check that the function is only called once.
     (should (= num 1))))

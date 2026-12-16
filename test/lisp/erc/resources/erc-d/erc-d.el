@@ -1,6 +1,6 @@
 ;;; erc-d.el --- A dumb test server for ERC -*- lexical-binding: t -*-
 
-;; Copyright (C) 2020-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2020-2026 Free Software Foundation, Inc.
 
 ;; This file is part of GNU Emacs.
 
@@ -254,7 +254,7 @@ return a replacement.")
          (ending (process-get process :dialog-ending))
          (dialog (make-erc-d-dialog :name name
                                     :process process
-                                    :queue (make-ring 5)
+                                    :queue (make-ring 10)
                                     :exchanges (make-ring 10)
                                     :match-handlers mat-h
                                     :server-fqdn fqdn)))
@@ -292,32 +292,27 @@ With int SKIP, advance past that many exchanges."
 
 (defvar erc-d--m-debug (getenv "ERC_D_DEBUG"))
 
-(defmacro erc-d--m (process format-string &rest args)
-  "Output ARGS using FORMAT-STRING somewhere depending on context.
-PROCESS should be a client connection or a server network process."
-  `(let ((format-string (if erc-d--m-debug
-                            (concat (format-time-string "%s.%N: ")
-                                    ,format-string)
-                          ,format-string))
-         (want-insert (and ,process erc-d--in-process)))
-     (when want-insert
-       (with-current-buffer (process-buffer (process-get ,process :server))
-         (goto-char (point-max))
-         (insert (concat (format ,format-string ,@args) "\n"))))
-     (when (or erc-d--m-debug (not want-insert))
-       (message format-string ,@args))))
+(defun erc-d--m (process format-string &rest args)
+  "Output ARGS using FORMAT-STRING to PROCESS's buffer or elsewhere."
+  (when erc-d--m-debug
+    (setq format-string (concat (format-time-string "%s.%N: ") format-string)))
+  (let ((insertp (and process erc-d--in-process))
+        (buffer (and process (process-buffer (process-get process :server)))))
+    (when (and insertp (buffer-live-p buffer))
+      (princ (concat (apply #'format format-string args) "\n") buffer))
+    (when (or erc-d--m-debug (not insertp))
+      (apply #'message format-string args))))
 
-(defmacro erc-d--log (process string &optional outbound)
-  "Log STRING sent to (OUTBOUND) or received from PROCESS peer."
-  `(let ((id (or (process-get ,process :log-id)
-                 (let ((port (erc-d-u--get-remote-port ,process)))
-                   (process-put ,process :log-id port)
-                   port)))
-         (name (erc-d-dialog-name (process-get ,process :dialog))))
-     (if ,outbound
-         (erc-d--m process "-> %s:%s %s" name id ,string)
-       (dolist (line (split-string ,string (process-get process :ending)))
-         (erc-d--m process "<- %s:%s %s" name id line)))))
+(defun erc-d--log (process string &optional outbound)
+  "Log STRING received from or OUTBOUND to PROCESS peer."
+  (let ((id (or (process-get process :log-id)
+                (let ((port (erc-d-u--get-remote-port process)))
+                  (process-put process :log-id port) port)))
+        (name (erc-d-dialog-name (process-get process :dialog))))
+    (if outbound
+        (erc-d--m process "-> %s:%s %s" name id string)
+      (dolist (line (split-string string (process-get process :ending)))
+        (erc-d--m process "<- %s:%s %s" name id line)))))
 
 (defun erc-d--log-process-event (server process msg)
   (erc-d--m server "%s: %s" process (string-trim-right msg)))
@@ -387,7 +382,7 @@ Return associated server."
   "Raise timeout error for EXCHANGE.
 This will start the teardown for DIALOG."
   (setf (erc-d-exchange-spec exchange) nil)
-  (if-let ((finalizer (erc-d-dialog-finalizer dialog)))
+  (if-let* ((finalizer (erc-d-dialog-finalizer dialog)))
       (funcall finalizer dialog exchange)
     (erc-d--teardown 'erc-d-timeout "Timed out awaiting request: %s"
                      (list :name (erc-d-exchange-tag exchange)
@@ -427,10 +422,19 @@ This will start the teardown for DIALOG."
         (make-erc-d-i-message :command "eof" :unparsed erc-d--eof-sentinel))
   (run-at-time nil nil #'erc-d-command dialog 'eof))
 
+(defun erc-d--forget-process (process)
+  "Set sentinel and filter for PROCESS to `ignore'."
+  (let ((server (process-get process :server)))
+    (set-process-sentinel server #'ignore)
+    (set-process-sentinel process #'ignore)
+    (set-process-filter server #'ignore)
+    (set-process-filter process #'ignore)))
+
 (defun erc-d--process-sentinel (process event)
   "Set up or tear down client-connection PROCESS depending on EVENT."
   (erc-d--log-process-event process process event)
-  (if (eq 'open (process-status process))
+  (if (and (eq 'open (process-status process))
+           (process-get process :dialog-dialogs))
       (erc-d--initialize-client process)
     (let* ((dialog (process-get process :dialog))
            (exes (and dialog (erc-d-dialog-exchanges dialog))))
@@ -440,7 +444,9 @@ This will start the teardown for DIALOG."
                 ;; Ignore disconnecting peer when pattern is DROP
                 ((and (string-prefix-p "deleted" event)
                       (erc-d--drop-p (ring-ref exes -1))))
-                (t (erc-d--teardown)))
+                (t (erc-d--forget-process process)
+                   (erc-d--teardown)))
+        (erc-d--forget-process process)
         (erc-d--teardown)))))
 
 (defun erc-d--filter (process string)
@@ -455,14 +461,13 @@ including line delimiters."
         (setq string (unless (= (match-end 0) (length string))
                        (substring string (match-end 0))))
         (erc-d--log process line nil)
-        (ring-insert queue (erc-d-i--parse-message line 'decode))))
-    (when string
-      (setf (process-get process :stashed-input) string))))
+        (ring-insert queue (erc-d-i--parse-message line nil))))
+    (setf (process-get process :stashed-input) string)))
 
 ;; Misc process properties:
 ;;
 ;; The server property `:dialog-dialogs' is an alist of (symbol
-;; . erc-d-u-scan-d) conses, each of which pairs a dialogs name with
+;; . erc-d-u-scan-d) conses, each of which pairs a dialog's name with
 ;; info on its read progress (described above in the Commentary).
 ;; This list is populated by `erc-d-run' at the start of each session.
 ;;
@@ -806,7 +811,7 @@ with leading-tilde tags."
 
 (defun erc-d--finalize-done (dialog)
   ;; Linger logic for individual dialogs is handled elsewhere
-  (if-let ((finalizer (erc-d-dialog-finalizer dialog)))
+  (if-let* ((finalizer (erc-d-dialog-finalizer dialog)))
       (funcall finalizer dialog)
     (let ((d (process-get (erc-d-dialog-process dialog) :dialog-linger-secs)))
       (push (run-at-time d nil #'erc-d--teardown)
@@ -881,7 +886,7 @@ back others indicating the lifecycle stage of the current dialog."
                 (apply #'erc-d--teardown matched)
               (erc-d-on-match dialog matched)
               (setf (erc-d-dialog-matched dialog) matched)
-              (if-let ((s (erc-d--command-meter-replies dialog matched nil)))
+              (if-let* ((s (erc-d--command-meter-replies dialog matched nil)))
                   (throw 'yield s)
                 (setf (erc-d-dialog-matched dialog) nil))))
           (erc-d--command-refresh dialog matched)))))))

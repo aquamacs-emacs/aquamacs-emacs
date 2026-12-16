@@ -1,11 +1,15 @@
 ;;; external-completion.el --- Let external tools control completion style  -*- lexical-binding: t; -*-
 
-;; Copyright (C) 2018-2024 Free Software Foundation, Inc.
+;; Copyright (C) 2018-2026 Free Software Foundation, Inc.
 
 ;; Version: 0.1
 ;; Author: Stefan Monnier <monnier@iro.umontreal.ca>
 ;; Maintainer: João Távora <joaotavora@gmail.com>
+;; Package-Requires: ((emacs "26.1"))
 ;; Keywords:
+
+;; This is a GNU ELPA :core package.  Avoid functionality that is not
+;; compatible with the version of Emacs recorded above.
 
 ;; This file is part of GNU Emacs.
 
@@ -37,7 +41,7 @@
 ;; other in `completion-styles' are ignored.
 ;;
 ;; This compromise is for speed: all other styles need the full data
-;; set to be available in Emacs' addressing space, which is often slow
+;; set to be available in Emacs's addressing space, which is often slow
 ;; if not completely unfeasible.
 ;;
 ;; To make use of the `external' style the function
@@ -63,8 +67,8 @@ may be a shell utility, an inferior process, an http server, etc.
 Given a pattern string, the external tool matches it to an
 arbitrarily large set of candidates.  Since the full set doesn't
 need to be transferred to Emacs's address space, this often
-results in much faster overall experience, at the expense of the
-convenience of offered by other completion styles.
+results in a much faster overall experience, at the expense of the
+convenience offered by other completion styles.
 
 CATEGORY is a symbol uniquely naming the external tool.  This
 function links CATEGORY to the style `external', by modifying
@@ -72,7 +76,7 @@ function links CATEGORY to the style `external', by modifying
 set in `completion-styles'.
 
 LOOKUP is a function taking a string PATTERN and a number
-POINT. The function should contact the tool and return a list of
+POINT.  The function should contact the tool and return a list of
 strings representing the completions for PATTERN given that POINT
 is the location of point within it.  LOOKUP decides if PATTERN is
 interpreted as a substring, a regular expression, or any other
@@ -91,7 +95,7 @@ non-list.
 
 METADATA is an alist of additional properties such as
 `cycle-sort-function' to associate with CATEGORY.  This means
-that the caller may still retain control the sorting of the
+that the caller may still retain control of the sorting of the
 candidates while the tool controls the matching.
 
 Optional TRY-COMPLETION-FUNCTION helps some frontends partially
@@ -101,7 +105,7 @@ ALL-COMPLETIONS), where PATTERN and POINT are as described above
 and ALL-COMPLETIONS are gathered by LOOKUP for these
 arguments (this function ensures LOOKUP isn't called more than
 needed).  If you know the matching method that the external tool
-using, TRY-COMPLETION-FUNCTION may return a cons
+is using, TRY-COMPLETION-FUNCTION may return a cons
 cell (EXPANDED-PATTERN . NEW-POINT).  For example, if the tool is
 completing by prefix, one could call `try-completion' to find the
 largest common prefix in ALL-COMPLETIONS and then return that as
@@ -123,7 +127,7 @@ EXPANDED-PATTERN."
         (pcase action
           (`metadata
            `(metadata (category . ,category) . ,metadata))
-          ;; Note: the `--tryc' `--allc' suffixes are made akward on
+          ;; Note: the `--tryc' `--allc' suffixes are made awkward on
           ;; purpose, so it's easy to pick them apart from the jungle
           ;; of combinations of "try" and "all" and "completion" that
           ;; inhabit Emacs's completion logic.

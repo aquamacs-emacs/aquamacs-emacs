@@ -1,4 +1,4 @@
-Copyright (C) 2006-2024 Free Software Foundation, Inc.
+Copyright (C) 2006-2026 Free Software Foundation, Inc.
 See the end of the file for license conditions.
 
 * How developers contribute to GNU Emacs
@@ -18,7 +18,7 @@ To configure Git for Emacs development, you can run the following:
 
 The following shell commands then build and run Emacs from scratch:
 
-	git clone git://git.sv.gnu.org/emacs.git
+	git clone https://git.savannah.gnu.org/git/emacs.git
 	cd emacs
 	./autogen.sh
 	./configure
@@ -110,8 +110,11 @@ admin/notes/bug-triage.
 
 Any change that matters to end-users should have an entry in etc/NEWS.
 Try to start each NEWS entry with a sentence that summarizes the entry
-and takes just one line -- this will allow reading NEWS in Outline
-mode after hiding the body of each entry.
+and takes just one line -- this will allow reading NEWS in Outline mode
+after hiding the body of each entry.  When adding a new user option that
+allows changing behavior, please document its default value.  Similarly,
+changes to the default value of an existing user option should be
+announced.
 
 Doc-strings should be updated together with the code.
 
@@ -133,13 +136,15 @@ command to index them; for instance, use @vindex for variables and
 https://www.gnu.org/software/texinfo/manual/texinfo/html_node/Predefined-Indices.html
 or run the shell command 'info "(texinfo)Predefined Indices"'.
 
-We prefer American English both in doc strings and in the manuals.
-That includes both spelling (e.g., "behavior", not "behaviour") and
-the convention of leaving 2 spaces between sentences.
+We prefer American English in doc strings, manuals, NEWS entries, text
+of messages, and identifier names.  That includes both spelling (e.g.,
+"behavior", not "behaviour") and the convention of leaving 2 spaces
+between sentences.
 
 For more specific tips on Emacs's doc style, see
 https://www.gnu.org/software/emacs/manual/html_node/elisp/Documentation-Tips.html
-Use 'checkdoc' to check for documentation errors before submitting a patch.
+and see the file admin/notes/documentation.  Use 'checkdoc' to check for
+documentation errors before submitting a patch.
 
 ** Testing your changes
 
@@ -157,8 +162,8 @@ If your test lasts longer than some few seconds, mark it in its
 'ert-deftest' definition with ":tags '(:expensive-test)".
 
 To run tests on the entire Emacs tree, run "make check" from the
-top-level directory.  Most tests are in the directory "test/".  From
-the "test/" directory, run "make <filename>" to run the tests for
+top-level directory.  Most tests are in the directory "test/".  From the
+"test/" directory, run "make <filename>-tests" to run the tests for
 <filename>.el(c).  See "test/README" for more information.
 
 If you're making changes that involve the Emacs build system, please
@@ -168,6 +173,25 @@ test 'out-of-tree' builds as well, i.e.:
     cd emacs-build
     ../path-to-emacs-sources/configure
     make
+
+It is a good practice to run the unit test of a change prior to committing.
+If you have changed, e.g., the file "xt-mouse.el", you can run the unit
+tests via
+
+    make && make -C test xt-mouse-tests
+
+Changes in code that implements infrastructure capabilities might affect
+many tests in the test suite, not just the tests for the source files
+you changed.  For such changes, we recommend running unit tests that
+invoke the functions you have changed.  You can search for the tests
+that might be affected using tools like Grep.  For example, suppose you
+make a change in the 'rename-file' primitive.  Then
+
+  grep -Rl rename-file test --include="*.el"
+
+will show all the unit tests which invoke rename-file; run them all to
+be sure your changes didn't break the test suite.  If in doubt, run the
+entire suite.
 
 ** Commit messages
 
@@ -205,18 +229,23 @@ formatting them:
 
 - Unindented ChangeLog entries normally come next.  However, if the
   commit couldn't be properly summarized in the brief summary line,
-  you can put a paragraph (after the empty line and before the
-  individual ChangeLog entries) that further describes the commit.
+  you can put one or more paragraphs (after the empty line and before
+  the individual ChangeLog entries) that further describe(s) the
+  commit.
 
 - Lines in ChangeLog entries should preferably be not longer than 63
   characters, and must not exceed 78 characters, unless they consist
   of a single word of at most 140 characters; this 78/140 limit is
-  enforced by a commit hook.
+  enforced by a commit hook.  (The 63-character preference is to
+  avoid too-long lines in the ChangeLog file generated from Git logs,
+  where each entry line is indented by a TAB.)
 
 - If only a single file is changed, the summary line can be the normal
   first line of a ChangeLog entry (starting with the asterisk).  Then
   there will be no individual ChangeLog entries beyond the one in the
   summary line.
+
+- If the commit message is a single-line, it should end with a period.
 
 - If the commit has more than one author, the commit message should
   contain separate lines to mention the other authors, like the
@@ -253,10 +282,11 @@ formatting them:
 
 - Emacs follows the GNU coding standards for ChangeLog entries: see
   https://www.gnu.org/prep/standards/html_node/Change-Logs.html or run
-  'info "(standards)Change Logs"'.  One exception is that commits
-  still sometimes quote `like-this' (as the standards used to
-  recommend) rather than 'like-this' or ‘like this’ (as they do now),
-  as `...' is so widely used elsewhere in Emacs.
+  'info "(standards)Change Logs"'.  One exception is that commits still
+  sometimes quote `like-this' (as the standards used to recommend)
+  rather than 'like-this' or ‘like this’ (as they do now), as `...' is
+  so widely used elsewhere in Emacs.  (Please do not use the Markdown
+  convention of quoting `like this`.)
 
 - Some commenting rules in the GNU coding standards also apply
   to ChangeLog entries: they must be in English, and be complete
