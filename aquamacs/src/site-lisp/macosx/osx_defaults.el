@@ -212,7 +212,8 @@ value of `user-emacs-directory'."
 		(file-readable-p (concat pf ".el")))
       (condition-case nil
           (with-temp-file (concat pf ".el")
-	    (insert ";; This is the Aquamacs Preferences file.
+	    (insert ";;; -*- lexical-binding: t -*-
+;; This is the Aquamacs Preferences file.
 ;; Add Emacs-Lisp code here that should be executed whenever
 ;; you start Aquamacs Emacs. If errors occur, Aquamacs will stop
 ;; evaluating this file and print errors in the *Messages* buffer.
