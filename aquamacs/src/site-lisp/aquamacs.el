@@ -761,6 +761,78 @@ See `aquamacs-mouse-wheel-text-scale-interval'."
 (advice-add 'mouse-wheel-global-text-scale :around
             #'aquamacs--mouse-wheel-text-scale-throttle)
 
+;; `aquamacs-setup' turns on `pixel-scroll-precision-mode' (GH #98).
+;; In Emacs 29, `pixel-scroll-precision' cannot scroll DocView pages:
+;; it signals end-of-buffer at once.  So in DocView buffers, scroll
+;; the page image by the event's pixels here, and with
+;; `doc-view-continuous', turn the page when scrolling goes on past its
+;; edge.  Trackpad momentum events often arrive without a pause between
+;; swipes, so measure the distance scrolled past the edge, not time.
+(defvar aquamacs--doc-view-overscroll-limit 200
+  "Pixels to scroll past the edge of a DocView page to turn it.")
+(defvar aquamacs--doc-view-overscroll 0
+  "Pixels scrolled past the page edge so far; negative means forward.")
+(defvar doc-view-continuous)
+(declare-function doc-view-current-page "doc-view" (&optional win))
+(declare-function doc-view-next-page "doc-view" (&optional arg))
+(declare-function doc-view-previous-page "doc-view" (&optional arg))
+(declare-function image-get-display-property "image-mode" ())
+(declare-function image-set-window-vscroll "image-mode" (vscroll))
+(declare-function image-set-window-hscroll "image-mode" (ncol))
+(declare-function image-eob "image-mode" ())
+(declare-function image-display-size "image.c" (spec &optional pixels frame))
+
+(defun aquamacs--doc-view-turn-page (forward)
+  "Turn the DocView page; FORWARD non-nil means the next page.
+Show the top of the next page or the bottom of the previous one."
+  (let ((hscroll (window-hscroll))
+        (page (doc-view-current-page)))
+    (if forward (doc-view-next-page) (doc-view-previous-page))
+    (unless (= page (doc-view-current-page))
+      (if forward (image-set-window-vscroll 0) (image-eob))
+      (image-set-window-hscroll hscroll))))
+
+(defun aquamacs--doc-view-pixel-scroll (orig-fun event)
+  "Call ORIG-FUN with EVENT, except in DocView buffers.
+There, scroll the page image by the pixel delta of EVENT, and turn the
+page at its edge if `doc-view-continuous' is non-nil."
+  (let* ((window (mwheel-event-window event))
+         (window (if (framep window) (frame-selected-window window) window))
+         (delta (cdr-safe (nth 4 event))))
+    (if (not (and (windowp window)
+                  (numberp delta)
+                  (with-current-buffer (window-buffer window)
+                    (derived-mode-p 'doc-view-mode))))
+        (funcall orig-fun event)
+      (with-selected-window window
+        (let* ((image (image-get-display-property))
+               (edges (window-edges nil t t))
+               (max-vscroll
+                (if image
+                    (max 0 (- (ceiling (cdr (image-display-size image t)))
+                              (- (nth 3 edges) (nth 1 edges))))
+                  0))
+               (old (window-vscroll nil t))
+               ;; A negative delta scrolls forward.
+               (new (min max-vscroll (max 0 (- old (round delta))))))
+          (cond ((/= new old)
+                 (setq aquamacs--doc-view-overscroll 0)
+                 (image-set-window-vscroll new))
+                ((and doc-view-continuous (/= 0 (round delta)))
+                 ;; At the edge: add up the distance, starting anew
+                 ;; when the direction changes.
+                 (setq aquamacs--doc-view-overscroll
+                       (if (< (* delta aquamacs--doc-view-overscroll) 0)
+                           delta
+                         (+ aquamacs--doc-view-overscroll delta)))
+                 (when (>= (abs aquamacs--doc-view-overscroll)
+                           aquamacs--doc-view-overscroll-limit)
+                   (setq aquamacs--doc-view-overscroll 0)
+                   (aquamacs--doc-view-turn-page (< delta 0))))))))))
+
+(advice-add 'pixel-scroll-precision :around
+            #'aquamacs--doc-view-pixel-scroll)
+
 ;; -------------
 
 
@@ -987,6 +1059,11 @@ yes-or-no prompts - y or n will do."
     "This is actually defined in mac-extra-functions.el")
 
   (ats "aquamacs-mac-initialize done")
+
+  ;; Scroll by pixels with a trackpad or mouse wheel, as other Mac
+  ;; apps do (GH #98).  Turned on here, at startup and before the
+  ;; customizations load, rather than when Aquamacs is dumped.
+  (pixel-scroll-precision-mode 1)
 
   ;; please ring the bell when there is a real error
   ;; XXX This doesn't work as advertised, so we need to figure
