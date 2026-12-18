@@ -14,7 +14,11 @@ EMACS=${EMACS:-"$here/../../../nextstep/Aquamacs.app/Contents/MacOS/Aquamacs"}
                 ;; would put each section on its own help page, and
                 ;; the "what'"'"'s new" page would show only links.
                 ("\\medskip\\noindent{\\large\\textbf{%s}}\\par" .
-                 "\\medskip\\noindent{\\large\\textbf{%s}}\\par")))))
+                 "\\medskip\\noindent{\\large\\textbf{%s}}\\par")
+                ("\\smallskip\\noindent\\textbf{%s}\\par" .
+                 "\\smallskip\\noindent\\textbf{%s}\\par")
+                ("\\smallskip\\noindent\\textit{%s}\\par" .
+                 "\\smallskip\\noindent\\textit{%s}\\par")))))
       (org-latex-default-class "aq-changelog")
       (org-latex-text-markup-alist
        (quote ((bold . "\\textbf{%s}") (code . protectedtexttt)
