@@ -723,12 +723,17 @@ To record all your input, use `open-dribble-file'."
 KEYS is the return value of `(where-is-internal \\='foo-cmd nil t)'.
 Return nil if KEYS is nil."
   (when keys
-    ;; We add both the `font-lock-face' and `face' properties here, as this
-    ;; seems to be the only way to get this to work reliably in any
-    ;; buffer.
-    (propertize (key-description keys prefix)
-                'font-lock-face 'help-key-binding
-                'face 'help-key-binding)))
+    (let ((desc (key-description keys prefix)))
+      ;; Aquamacs: show Mac modifier symbols, e.g. "⌘S" for "A-s".
+      (when (and (bound-and-true-p ns-use-mac-modifier-symbols)
+                 (fboundp 'ns-mac-key-description))
+        (setq desc (ns-mac-key-description desc)))
+      ;; We add both the `font-lock-face' and `face' properties here, as this
+      ;; seems to be the only way to get this to work reliably in any
+      ;; buffer.
+      (propertize desc
+                  'font-lock-face 'help-key-binding
+                  'face 'help-key-binding))))
 
 (defcustom describe-bindings-outline t
   "Non-nil enables outlines in the output buffer of `describe-bindings'."
