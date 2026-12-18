@@ -774,6 +774,36 @@ DEFUN ("ns-open-help-anchor", Fns_open_help_anchor, Sns_open_help_anchor, 1, 2, 
   return Qnil;
 }
 
+DEFUN ("ns-note-recent-document", Fns_note_recent_document,
+       Sns_note_recent_document, 1, 1, 0,
+       doc: /* Add FILE to the recent documents that macOS keeps for Aquamacs.
+They are shown in the Dock menu of Aquamacs.  */)
+  (Lisp_Object file)
+{
+  CHECK_STRING (file);
+  file = ENCODE_FILE (Fexpand_file_name (file, Qnil));
+
+  block_input ();
+  NSString *path = [NSString stringWithLispString: file];
+  if (path)
+    [[NSDocumentController sharedDocumentController]
+      noteNewRecentDocumentURL: [NSURL fileURLWithPath: path]];
+  unblock_input ();
+  return Qnil;
+}
+
+DEFUN ("ns-clear-recent-documents", Fns_clear_recent_documents,
+       Sns_clear_recent_documents, 0, 0, 0,
+       doc: /* Remove all recent documents that macOS keeps for Aquamacs.  */)
+  (void)
+{
+  block_input ();
+  [[NSDocumentController sharedDocumentController]
+    clearRecentDocuments: nil];
+  unblock_input ();
+  return Qnil;
+}
+
 DEFUN ("ns-cycle-frame", Fns_cycle_frame, Sns_cycle_frame, 0, 1, "",
        doc: /* Select the next frame in order.
                arg nil means cycle forwards.  */)
@@ -1360,4 +1390,6 @@ buttons on a one-button mouse.");
   defsubr (&Saquamacs_render_to_pdf);
   defsubr (&Saquamacs_html_to_rtf);
   defsubr (&Sns_open_help_anchor);
+  defsubr (&Sns_note_recent_document);
+  defsubr (&Sns_clear_recent_documents);
 }
