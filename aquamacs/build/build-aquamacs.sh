@@ -110,7 +110,7 @@ CONFIG_PACKAGES="--with-gnutls \
                                --with-webp \
                                --with-json \
                                --with-modules \
-                               --with-xwidgets \
+                               --without-xwidgets \
                                --without-cairo \
                                --without-rsvg \
                                --with-resvg \
