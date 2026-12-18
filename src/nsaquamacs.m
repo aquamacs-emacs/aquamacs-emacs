@@ -44,6 +44,31 @@
 
 /* Menu declarations. */
 NSMenu *panelMenu;
+/* The main menu that panelMenu replaced while a file panel was key;
+   restored when the panel stops being key.  Without this, the menu bar
+   stays at panelMenu after a panel closes when no Emacs frame becomes
+   key (e.g. File > Open with all windows closed, then Cancel).
+   Retained, in case ns_update_menubar replaces the menu meanwhile.  */
+static NSMenu *menuBeforePanel;
+
+static void
+aquamacs_panel_became_key (void)
+{
+  NSMenu *current = [NSApp mainMenu];
+  if (current != panelMenu)
+    {
+      [menuBeforePanel release];
+      menuBeforePanel = [current retain];
+    }
+  [NSApp setMainMenu: panelMenu];
+}
+
+static void
+aquamacs_panel_resigned_key (void)
+{
+  if (menuBeforePanel && [NSApp mainMenu] == panelMenu)
+    [NSApp setMainMenu: menuBeforePanel];
+}
 
 /* Return the main menu used while a file panel is shown as a sheet.
    Its Edit menu gives the panel's text fields the standard key
@@ -1222,7 +1247,13 @@ ns_directory_from_panel (NSSavePanel *panel)
 - (void)becomeKeyWindow
 {
   [super becomeKeyWindow];
-  [NSApp setMainMenu: panelMenu];
+  aquamacs_panel_became_key ();
+}
+
+- (void)resignKeyWindow
+{
+  [super resignKeyWindow];
+  aquamacs_panel_resigned_key ();
 }
 
 - (NSString *) getFilename
@@ -1242,7 +1273,13 @@ ns_directory_from_panel (NSSavePanel *panel)
 - (void)becomeKeyWindow
 {
   [super becomeKeyWindow];
-  [NSApp setMainMenu: panelMenu];
+  aquamacs_panel_became_key ();
+}
+
+- (void)resignKeyWindow
+{
+  [super resignKeyWindow];
+  aquamacs_panel_resigned_key ();
 }
 @end
 
