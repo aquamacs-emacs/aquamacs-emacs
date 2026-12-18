@@ -1,171 +1,336 @@
 #+title: Aquamacs 4.0 beta release notes
 #+options: toc:nil num:nil author:nil date:nil title:nil ^:nil
-# Source for the 4.0 beta section of changelog.tex (release-notes PDF in
-# the DMG, the manual's What's New chapter and the help book's "what's
-# new" page).  After editing, run ./make-release-notes.sh in this folder
-# and commit both this file and changelog-4.0-beta.tex.
-# Lines starting with "# " are comments and are not exported.
-# REVIEW (Win): wording of all sections; Section "Bug fixes" example subject still says "Aquamacs 3.9.2 alpha2"; FEEDBACK-FORM-LINK.
 
-* Please read: where Aquamacs keeps your files
-Most of these release notes are details. These are the changes that can affect you when you switch from Aquamacs 3.6 or an Aquamacs 4 alpha:
-- Aquamacs now keeps your files in two folders, both named "Aquamacs" (Aquamacs 3.x used "Aquamacs Emacs", the Aquamacs 4 alphas "Aquamacs Emacs 4"). One holds what you create, the other what Aquamacs keeps track of for you:
-  - =~/Library/Preferences/Aquamacs/= is your configuration: =Preferences.el=, =customizations.el= (written by Customize), =early-init.el= and =init.el= if you use them, your abbrevs (=Abbreviations=), your bookmarks (=bookmarks=), and your own Emacs Lisp files. This folder and its subfolders are on the =load-path=.
-  - =~/Library/Application Support/Aquamacs/= is everything Aquamacs and its packages keep on their own: packages you install with =M-x list-packages= (in =elpa/=), recent files, minibuffer history, places in files, window positions, the windows and buffers reopened at launch (including =desktop-save-mode='s file), backups (=Backups/=), auto-save files (=Auto-Save/=), the saved =*scratch*= buffer, and whatever other packages save. This folder is what GNU Emacs calls =~/.emacs.d= (=user-emacs-directory=). It is not on the =load-path=, so nothing saved there is ever loaded as Lisp by mistake.
-  To move your setup to another Mac, the Preferences folder is what matters; Application Support only holds history and things that can be reinstalled. (GNU Emacs keeps both kinds of file in one folder. Aquamacs follows the macOS convention instead, the same idea as the popular no-littering package.)
-- Your files are moved over on the first launch. When =~/Library/Preferences/Aquamacs/= has no =Preferences.el= yet, Aquamacs copies your files from the Aquamacs 4 alpha folders, or if there are none, from the Aquamacs 3.6 folders, and puts each one in its new place, including your saved =*scratch*= buffer and =init.el=, =early-init.el= and bookmarks from the old =Packages/= folder. Files it doesn't recognize go to the Preferences folder. Files already in the new folders are never replaced. It skips the native-compilation cache (Aquamacs rebuilds it) and packages installed under Aquamacs 3.6 (their compiled files don't work with Aquamacs 4; reinstall them with =M-x list-packages=). The old folders are left untouched; delete them when you no longer need them.
+# This is the source text for descriptions of Aquamacs 4.0 beta in
+# for changelog.tex, which is used to generate the release-notes PDF in
+# the DMG, the What's New chapter in the manual, and the "What's New
+# page in the help book.
+
+# After editing, run ./make-release-notes.sh in this folder
+# and commit both this file and changelog-4.0-beta.tex.
+
+# Lines starting with "# " are comments and are not exported.
+
+* Reporting problems, questions, or suggestions
+If you find any bugs in Aquamacs 4 beta, you can:
+- Use =Help ▸ Diagnose and Report Bug ▸ Send Bug Report= within Aquamacs
+- email them to aquamacs-bugs@aquamacs.org
+- Create a new issue on the Aquamacs GitHub site https://github.com/aquamacs-emacs/aquamacs-emacs/issues
+
+You can also send comments or questions about anything Aquamacs to the
+Aquamacs email list at macosx-emacs@email.esm.psu.edu, and you can subscribe to the list at https://email.esm.psu.edu/mailman/listinfo/macosx-emacs.
+
+* Important to know when upgrading from Aquamacs 3.6 (or Aquamacs 4 alpha 2)
+
+This section has the most important things you need to know about Aquamacs 4. This document has many other details, which may be most useful if you run into something unexpected (or if you are curious about the changes, of course!)
+
+Don't worry if these concepts are unfamiliar---if Aquamacs is working fine for you, you don't need to know these details unless you are interested.
+
+Note: exit Aquamacs 3.6 or 4-alpha before running Aquamacs 4, so no unsaved work is left only in auto-save files, or otherwise left behind.
+
+** Hardware and operating system support
+This version of Aquamacs is distributed as a universal binary, including compiled code for both Apple Silicon (ARM) processors and older Intel Macs. It runs on macOS 12 (Monterey), released in 2021, and later versions.
+** Where does Aquamacs save its own files?
+Aside from the files you edit for your own work, Aquamacs uses three main sets of files that it cares about:
+- Configuration files you edit (if you want to)
+- Configuration details Aquamacs manages behind the scenes
+- Backup files, cache data, and other files Aquamacs uses to work more effectively
+
+Almost all of this machinery works behind the scenes unless you are editing your configuration files directly.
+
+Aquamacs 4 changes the locations of these files to separate the kinds to match Mac software conventions, as well as to remove some naming confusion that crept in as Emacs and Aquamacs both evolved.
+
+Aquamacs 4 also automatically migrates your files to the new locations when upgrading from either 3.6 or the 4-alpha versions.
+
+Emacs has traditionally put all of these in =~/.emacs.d= (or otherwise named by the variable =user-emacs-directory=), along with =~/.emacs= and =~/.emacs.el=.
+
+Aquamacs versions up through 3.6 used a more Mac-like scheme, with user configuration and related data in =~/Library/Preferences/Aquamacs Emacs=. For those who used the Aquamacs 4 alpha releases, this was renamed to =~/Library/Preferences/Aquamacs Emacs 4=.
+
+The new naming scheme is intended to be stable for future versions of Aquamacs as well. The new locations are:
+*** =~/Library/Preferences/Aquamacs/=
+This directory contains your configuration files:
+- =Preferences.el= (normally written by you, if at all)
+- =customizations.el= (written by the Emacs "Customize" functions)
+- =init.el= and =early-init.el= (if you write them yourself; note that you can still use =~/.emacs=, etc. if you wish)
+- =Abbreviations= (if you use abbrevs)
+- =bookmarks= for Emacs-style bookmarks
+- your own additional Emacs Lisp files, if you wish. As before, you can also put your own files anywhere you want, and set your =load-path= accordingly.
+This folder and its subfolders are included by default on =load-path=.
+*** =~/Library/Application Support/Aquamacs/=
+This directory has everything Aquamacs and its packages keep on their own: packages you install with =M-x list-packages= (in =elpa/=), recent files, minibuffer history, places in files, window positions, the windows and buffers reopened at launch (including =desktop-save-mode='s file), backups (=Backups/=), auto-save files (=Auto-Save/=), the saved =*scratch*= buffer, and whatever other packages save.
+
+GNU Emacs calls the equivalent folder =~/.emacs.d= (aka =user-emacs-directory=).  The =Application Support/Aquamacs= directory is not on the =load-path=, so nothing saved there is ever loaded as Lisp, although some specific files categorized as "Preferences" above can be stored there.
+** Automatic migration from 3.6 (and 4-alpha)
+The first time you run Aquamacs 4 on your system, it will automatically copy files from the 3.6 locations to the new ones. This means that Aquamacs 3.6 and Aquamacs 4 will essentially stay out of each other's way, but configuration changes will not be shared between them.
+
+- Your files are copied on the first launch. When =~/Library/Preferences/Aquamacs/= has no =Preferences.el= yet, Aquamacs copies your files from the Aquamacs 4 alpha folders, or if there are none, from the Aquamacs 3.6 folders, and puts each one in its new place, including your saved =*scratch*= buffer and =init.el=, =early-init.el= and bookmarks from the old =Packages/= folder. Files it doesn't recognize go to the Preferences folder. Files already in the new folders are never replaced. It skips the native-compilation cache and packages installed under Aquamacs 3.6 (their compiled files don't work with Aquamacs 4; reinstall them with =M-x list-packages=). The old folders are left untouched; delete them when you no longer need them.
 - What you may need to move by hand: any Lisp files you kept in =~/Library/Application Support/Aquamacs Emacs/= or the =/Library/…/Aquamacs Emacs/= folders: put your own Lisp files in =~/Library/Preferences/Aquamacs/=. Before moving a package by hand, check whether it is available from GNU ELPA, NonGNU ELPA or MELPA (=M-x list-packages=), which is usually the better choice; compiled =.elc= files from Aquamacs 3.x should be deleted or recompiled.
-- Init files: Aquamacs reads =~/.emacs= or =~/.emacs.el= as before; if neither exists, it reads =init.el= in =~/Library/Preferences/Aquamacs/=. It does not read =~/.emacs.d/init.el= or =~/.config/emacs/init.el=, so a GNU Emacs configuration kept there is not used by Aquamacs. Settings in =init.el= or =Preferences.el= that name =~/.emacs.d/= explicitly still point there.
-- Files you write that a package keeps in =user-emacs-directory= by default, such as yasnippet's =snippets/= folder, end up in Application Support. To keep them with your configuration, set the package's own option, for example =(setq yas-snippet-dirs '("~/Library/Preferences/Aquamacs/snippets"))=.
-- Backup files are now on. When you first save a file in a session, Aquamacs keeps a copy of the previous version in =~/Library/Application Support/Aquamacs/Backups/=, named after the file's full path (=!Users!you!notes.txt~=), so no =notes.txt~= files appear next to your files. Aquamacs 3.x made no backups. To turn them off: Options ▸ Make Backup Files. To get the GNU Emacs behavior (backups next to the file), put =(setq backup-directory-alist nil)= in =Preferences.el=.
-- Quit Aquamacs 3.6 or the alpha normally before upgrading, so no unsaved work is left only in auto-save files: Aquamacs 4 keeps auto-save files in a new place and won't offer to recover the old ones.
-- Bundled packages are now regular Emacs packages. AUCTeX, ESS and the other packages that come with Aquamacs are newer versions, you can upgrade them with =M-x list-packages=, and some old packages were removed. See "Bundled packages" below for the details and for replacements of removed packages.
-* Changed default: mouse wheel and trackpad with Shift or Control
+** Other changes related to file locations
+- To move your setup to another Mac, the =~/Library/Preferences/Aquamacs= folder is what matters. =~/Library/Application Support/Aquamacs= only holds history and things that can be reinstalled. Here Aquamacs follows the macOS conventions; GNU Emacs keeps both kinds of file in one folder.
+- Init files: Aquamacs reads =~/.emacs= or =~/.emacs.el= as before; if neither exists, it reads =init.el= in =~/Library/Preferences/Aquamacs/=. It does not read =~/.emacs.d/init.el= or =~/.config/emacs/init.el=, so a GNU Emacs configuration kept there is not used by Aquamacs. Settings in =init.el= or =Preferences.el= that name =~/.emacs.d/= explicitly will still use it.
+- If an Emacs Lisp package saves its own files under =user-emacs-directory= by default, such as =yasnippet= with its =snippets= folder, they will end up in =Application Support=. To keep them with your configuration, set the package's own option using Customize or elisp; for example: =(setq yas-snippet-dirs '("~/Library/Preferences/Aquamacs/snippets"))=.
+- Backup files are now enabled. When you first save a file in a session, Aquamacs keeps a copy of the previous version in =~/Library/Application Support/Aquamacs/Backups/=, named after the file's full path (=!Users!you!notes.txt~=), so no =notes.txt~= files appear next to your files. Aquamacs 3.x made no backups. To turn them off: uncheck the menu choice =Options ▸ Make Backup Files=. To get the GNU Emacs behavior (backups in the same folder as the file), use Customize or put =(setq backup-directory-alist nil)= in =Preferences.el=.
+- For convenience, Aquamacs has always bundled some popular Lisp packages such as AUCTeX and ESS (Emacs Speaks Statistics). Aquamacs 4 continues that, containing up-to-date versions. They are configured to look like regular Emacs packages, so they can be easily updated to new versions using the regular =M-x list-packages= command.  See "Bundled Emacs Lisp packages" below for a list. Also, Some old packages were removed. See "Removed packages" for the details and for replacements of removed packages.
+
+* Known issues
+- Help buffers (e.g. =C-h k=) and the echo area still show key bindings in Emacs notation (=s-s=, =C-x=), not Mac symbols as Aquamacs 3.6 did. Fixing this is planned for a later version.
+- If you use =one-buffer-one-frame-mode=, some buffers (such as search results) may open in a window of the current frame instead of a new frame.
+- The emoji menu (=C-x 8 e e=) responds only to the arrow keys, so you can't pick an emoji with it. Use =C-x 8 e s= or =C-x 8 e l= instead.
+- The macOS Character Viewer has no working keyboard shortcut: GNU Emacs puts it on =C-s-SPC= (Control-Super-Space), and in Aquamacs ⌘ is not Super. Use =M-x ns-do-show-character-palette=.
+* Main visible changes
+Aquamacs 4 is a big jump in the underlying version of Emacs, with little change (but many bug fixes) in the Aquamacs-specific aspects that differ from Emacs. Aquamacs 4 beta is based on Emacs version 29.4.
+
+** Appearance changes
+*** Tooltips
+Tooltips are readable now, fixing a bug in Aquamacs 3.  There was a workaround by setting a system default which is no longer needed. To check or turn off (with Aquamacs not running):
+  - Check: =defaults read org.gnu.Aquamacs NSRequiresAquaSystemAppearance=
+  - Turn off: =defaults delete org.gnu.Aquamacs NSRequiresAquaSystemAppearance=
+*** New feature: follow the macOS light/dark appearance
+=Options ▸ Follow System Light/Dark Appearance= makes Aquamacs switch themes when macOS switches between Light and Dark (by hand or automatically during the day). It is off by default.
+- In Dark appearance, Aquamacs uses the =modus-vivendi= theme; in Light, its usual colors. To choose other themes, customize =aquamacs-system-appearance-dark-themes= and =aquamacs-system-appearance-light-themes= (=M-x customize-group RET aquamacs-system-appearance=).
+- For other reactions to the change, add a function to =ns-system-appearance-change-functions=; it gets =light= or =dark=. The current appearance is in =ns-system-appearance=. These names are the same as in emacs-plus, so existing configurations for it work.
+- Colors saved in your Preferences from Aquamacs 3 (for example with "Adopt Face and Frame Parameters as Frame Default") can override the theme in new frames.
+Contributed by Alexander Bell ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/263][GitHub #263]]).
+** Changed defaults for mouse wheel and trackpad with Shift or Control
 Aquamacs 4 uses the GNU Emacs modifiers for scrolling with the mouse wheel or trackpad:
 - Shift + scroll: scroll sideways (useful with long lines that are not wrapped). Before: scroll much faster.
 - Control + scroll: make the text bigger or smaller in this buffer. Before: scroll faster.
 - Control + Option + scroll: make the text bigger or smaller in all buffers. New.
 - Plain scrolling is unchanged.
-To get the Aquamacs 3 behavior back, add this to your Preferences.el: =(setopt mouse-wheel-scroll-amount '(1 ((shift) . 0.5) ((control) . 0.2)))=. With Control, each swipe changes the text size by one step; swipe again for more. To change it on every wheel event instead, set =aquamacs-mouse-wheel-text-scale-interval= to 0 (=M-x customize-variable=).
-*We'd like to hear what you think of this change* (Magic Mouse, other mice, trackpad): FEEDBACK-FORM-LINK.
 
-* New: follow the macOS light/dark appearance
-Options ▸ Follow System Light/Dark Appearance makes Aquamacs switch themes when macOS switches between Light and Dark (by hand or automatically during the day). It is off by default.
-- In Dark appearance, Aquamacs uses the =modus-vivendi= theme; in Light, its usual colors. To choose other themes, customize =aquamacs-system-appearance-dark-themes= and =aquamacs-system-appearance-light-themes= (=M-x customize-group RET aquamacs-system-appearance=).
-- For other reactions to the change, add a function to =ns-system-appearance-change-functions=; it gets =light= or =dark=. The current appearance is in =ns-system-appearance=. These names are the same as in emacs-plus, so existing configurations for it work.
-- Colors saved in your Preferences from Aquamacs 3 (for example with "Adopt Face and Frame Parameters as Frame Default") can override the theme in new frames.
-- Contributed by Alexander Bell (GitHub #263).
+To get the Aquamacs 3 behavior back, add this to your =Preferences.el=:
+=(setopt mouse-wheel-scroll-amount '(1 ((shift) . 0.5) ((control) . 0.2)))=
 
-* smart-spacing mode
-# REVIEW: these two lines describe the code, not what users see; rewrite as a user-facing change or drop.
-- Changed smart-spacing-mode to use advice on appropriate elisp functions for cleaner integration
-- Refactored smart-spacing-mode its own file to keep the code together
-* Bug fixes since the April 2026 alpha
+With Control held down, each swipe changes the text size by one step; swipe again for more. To change it on every wheel event instead, set =aquamacs-mouse-wheel-text-scale-interval= to 0.
+
+** New compiled-in native llibraries
+Aquamacs 4 beta includes native library support (that is, compiled into Aquamacs):
+- direct support for the image formats JPEG, PNG, TIFF, GIF, SVG, and WebP
+- GnuTLS for secure web communications
+- libxml2 and JSON for faster performance on XML and JSON data
+- tree-sitter for parsing source code (see the tree-sitter item under Bug fixes)
+- sqlite3 for working with sqlite3 databases
+
+Also built in:
+- dynamic modules, so packages with compiled parts (such as =vterm=) can load
+- GMP for faster arithmetic on very large integers
+- zlib for reading compressed data without an external program
+- kqueue for noticing changed files without polling, which helps auto-revert
+- LCMS2 for color calculations
+- Lisp threads
+
+* Changes from GNU Emacs
+Most of the user-visible changes in Aquamacs 4 are the changes in the underlying Emacs code, and Emacs has evolved quite a bit since Aquamacs last synced up with it.
+
+This section describes some of the most notable changes.
+** Where to find more information about GNU Emacs changes
+Some of the most noticeable and relevant changes from the GNU Emacs 29.4 release are described in the next section.
+
+For a summary of the changes in each of Emacs 26, 27, 28 and 29, see the "History of Emacs" chapter of the Emacs FAQ: open it with =Help ▸ Emacs FAQ= (or =C-h C-f=) and choose that chapter, or read it on the web at https://www.gnu.org/software/emacs/manual/html_node/efaq/History-of-Emacs.html (the web version also covers newer Emacs releases).
+
+Thanks to Mickey Petersen for summarizing some of the most interesting changes in versions 26, 27, 28, and 29:
+
+- [[https://www.masteringemacs.org/article/whats-new-in-emacs-26-1][What's New in Emacs 26.1]]
+- [[https://www.masteringemacs.org/article/whats-new-in-emacs-27-1][What's New in Emacs 27.1?]]
+- [[https://www.masteringemacs.org/article/whats-new-in-emacs-28-1][What's New in Emacs 28.1?]]
+- [[https://www.masteringemacs.org/article/whats-new-in-emacs-29-1][What's New in Emacs 29.1?]]
+
+Release information about each of them can also be found inside Aquamacs with the Emacs NEWS files with =C-h n= or =Help ▸ Emacs News=, for versions 29, 28, 27, and 26.
+
+** Changes from Emacs 25.3 to Emacs 29.4 included in Aquamacs 4
+Aquamacs 4 is based on Emacs version 29.4, an update from the Emacs 25.3 used for Aquamacs 3.6.
+*** Some of the notable Emacs changes
+- Files with very long lines (one-line JSON, logs, minified files) no longer make Aquamacs freeze or crawl.
+- Line numbers in the margin are fast now, using =display-line-numbers-mode= (menu: =Options ▸ User Interface ▸ Line Numbers for All Lines=). This replaces the old, slow =linum-mode=.
+- Pinch on the trackpad changes the text size of the buffer, like Control + scroll.
+- =M-y= on its own lets you pick from everything you've cut or copied, with completion. Use =M-p= and =M-n= to move up and down among the choices.
+- Search can show where you are among the matches ("3/17"): set =isearch-lazy-count= to =t= (=M-x customize-variable RET isearch-lazy-count=). During a search, =M-s M-<= and =M-s M->= jump to the first and last match.
+- In query-replace (=M-%=), =u= undoes the last replacement and =U= undoes all of them.
+- To display a vertical line at the fill column to see where it is: =M-x display-fill-column-indicator-mode= (or =global-display-fill-column-indicator-mode=).
+- Emoji: sequences such as skin tones and flags display as single emoji; =C-x 8 e s= searches for an emoji by name and =C-x 8 e l= lists them all. The emoji menu on =C-x 8 e e= doesn't work yet (see Known issues). You can open the macOS Character Viewer with =M-x ns-do-show-character-palette=.
+- Org 9.6 (see Org's own release notes, =M-x org-news= or etc/ORG-NEWS). In outline-minor-mode, e.g. in LaTeX or Lisp files, TAB and S-TAB can fold sections the way Org does once =outline-minor-mode-cycle= is on.
+- Programming: Eglot is built in (=M-x eglot=): completion, error checking and go-to-definition through a language server, which you install separately (for example =pylsp= for Python or =texlab= for LaTeX). You can read more about using =eglot= from the Info manual (=C-h i m Eglot=).
+- =use-package= is built in now.
+- Help: =C-h x= describes a command; in a =*Help*= buffer, =s= opens the source.
+
+*** Changes that may surprise you after being used to Aquamacs 3.6
+- For security, Org no longer runs Lisp code or shell commands when it opens a file (Emacs 29.3, 29.4). Org files that relied on this to set things up when opened need a different approach.
+- =C-x k= (=kill-buffer=) now offers to save a modified buffer before closing it.
+- With Option as Meta: =M-o= no longer opens the face menu, and =M-SPC= now cycles between one space, no space and the original spacing (=cycle-spacing=; Emacs 29). With Aquamacs's default Option setting, Option-o still types ø.
+- Remote files need a method in the name, e.g. =/ssh:host:file=, not =/host:file=.
+- =C-x w= is the Emacs 29 window prefix again (=C-x w 2= and =C-x w 3= split the whole frame, =C-x w ^ f= moves a window to a new frame, and more). Aquamacs used to bind =C-x w= to word wrap, which hid all of these. For word wrap, use =Options ▸ Line Wrapping ▸ Word Wrap (Visual Line mode)= or =M-x toggle-word-wrap=.
+- =C-x C-r= opens a file read-only again (=find-file-read-only=, as in GNU Emacs). The list of recently opened files that =C-x C-r= used to show is now on =⌥⌘O= (=Command-Option-O=), next to =⌘O Open…= and =⇧⌘O Open in New Frame=; it is also in =File ▸ Open Recent= and on the Recent toolbar button. To get the old binding back: =(global-set-key (kbd "C-x C-r") (quote recentf-open-files))=.
+- Deleting files in Dired, and with =M-x delete-file= or =M-x delete-directory=, moves them to the Trash, so Finder's Put Back can restore them (=delete-by-moving-to-trash= is now on; GNU Emacs deletes immediately). On a volume without a Trash, such as some network shares, the delete fails with "Removing old name"; turn the option off in Customize to delete there.
+- =Control-←= and =Control-→= move by word, as in GNU Emacs (same as =Option-←/→=); they used to jump to the start or end of the line, which =⌘←/⌘→= still do. Note that macOS uses =Control-←/→= to switch Spaces unless that shortcut is turned off in =System Settings ▸ Keyboard ▸ Keyboard Shortcuts ▸ Mission Control=.
+- =⌘U= reverts the buffer to the saved file (=File ▸ Revert Buffer=), as in GNU Emacs on the Mac. The menu used to show an unusable =s-u= there, and =Options ▸ Set Default Font…= an unusable =s-t= (=⌘T= is New Tab); that item now shows no shortcut.
+- Text no longer touches the left edge of the window, where the rounded window corners of macOS 26 (Tahoe) cut it off (for example, short results of =M-:= in the echo area). To fix this, the default left fringe is now 8 pixels, as in GNU Emacs (was 1). If you saved your own frame settings in an earlier version, those stay as they were.
+- An old =python-mode= in Aquamacs 3.6 has been replaced by the standard Emacs =python-mode=.
+- In Preferences.el or other init files:
+  - =(package-initialize)= is no longer needed; packages are activated before your init file is read.
+  - Loading a theme's file with =load= or =require= no longer turns the theme on; use =M-x load-theme= or =(load-theme 'NAME t)=.
+  - The old =cl= library is deprecated in favor of =cl-lib=; old packages and settings that use it show a warning.
+
+* Bundled Emacs Lisp packages
+Third-party Emacs Lisp packages that come with Aquamacs, such as AUCTeX and ESS, are now treated as regular Emacs packages. They are listed in =M-x list-packages= with the status "external". If you install a newer version from GNU ELPA, NonGNU ELPA or MELPA, it replaces the bundled one automatically. If you remove your copy, the bundled one is used again. To upgrade, use =M-x list-packages= (=U= then =x=, or install the newer version from its own row); =M-x package-upgrade= stops with "is a system package, not deleting" for bundled packages (an Emacs 29 limitation).
+
+If you installed the same version of a bundled package yourself (such as AUCTeX 14.2.0 from GNU ELPA), Aquamacs uses its bundled copy, and =M-x list-packages= shows yours as "obsolete". The two are identical; you can delete your copy or keep it. If you install an updated version, it will be the one used.
+
+** Version updates
+The following packages have been updated to current versions:
+- AUCTeX 14.2
+- ESS 26.5
+- markdown-mode 2.8
+- swift-mode 10.0
+- haskell-mode 17.5
+- php-mode 1.28
+- matlab-mode 8.2.2
+- applescript-mode (with a bug fix)
+** Notable changes in bundled packages
+- =.m= files: Aquamacs now opens MATLAB code in =matlab-mode= and other =.m= files in Objective-C mode, instead of always in =matlab-mode= unless the file contained certain Objective-C keywords.
+- AppleScript mode: running scripts (=C-c C-c=, =C-c |=, =C-c C-s=) works again for scripts that return numbers or nothing, and no longer garbles non-ASCII text or backslashes. Compiled =.scpt= files open as source and are compiled again when you save them.
+- AUCTeX: If you installed AUCTeX from ELPA yourself, you no longer need workarounds to keep the bundled copy from loading on top of it. The mix of the two versions caused errors such as "Lisp nesting exceeds max-lisp-eval-depth" in =latex-mode=. ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/179][GitHub #179]])
+- ESS 26.5 no longer has modes for old S dialects, Sweave, Stata, XLispStat and Omegahat, so these files no longer open in ESS: =.s=, =.S=, =.q=, =.sp=, =.ssc= (=.s= and =.S= open as assembler, Emacs's default), =.Rnw= (ESS suggests the =poly-R= and =poly-noweb= packages from MELPA), =.do= and =.ado= (Stata), =.lsp= (now Lisp mode), =.omg= and =.hat=. =.R=, =.Rd=, =.Rout=, =.sas= and the BUGS/JAGS files work as before.
+- Manuals of installed packages appear in =C-h i= (Info) again, including the manuals of the bundled AUCTeX and ESS; earlier Aquamacs 4 builds dropped them. On Apple Silicon Macs, Aquamacs also includes Homebrew's manuals (=/opt/homebrew/share/info=). The =INFOPATH= environment variable from your login shell is no longer used, as in GNU Emacs; to add other directories, use e.g. =(add-to-list 'Info-additional-directory-list "/path/to/info")= in your init file. ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/228][GitHub #228]])
+- Default modes changed: =.js= files now open in Emacs's =js-mode= (was the bundled =javascript-mode=), and =.html= / =.shtml= files open in =mhtml-mode= (was =html-helper-mode=). To get the old behavior back, install the package you want and add it to =auto-mode-alist=.
+** Removed packages
+GNU Emacs has added some additional packages, so Aquamacs no longer needs to add its own versions. Aquamacs also removed some that are no longer maintained but have good replacements. Here's a list of removed packages and what to use instead:
+
+- =actr-mode= (ACT-R models) :: no longer maintained and in no package archive; a copy is at https://github.com/emacsattic/actr-mode. Tell us if you need it back.
+- =dart-mode= :: install =dart-mode= from NonGNU ELPA.
+- =elib= :: no replacement needed; it was only used by old bundled packages.
+- =emacs-rails= :: =projectile-rails= from MELPA.
+- =filladapt.el= :: Aquamacs never turned it on, and the bundled copy was the GNU ELPA package (2.12.2). If you want to use it, install it with =M-x package-install RET filladapt=. Note that Emacs's built-in =adaptive-fill-mode= (on by default) handles quoting (=>=), comment prefixes and =-=/=*= bullets, but not numbered or lettered lists such as =1.=, =a)= or =(1)=, which filladapt indents correctly.
+- =find-recursive.el= :: =M-x find-name-dired= or =C-x p f= (=project-find-file=).
+- =findr.el= (=findr=, =findr-search=, =findr-query-replace=) :: =M-x find-name-dired= or =C-x p f= (=project-find-file=) to find files; =M-x rgrep=, or =A= (=dired-do-find-regexp=) on the files marked in a =find-name-dired= buffer, to search them; =Q= (=dired-do-find-regexp-and-replace=) in that buffer, or =C-x p r= in a project, to replace; =t= then =F= (=dired-do-find-marked-files=) to open them all.
+- =git.el= and =git-blame.el= :: the built-in version control commands (=C-x v=, including =C-x v g= for blame), or Magit from NonGNU ELPA / MELPA.
+- =html-helper-mode= and =nXhtml= :: the built-in =mhtml-mode= (Emacs's default now for HTML, which handles embedded CSS and JavaScript), or =web-mode= from NonGNU ELPA / MELPA. The New Buffer and Change Buffer Mode menus no longer list "HTML (Helper)" and "nXhtml"; "HTML" remains.
+- =inf-ruby=, =ruby-electric= and =highlight-indentation= :: install them from NonGNU ELPA (=inf-ruby=) or MELPA if you used them; Emacs's =electric-pair-mode= covers most of what =ruby-electric= did.
+- =javascript-mode= and =js2= (2008) :: the built-in =js-mode=, or =js2-mode= from GNU ELPA.
+- =nlinum= :: the built-in =display-line-numbers-mode=.
+- =paredit= :: install =paredit= from NonGNU ELPA (=M-x package-install RET paredit=) or =smartparens=.
+- =prolog.el= :: the built-in (and newer) =prolog-mode=.
+- =python-mode= :: the built-in =python-mode=. The previously-bundled [[https://gitlab.com/python-mode-devs/python-mode][python-mode]] is available via the python-mode package in MELPA, so it's easy to add back now if you prefer.
+- =rubydb3x.el= :: =M-x gud-...= commands or a current Ruby debugger.
+- =snippet.el= :: =yasnippet= from GNU ELPA.
+- =ssh.el= :: TRAMP (open =/ssh:host:file=) or =M-x shell=.
+- =visual-basic-mode= :: no longer maintained; =.frm=, =.bas= and =.cls= files now open in Fundamental mode.
+- =wikipedia-mode= ::  =mediawiki= from MELPA (for editing pages on wiki sites). =.wiki= files now open in Fundamental mode.
+
+Also removed: some old libraries that nothing in Aquamacs used directly and that could only be loaded with =(require ...)=:
+- =better-buffer-menu.el= :: an unfinished 2005 experiment
+- =carbon-font.el= and =fixed-width-fontset.el= :: for the old Carbon version of Emacs
+- =pager.el= :: use the built-in scrolling; =scroll-preserve-screen-position= keeps the cursor at the same place on the screen
+
+Also removed: libraries by Drew Adams maintained on [[https://www.emacswiki.org/emacs/DrewsElispLibraries][Drews Elisp Libraries]] at the [[https://www.emacswiki.org/emacs/SiteMap][EmacsWiki]] (tracking and keeping up-to-date with these is a challenge for packaging, and they have not been in demand for Aquamacs). You can download and install them yourself from the EmacsWiki links.
+- =autofit-frame.el=
+- =files+.el=
+- =frame+.el=
+- =hexrgb.el=
+- =icomplete+.el=
+- =oneonone.el=
+
+** Notable changes related to AUCTeX and LaTeX
+- LaTeX previews (with =preview-latex=) are sharp on Retina screens: they are rendered at twice the resolution and shown at normal size.
+- Aquamacs prompts to install Ghostscript to display LaTeX previews instead of simply disabling previews.
+- Previews can also be made as SVG images, which are sharp at any size. This requires =dvisvgm= (part of MacTeX). Because it goes through DVI output, previews of included graphics don't work. To use it:
+  #+BEGIN_SRC emacs-lisp
+  (setq preview-image-type 'dvi*
+        preview-dvi*-command #'preview-dvisvgm-command
+        preview-dvi*-image-type 'svg
+        preview-LaTeX-command-replacements '(preview-LaTeX-disable-pdfoutput))
+  #+END_SRC
+
+- The tool bar in LaTeX buffers has the standard Aquamacs buttons again (Open, Save, Save As, Cut, Copy, Paste, Undo), next to AUCTeX's LaTeX, View and BibTeX buttons.
+- Opening a LaTeX file no longer takes the Emacs server away from another running Aquamacs (which broke =emacsclient= and Skim's jump to source for that instance). If another Aquamacs already runs the server, a one-time message says so.
+
+* Fixes and other changes since the 4-alpha2 release (April 2026)
+This section describes fixes for problems that were in the Aquamacs 4 alpha 2 release, as well as some other smaller changes. These fixes are the kind that just make the software work as intended. If you haven't encountered them, you probably wouldn't even notice, which is the way we want it.
+
 - Editing XML files works now, without getting error “Lisp nesting exceeds ‘max-lisp-eval-depth’”
 - Files that packages store in your preferences folder now go in the right place. Earlier Aquamacs 4 builds could create files named like =Packagesorg-clock-save.el= or a =Packages.cache= folder in =~/Library/Preferences/Aquamacs Emacs 4/= instead of inside =Packages/=. If you ran an earlier Aquamacs 4 build, these are copied into =~/Library/Preferences/Aquamacs/= on the first launch: look there for files or folders whose names start with =Packages= followed by more text, and move each into =~/Library/Application Support/Aquamacs/= (dropping the =Packages= prefix), or delete it if a newer copy is already there. Preferences migrated from Aquamacs 3.6 are not affected.
 - Session saving and restoring (Save Session As, Load Session, restoring on launch) works again. Tabs within each window are not restored yet.
-- The save dialog works properly again, including Cancel.
-- Quitting with Cmd-Q or the Quit menu asks its questions in dialogs, and dialogs with more than three buttons lay them out in two columns.
+- The save dialog works properly again, including Cancel. Contributed by Alexander Bell ([[https://github.com/aquamacs-emacs/aquamacs-emacs/pull/281][GitHub #281]]).
+  - The Open and Save panels no longer crash Aquamacs, and ⌘A, ⌘C, ⌘V and ⌘X work in their text fields; before, ⌘A selected the whole buffer behind the panel. After a panel or the Print panel closes, the menu bar shows all Aquamacs menus again; before, it could stay at "Aquamacs | Edit". Panel fix contributed by Alexander Bell ([[https://github.com/aquamacs-emacs/aquamacs-emacs/pull/277][GitHub #277]]).
+- A file opened from the Finder or with =open= while no windows are open is shown again; before, it was loaded but never displayed. ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/270][GitHub #270]])
+- Quitting with =⌘Q= or the =Quit= menu asks its questions in dialogs, and dialogs with more than three buttons lay them out in two columns.
 - When you quit with unsaved changes to options, the prompt to save them has a Show Changes button (or type =?= in the minibuffer) that lists each changed option with its current and saved values, then asks again.
 - Fixed a crash when quitting.
-- Spell checking: the Spelling menu works again, and fixed the error "void-function flyspell-unhighlight-at". Alexander Bell independently found and fixed the same problems (GH #265).
-- SVG images are displayed.
+- Spell checking: the Spelling menu works again, and fixed the error "void-function flyspell-unhighlight-at". Alexander Bell independently found and fixed the same problems ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/265][GitHub #265]]).
 - Files that start with an XML header are no longer always opened in nxml-mode.
 - A package manager's files in your preferences folder (e.g. straight.el's) are no longer loaded by accident at startup.
 - The GNU Emacs splash screen no longer appears, and there is no longer always a =*GNU Emacs*= buffer.
 - Font, color and other panels and their menu items work again; setting foreground and background colors from the menu works; the non-working Color Panel menu item was removed.
 - A process filter that keeps failing no longer crashes Aquamacs by overflowing the stack.
 - macOS fixes from GNU Emacs: freezes in event handling, scrolling lag and input problems on macOS 26, a crash in scrolling, drag and drop, and a crash when deleting a full-screen frame.
-- Window focus and cursor fixes (thanks to Z4JC, GitHub PR #269).
+- Window focus and cursor fixes (thanks to Z4JC, [[https://github.com/aquamacs-emacs/aquamacs-emacs/pull/269][GitHub #269]]).
 - Aquamacs no longer crashes on macOS versions before macOS 26 when it starts a subprocess (spell checking, shell commands, version control, and so on); builds made with the newest Apple tools had used a system function that only exists in macOS 26. The library for international domain names had the same problem with a function from macOS 15.4, which kept the April build from launching at all on older macOS versions.
-- Menus show keyboard shortcuts with Mac symbols (⌘, ⌥, ⌃, ⇧) again, following your settings for the Command, Option and Control keys. Turn this off with =ns-use-mac-modifier-symbols=. Shortcuts that need a modifier no key on your keyboard produces are shown in Emacs notation (e.g. =s-u=). (GitHub issue 257)
+- Menus show keyboard shortcuts with Mac symbols (⌘, ⌥, ⌃, ⇧) again, following your settings for the Command, Option and Control keys. Turn this off with =ns-use-mac-modifier-symbols=. Shortcuts that need a modifier no key on your keyboard produces are shown in Emacs notation (e.g. =s-u=). ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/257][GitHub #257]])
 - The update check sends no information any more. Aquamacs now just downloads the current version numbers from the Aquamacs web site, over https; before, it also sent an anonymous ID, the number of launches, the Aquamacs and macOS versions, a few settings and the current major mode. You can now turn the check off in Customize (=aquamacs-version-check-url=, "Don't check for updates"); =(setq aquamacs-version-check-url nil)= still works.
 - Package archives: Aquamacs now includes NonGNU ELPA, as GNU Emacs does, and uses https for GNU ELPA. Before, =M-x list-packages= didn't show packages that are only on NonGNU ELPA. The default list is now GNU ELPA, NonGNU ELPA, MELPA and MELPA Stable. If you customized =package-archives= yourself, your setting is kept; add =("nongnu" . "https://elpa.nongnu.org/nongnu/")= to it if you want NonGNU ELPA.
-- Printing works again: File ▸ Print, Export to HTML, Copy Formatted and Copy as PDF failed with an error (=wrong-type-argument arrayp ...=) in most buffers since the April 2026 alpha. The two "incompatible htmlize package" warnings no longer appear. With a dark background, printing and Copy Formatted again use white paper with black text and darkened colors, and the =mac-print-monochrome-mode= option works again, as in Aquamacs 3.6; Export to HTML keeps the colors on screen. Printed and exported text again uses the buffer's fonts, now including faces with their own font such as =variable-pitch= (3.6 used only the default font), at the 3.6 sizes (=mac-print-font-size-scaling-factor=, 0.7, for printing), and printing a buffer with a scaled font size (=C-x C-+=) now works and prints larger. Long lines wrap when printing again, instead of all pages being shrunk to fit the longest line, and colors print as shown (macOS lightened or darkened some text colors). Alexander Bell independently found the same htmlize fix.
-- Edit ▸ Copy as PDF works again: it put an empty PDF on the clipboard (on current macOS, Aquamacs 3.6 did the same). It now also puts the plain text on the clipboard, so pasting into a plain-text app works. Copy as PDF and Copy Formatted now put the plain text, not the HTML source, in the kill ring, so yanking in Aquamacs afterwards gives the text; and Copy Formatted now really includes plain text (it was stored under the wrong type).
+- Printing works again: =File ▸ Print Buffer=, =Export to HTML=, =Copy Formatted= and =Copy as PDF= failed with an error (=wrong-type-argument arrayp ...=) in most buffers since the April 2026 alpha. The two "incompatible htmlize package" warnings no longer appear. With a dark background, printing and Copy Formatted again use white paper with black text and darkened colors, and the =mac-print-monochrome-mode= option works again, as in Aquamacs 3.6; Export to HTML keeps the colors on screen. Printed and exported text again uses the buffer's fonts, now including faces with their own font such as =variable-pitch= (3.6 used only the default font), at the 3.6 sizes (=mac-print-font-size-scaling-factor=, 0.7, for printing), and printing a buffer with a scaled font size (=C-x C-+=) now works and prints larger. Long lines wrap when printing again, instead of all pages being shrunk to fit the longest line, and colors print as shown (macOS lightened or darkened some text colors). Alexander Bell independently found the same htmlize fix.
+- =Edit ▸ Copy as PDF= works again: it put an empty PDF on the clipboard (on current macOS, Aquamacs 3.6 did the same). It now also puts the plain text on the clipboard, so pasting into a plain-text app works. Copy as PDF and Copy Formatted now put the plain text, not the HTML source, in the kill ring, so yanking in Aquamacs afterwards gives the text; and Copy Formatted now really includes plain text (it was stored under the wrong type).
 - Startup no longer reads your customizations file a second time to look for the old Aquamacs fontset names (such as =fontset-monaco12=). These fontsets haven't worked since Aquamacs 2.0. =create-aquamacs-fontset= is now obsolete; calling it still does nothing, as before.
-- =M-x color-theme-select= works again (it failed with =void-function user-variable-p=). The old =color-theme= package is deprecated, though, and will be removed after Aquamacs 4: use Appearance ▸ Custom Themes or =M-x load-theme= instead. Most of the old color themes are available as Custom Themes in the =color-theme-modern= package on MELPA. If your Preferences file calls =color-theme-...= functions, please switch before then.
+- =M-x color-theme-select= works again (it failed with =void-function user-variable-p=). The old =color-theme= package is deprecated, though, and will be removed after Aquamacs 4: use =Appearance ▸ Custom Themes= or =M-x load-theme= instead. Most of the old color themes are available as Custom Themes in the =color-theme-modern= package on MELPA. If your Preferences file calls =color-theme-...= functions, please switch before then.
 - =follow-mouse= (=M-x turn-on-follow-mouse=, which selects the window under the mouse) is deprecated and will be removed after Aquamacs 4. Emacs has this built in: set =mouse-autoselect-window= to =t= (or to a delay in seconds, such as 0.3) with =M-x customize-variable=. If your Preferences file calls =turn-on-follow-mouse=, please switch before then.
-- Help ▸ Printable Reference Cards now lists all the cards included with Aquamacs: added the GNU Emacs Survival Card (English, French, Czech and Slovak), the Russian reference card and the Gnus reference card. The Org-Mode card no longer has a stray "(1/2)" in its name.
-- =emacsclient= works as an editor for other programs again, e.g. =GIT_EDITOR=emacsclient= for git commit messages: it failed with "Wrong type argument: windowp" and the program gave up. Uses with =-n= or =-e= were not affected. (GH #247)
-- Checking the spelling of a single word (=M-$=, Edit ▸ Spelling ▸ Spell-Check Word) works again with the built-in Mac spell checker; it failed with "No Ispell process to read output from!" or a void-variable error. Thanks also to Alexander Bell, who fixed this independently. (GH #265)
+- =Help ▸ Printable Reference Cards= now lists all the cards included with Aquamacs: added the GNU Emacs Survival Card (English, French, Czech and Slovak), the Russian reference card and the Gnus reference card. The Org-Mode card no longer has a stray "(1/2)" in its name.
+- =emacsclient= works as an editor for other programs again, e.g. =GIT_EDITOR=emacsclient= for git commit messages: it failed with "Wrong type argument: windowp" and the program gave up. Uses with =-n= or =-e= were not affected. ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/247][GitHub #247]])
+- Checking the spelling of a single word (=M-$=, =Edit ▸ Spelling ▸ Spell-Check Word=) works again with the built-in Mac spell checker; it failed with "No Ispell process to read output from!" or a void-variable error. Thanks also to Alexander Bell, who fixed this independently. ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/265][GitHub #265]])
 - With aspell, hunspell or ispell, words you accept for the session are remembered again after the spell checker restarts (e.g. after switching buffers or dictionaries).
 - Aquamacs waits up to about a second for your login shell when reading environment variables (such as PATH) at startup, as intended. Before, if the shell took longer than the rest of startup, the variables were silently not imported. A login shell that takes much longer still misses them; if PATH is missing, check how long =bash -l -c printenv= (or =zsh -l -c printenv=) takes.
 - Running Aquamacs in batch mode (=Aquamacs --batch=, e.g. from scripts) no longer creates the Aquamacs preferences folder or a Preferences.el file, so a script run before the first real launch no longer gets in the way of copying Aquamacs 3.6 preferences, and no error is printed when the home folder isn't writable.
 - Aquamacs 4 requires macOS 12 (Monterey) or later, on Apple Silicon and Intel Macs. The app now says so to macOS, so on older versions macOS shows that it needs a newer system instead of letting it start and fail.
-- The Help menu works again: Help ▸ Aquamacs Manual, the GNU Emacs Manual and the Emacs Lisp Reference open in Help Viewer (they opened an empty window in earlier Aquamacs 4 builds), as does the "what's new" page shown after an update. The Emacs Manual and Lisp Reference are now the versions for Emacs 29.4 (they were from Emacs 25). The other Emacs manuals are in Help ▸ More Manuals (Info).
-- Aquamacs no longer crashes at startup when old customizations set the =ns= font backend (=(font-backend ns)= in =default-frame-alist=); Aquamacs removes the setting and says so in a message. (GitHub issue 264)
+- The Help menu works again: =Help ▸ Aquamacs Manual=, the GNU Emacs Manual and the Emacs Lisp Reference open in Help Viewer (they opened an empty window in earlier Aquamacs 4 builds), as does the "what's new" page shown after an update. The Emacs Manual and Lisp Reference are now the versions for Emacs 29.4 (they were from Emacs 25). The other Emacs manuals and those of installed packages are in =Help ▸ Package Manuals=.
+- Aquamacs no longer crashes at startup when old customizations set the =ns= font backend (=(font-backend ns)= in =default-frame-alist=); Aquamacs removes the setting and says so in a message. ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/264][GitHub #264]])
 - The window title bar shows the buffer name again; it was empty in earlier Aquamacs 4 builds.
-- When you quit after changing options, Aquamacs asks again whether to save them; earlier Aquamacs 4 builds skipped this question silently.
 - The color panel opens on the current Space and starts from the current color, and the color and spelling panels no longer reappear by themselves when Aquamacs starts.
-- File ▸ Save Buffer As saves again (in the April alpha it saved nothing), and Check for Updates…, About Aquamacs and Customize Toolbar work again.
 - The warning "Obsolete calling convention for 'sit-for'" from =strings.el= no longer appears in =*Messages*= at startup.
 - The application no longer contains stray editor backup files.
 - Aquamacs is built with tree-sitter support, so Emacs's =*-ts-mode= major modes (e.g. =python-ts-mode=) can be used. The language grammars aren't included: install them with =M-x treesit-install-language-grammar=, which needs the Xcode Command Line Tools.
-- Setting =fill-column= to 0 no longer breaks loading some packages (e.g. entering LaTeX mode failed with =excessive-lisp-nesting=, GH #271). This is a GNU Emacs bug (since Emacs 28) when a minor mode is defined while =fill-column= is 0; Aquamacs includes a fix, which has also been reported to the GNU Emacs developers.
-- Pasting with ⌘V while searching no longer deletes highlighted text: after copying a selection with ⌘C and starting a search with C-s, ⌘V put the text into the search string but also deleted the selection (GH #272). ⌘V while searching now adds the clipboard to the search string, as C-y does. Right after Find Next (⌘G) or Find Previous, ⌘V still replaces the found text, as in Aquamacs 3.6.
-- The File menu has one way to print: File ▸ Print Buffer… (or Print Region…, ⌘P), which opens the macOS print panel; File ▸ Page Setup… sets the paper size and orientation for it. The GNU Emacs File ▸ Print submenu is gone: its items sent text straight to the printer without a dialog, and its PostScript items fail on current macOS (GH #259, #260). To make a PDF, use PDF ▸ Save as PDF in the print panel, or Edit ▸ Copy as PDF. =M-x print-buffer= and the =ps-print= commands still exist.
+- Setting =fill-column= to 0 no longer breaks loading some packages (e.g. entering LaTeX mode failed with =excessive-lisp-nesting=; [[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/271][GitHub #271]]). This is a GNU Emacs bug (since Emacs 28) when a minor mode is defined while =fill-column= is 0; Aquamacs includes a fix, which has also been reported to the GNU Emacs developers.
+- Pasting with ⌘V while searching no longer deletes highlighted text: after copying a selection with ⌘C and starting a search with C-s, ⌘V put the text into the search string but also deleted the selection ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/272][GitHub #272]]). ⌘V while searching now adds the clipboard to the search string, as C-y does. Right after Find Next (⌘G) or Find Previous, ⌘V still replaces the found text, as in Aquamacs 3.6.
+- The File menu has one item for printing, =File ▸ Print Buffer…=, which becomes =File ▸ Print Region…= when a region is selected. It opens the macOS print panel with its usual choices; =File ▸ Page Setup…= sets the paper size and orientation. The GNU Emacs =File ▸ Print= submenu is gone: its items sent text straight to the printer without a dialog, and its PostScript items fail on current macOS ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/259][GitHub #259]], [[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/260][#260]]). To make a PDF, use =PDF ▸ Save as PDF= in the print panel, or =Edit ▸ Copy as PDF=. =M-x print-buffer= and the =ps-print= commands still exist.
 - The toolbar looks as it did in Aquamacs 3: the Aquamacs icons are back, with text labels under them, and the button groups are separated by spaces again. Since the April 2026 alpha it had shown GNU Emacs icons without labels, and Recent, Revert and Close had no icon.
 - Files whose names contain a % sign (e.g. =notes-23%59%59.txt=) now open when double-clicked in the Finder or dropped on a window. Before, Aquamacs reported "Can not read file:…", or opened a different file: =a%41b.txt= opened =aAb.txt=.
-- Window managers such as Magnet, Divvy, Rectangle and yabai can arrange Aquamacs windows: macOS accessibility now reports them as windows rather than text fields (GH #220; GNU Emacs bug#77062).
-- C-x w is the Emacs 29 window prefix again (C-x w 2 / C-x w 3 split the whole frame, C-x w ^ f moves a window to a new frame, and more). Aquamacs used to bind C-x w to word wrap, which hid all of these. For word wrap, use Options ▸ Line Wrapping ▸ Word Wrap (Visual Line mode) or =M-x toggle-word-wrap=.
-- C-x C-r opens a file read-only again (=find-file-read-only=, as in GNU Emacs). The list of recently opened files that C-x C-r used to show is now on ⌥⌘O (Command-Option-O), next to ⌘O Open… and ⇧⌘O Open in New Frame; it is also in File ▸ Open Recent and on the Recent toolbar button. To get the old binding back: =(global-set-key (kbd "C-x C-r") (quote recentf-open-files))=.
-- Deleting files in Dired, and with =M-x delete-file= or =M-x delete-directory=, moves them to the Trash, so Finder's Put Back can restore them (=delete-by-moving-to-trash= is now on; GNU Emacs deletes immediately). On a volume without a Trash, such as some network shares, the delete fails with "Removing old name"; turn the option off in Customize to delete there.
-- Control-← and Control-→ move by word, as in GNU Emacs (same as Option-←/→); they used to jump to the start or end of the line, which ⌘←/⌘→ still do. Note that macOS uses Control-←/→ to switch Spaces unless that shortcut is turned off in System Settings ▸ Keyboard ▸ Keyboard Shortcuts ▸ Mission Control.
-- Help ▸ Diagnose and Report Bug ▸ Send Bug Report asks for a short subject again, also when the report goes through your mail app, and the subject now names the Aquamacs and Emacs versions, e.g. "Aquamacs 3.9.2 alpha2 (Emacs 29.4): Crash when printing". Before, the subject was only the Emacs version ("29.4;"). (GH #261)
-- When Aquamacs crashed, it offers again at the next start to send the crash report to the developers; on current macOS versions this never happened before. Your mail app opens a new message and Finder shows the crash report, ready to drag into the message. Earlier versions put the whole crash report into the message, which could be too large for the mail app.
-- Opening a Lisp file no longer shows the message "get the SLIME plugin at aquamacs.org"; that plugin no longer exists. For Common Lisp development, install SLIME or SLY from NonGNU ELPA or MELPA (=M-x package-install=). Scripts that start with =#!/usr/bin/env jython= now open in Python mode instead of failing with "Cannot open load file ... python-mode". (GH #181)
-- Text no longer touches the left edge of the window, where the rounded window corners of macOS 26 cut it off (for example, short results of =M-:= in the echo area). The default left fringe is now 8 pixels, as in GNU Emacs (was 1). If you saved your own frame settings in an earlier version, those stay as they were.
-- Themes now set the cursor color in new frames too. The cursor is still red by default, but under a theme (for example the Modus themes) new frames used to get a red cursor anyway.
+- Window managers such as Magnet, Divvy, Rectangle and yabai can arrange Aquamacs windows: macOS accessibility now reports them as windows rather than text fields ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/220][GitHub #220]]; GNU Emacs bug#77062).
+- =Help ▸ Diagnose and Report Bug ▸ Send Bug Report= asks for a short subject again, also when the report goes through your mail app, and the subject now names the Aquamacs and Emacs versions, e.g. "Aquamacs 4.0 beta (Emacs 29.4): Crash when printing". Before, the subject was only the Emacs version ("29.4;"). ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/261][GitHub #261]])
+-  Aquamacs offers again to send a crash report: if it crashed the last time you used it, it asks at the next start whether to send the report to the developers. On current macOS versions this offer never appeared, because Aquamacs looked for crash reports where older macOS versions kept them. If you choose Send Report, your mail app opens a new message and Finder shows the crash report, ready to drag into the message. (Aquamacs 3.6 tried to put the whole report into the message, which was too long for the mail app.)
+- Opening a Lisp file no longer shows the message "get the SLIME plugin at aquamacs.org"; that plugin no longer exists. For Common Lisp development, install SLIME or SLY from NonGNU ELPA or MELPA (=M-x package-install=). Scripts that start with =#!/usr/bin/env jython= now open in Python mode instead of failing with "Cannot open load file ... python-mode". ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/181][GitHub #181]])
+- Themes now set the cursor color in new frames too. The cursor is still red by default, but under a theme (for example the Modus themes) new frames used to get a red cursor anyway. ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/127][GitHub #127]])
 - The keys that check the signatures of packages from GNU ELPA are now kept with the installed packages in =~/Library/Application Support/Aquamacs/elpa/gnupg=. Earlier Aquamacs 4 builds put them in a separate =elpa= folder in the Preferences folder, which you can delete.
-- The *scratch* buffer is more robust. If the saved scratch file can't be read, Aquamacs says why in *Messages* and doesn't save *scratch* on quit. Before, it put "Scratch file ... could not be read" into the buffer, which was then saved, and the text piled up on every start. An error in a mode hook (e.g. in =text-mode-hook=) no longer causes this. Directory-local settings for =~/Library= (such as =view-mode=) no longer make *scratch* read-only.
+- The =*scratch*= buffer is more robust. If the saved scratch file can't be read, Aquamacs says why in =*Messages*= and doesn't save =*scratch*= on quit. Before, it put "Scratch file ... could not be read" into the buffer, which was then saved, and the text piled up on every start. An error in a mode hook (e.g. in =text-mode-hook=) no longer causes this. Directory-local settings for =~/Library= (such as =view-mode=) no longer make =*scratch*= read-only.
 - Aquamacs no longer resets =desktop-buffers-not-to-save= and =recentf-exclude= after your init files have run, so your own settings for them are kept.
 - Deleting a word with =M-DEL= (Option-Delete with Option as Meta), =M-d= or =C-<backspace>= now puts it in the kill ring in text modes too, as in GNU Emacs, so =C-y= / ⌘V can paste it back. Before, these keys only deleted the word in text, Org and LaTeX buffers (wherever smart-spacing mode is on), and killed it elsewhere. Killing several words in a row no longer puts two spaces between them.
 - Fixed a crash that could happen shortly after closing a window: macOS keeps a closed window around for its closing animation, and Aquamacs could crash when that window was finally released (for example while a large file or mode was loading).
-- With all windows closed, clicking a menu item works again; for example File ▸ New Buffer in New Frame opens a new window. Before, such clicks did nothing (keyboard shortcuts like ⌘N worked). (GH #219)
-- In the Edit menu, the shortcuts for Undo, Copy and Paste line up with the other items again; extra spacing left over from Aquamacs 3 pushed them to the right. (GH #256)
+- With all windows closed, clicking a menu item works again; for example =File ▸ New Buffer in New Frame= opens a new window. Before, such clicks did nothing (keyboard shortcuts like ⌘N worked). ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/219][GitHub #219]])
+- In the Edit menu, the shortcuts for Undo, Copy and Paste line up with the other items again; extra spacing left over from Aquamacs 3 pushed them to the right. ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/256][GitHub #256]])
 - The Edit menu has one Redo again (⇧⌘Z). The second Redo item, added by Emacs 28, belonged to the standard Emacs undo rather than to Aquamacs's ⌘Z Undo; =undo-redo= is still on C-? and C-M-_.
-- ⌘U reverts the buffer to the saved file (File ▸ Revert Buffer), as in GNU Emacs on the Mac. The menu used to show an unusable "s-u" there, and Options ▸ Set Default Font… an unusable "s-t" (⌘T is New Tab); that item now shows no shortcut.
 - The navigation buttons (next, up, previous, contents) in the Aquamacs Manual are no longer stretched.
-- File ▸ New Frame on Monitor… only appears when more than one display is connected; with one display it just asked for a monitor name in the minibuffer and opened an ordinary new frame.
+- =File ▸ New Frame on Monitor…= only appears when more than one display is connected; with one display it just asked for a monitor name in the minibuffer and opened an ordinary new frame.
 - New Frame on Monitor… now names your displays (for example "Built-in Retina Display"); before, the monitor names were missing on current Macs, so the prompt offered no choices. Fix backported from GNU Emacs 31 (bug#76691). The menu item now shows a pop-up list of your monitors (with where each one is, e.g. "right of main") instead of asking you to type a name.
 - The copyright year in the startup message is updated to 2026.
-- File ▸ Reveal in Finder now works in Dired too (it shows the file or folder at point, or the directory itself), handles any file name, and no longer asks for permission to control the Finder. The command is =mac-key-show-in-finder=; it has no key by default, so you can bind one, e.g. =(global-set-key (kbd "C-c f r") #'mac-key-show-in-finder)=.
-- The =emacs= command-line tool works again: =emacs -nw= started the Aquamacs window instead of Emacs in the terminal (GH #226).
-- Finder ▸ Open With now offers Aquamacs for all text files, including Markdown (.md), YAML, TOML and source code in languages Aquamacs didn't list before; Aquamacs never makes itself the default app for them (GH #262).
-- Options ▸ Option, Command, Meta keys ▸ Right Option is Meta can now be turned off while the left Option key is Meta, so you can use left Option as Meta and right Option for special characters (GH #233).
+- =File ▸ Reveal in Finder= now works in Dired too (it shows the file or folder at point, or the directory itself), handles any file name, and no longer asks for permission to control the Finder. The command is =mac-key-show-in-finder=; it has no key by default, so you can bind one, e.g. =(global-set-key (kbd "C-c f r") #'mac-key-show-in-finder)=.
+- The =emacs= command-line tool works again: =emacs -nw= started the Aquamacs window instead of Emacs in the terminal ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/226][GitHub #226]]).
+- Finder's =Open With= menu now offers Aquamacs for all text files, including Markdown (.md), YAML, TOML and source code in languages Aquamacs didn't list before; Aquamacs never makes itself the default app for them ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/262][GitHub #262]]).
+- =Options ▸ Option, Command, Meta keys ▸ Right Option is Meta= can now be turned off while the left Option key is Meta, so you can use left Option as Meta and right Option for special characters ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/233][GitHub #233]]).
 - Switching between two Aquamacs 4 versions no longer makes the newer one show "what's new" and the welcome message again each time.
 - Beta versions now check for newer betas and tell you when Aquamacs 4.0 is released; before, a beta never reported the final release with the same version number.
 - After you switch back to Aquamacs, the cursor turns solid and starts blinking again right away; before, it stayed hollow or stopped blinking until you typed a key or moved the mouse. Fix backported from GNU Emacs 30 (bug#73559).
-- Starting Aquamacs with =--debug-init= shows the debugger again for errors in your Preferences.el; before, the error was only listed in *Messages* and the rest of startup was skipped.
-- The Aquamacs Manual (Help ▸ Aquamacs Manual) describes the new folder locations and startup files.
-- File ▸ Close Tab closes the selected tab. It used to fail with "Attempt to delete the sole tab in a frame", because it acted on the Emacs tab bar instead of the Aquamacs tabs.
-- =C-h k ⌘W= and =C-h f close-window= work again; they failed with "Wrong type argument: stringp" because of the File ▸ Close Window menu item.
-- Clicking a tab switches to it even when the cursor is on a link; before, the click followed the link instead (for example, opening Help from a link in a Help or welcome buffer). Contributed by oudeis (GH #273).
-- File ▸ Save As saves the buffer it was chosen for, even if you click into another window while the Save panel is open; before, the other window's buffer was written to the new file. Contributed by Alexander Bell (GH #281).
-- ⌘E (Use Selection for Find) no longer shows a "mark is not set" error when nothing has been selected yet. Contributed by Alexander Bell (GH #282).
-- Files opened from FTP/SFTP programs with "Edit with Aquamacs" (ODB editor support) open again; before, Aquamacs failed while reading the request. Contributed by Alexander Bell (GH #283).
-- Help ▸ Check for Updates now says "Aquamacs <version> is up to date." when there is nothing newer; before, it named the newest version on the server, which could be older than the one running (for example "3.6 is the most recent Aquamacs version available" in the 4.0 beta).
-- Tools ▸ Install Command Line Tools works when =/usr/local/bin= doesn't exist yet (GH #232).
+- Starting Aquamacs with =--debug-init= shows the debugger again for errors in your Preferences.el; before, the error was only listed in =*Messages*= and the rest of startup was skipped.
+- The Aquamacs Manual (=Help ▸ Aquamacs Manual=) describes the new folder locations and startup files.
+- =File ▸ Close Tab= closes the selected tab. It used to fail with "Attempt to delete the sole tab in a frame", because it acted on the Emacs tab bar instead of the Aquamacs tabs.
+- =C-h k ⌘W= and =C-h f close-window= work again; they failed with "Wrong type argument: stringp" because of the =File ▸ Close Window= menu item.
+- Clicking a tab switches to it even when the cursor is on a link; before, the click followed the link instead (for example, opening Help from a link in a Help or welcome buffer). Contributed by oudeis ([[https://github.com/aquamacs-emacs/aquamacs-emacs/pull/273][GitHub #273]]).
+- ⌘E (Use Selection for Find) no longer shows a "mark is not set" error when nothing has been selected yet. Contributed by Alexander Bell ([[https://github.com/aquamacs-emacs/aquamacs-emacs/pull/282][GitHub #282]]).
+- Files opened from FTP/SFTP programs with "Edit with Aquamacs" (ODB editor support) open again; before, Aquamacs failed while reading the request. Contributed by Alexander Bell ([[https://github.com/aquamacs-emacs/aquamacs-emacs/pull/283][GitHub #283]]).
+- =Aquamacs ▸ Check for Updates…= now says "Aquamacs 4.0 beta is up to date." when there is nothing newer; before, it named the newest version on the server, which could be older than the one running (for example "3.6 is the most recent Aquamacs version available" in the 4.0 beta).
+- =Tools ▸ Install Command Line Tools= works when =/usr/local/bin= doesn't exist yet ([[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/232][GitHub #232]]).
+- When you quit, Aquamacs no longer counts =*scratch*= as a buffer with unsaved changes: it is saved automatically, so the "unsaved changes" dialog came up even when there was nothing to review.
+** Other fixes resolving issues on GitHub
+This section lists issues resolved on GitHub that are not otherwise mentioned earlier.
 
-* Bundled packages
-- The third-party packages that come with Aquamacs, such as AUCTeX and ESS, are now regular Emacs packages. They are listed in =M-x list-packages= with the status "external". If you install a newer version from GNU ELPA, NonGNU ELPA or MELPA, it replaces the bundled one automatically. If you remove your copy, the bundled one is used again. To upgrade, use =M-x list-packages= (=U= then =x=, or install the newer version from its own row); =M-x package-upgrade= stops with "is a system package, not deleting" for bundled packages (an Emacs 29 limitation).
-- Updated to current versions: AUCTeX 14.2 (was 12.3), ESS 26.5 (was 18.10), markdown-mode 2.8 (was 2.3), swift-mode 10.0 (was 0.5), haskell-mode 17.5, php-mode 1.28 (was 1.5), matlab-mode 8.2 (was 3.3) and applescript-mode (current version from MELPA, with Aquamacs's fixes). Note that =list-packages= offers MELPA's applescript-mode as an upgrade, but that version doesn't have Aquamacs's fixes yet.
-- =.m= files: MATLAB code opens in MATLAB mode and other =.m= files in Objective-C mode. Before, every =.m= file opened in MATLAB mode unless it contained =#import=, =#include=, =#define= or =@interface=.
-- AppleScript mode: running scripts (=C-c C-c=, =C-c |=, =C-c C-s=) works again for scripts that return numbers or nothing, and no longer garbles non-ASCII text or backslashes. Compiled =.scpt= files open as source and are compiled again when you save them.
-- If you installed the same version of a bundled package yourself (for example AUCTeX 14.2.0 from GNU ELPA), Aquamacs uses its bundled copy, and =M-x list-packages= shows yours as "obsolete". The two are identical; you can delete your copy, or keep it, and it takes over again as soon as you upgrade it to a newer version.
-- If you installed AUCTeX from ELPA yourself, you no longer need workarounds to keep the bundled copy from loading on top of it. The mix of the two versions caused errors such as "Lisp nesting exceeds max-lisp-eval-depth" in =latex-mode= and "cyclic-function-indirection" in =M-x= (GitHub issue 271).
-- Removed packages that GNU Emacs now covers itself, and packages that are no longer maintained. If you used one of them, here's what to use instead:
-  - =javascript-mode= and =js2= (2008): the built-in =js-mode=, or =js2-mode= from GNU ELPA.
-  - =html-helper-mode= and nXhtml: the built-in =mhtml-mode= (Emacs's default for HTML, which handles embedded CSS and JavaScript), or =web-mode= from NonGNU ELPA / MELPA. The New Buffer and Change Buffer Mode menus no longer list "HTML (Helper)" and "nXhtml"; "HTML" remains.
-  - =prolog.el=: the built-in =prolog-mode= (newer).
-  - =git.el= and =git-blame.el=: the built-in version control commands (=C-x v=, including =C-x v g= for blame), or Magit from NonGNU ELPA / MELPA.
-  - =ssh.el=: TRAMP (open =/ssh:host:file=) or =M-x shell=.
-  - =snippet.el=: =yasnippet= from GNU ELPA.
-  - =find-recursive.el=: =M-x find-name-dired= or =C-x p f= (=project-find-file=).
-  - =findr.el= (=findr=, =findr-search=, =findr-query-replace=; it no longer worked): =M-x find-name-dired= or =C-x p f= (=project-find-file=) to find files; =M-x rgrep=, or =A= (=dired-do-find-regexp=) on the files marked in a =find-name-dired= buffer, to search them; =Q= (=dired-do-find-regexp-and-replace=) in that buffer, or =C-x p r= in a project, to replace; =t= then =F= (=dired-do-find-marked-files=) to open them all.
-  - =filladapt.el=: Aquamacs never turned it on, and the bundled copy was the GNU ELPA package (2.12.2). If you use it, install it with =M-x package-install RET filladapt=. Emacs's built-in =adaptive-fill-mode= (on by default) handles quoting (=>=), comment prefixes and =-=/=*= bullets, but not numbered or lettered lists such as =1.=, =a)= or =(1)=, which filladapt indents correctly.
-  - Old libraries that nothing in Aquamacs used and that could only be loaded with =(require ...)=: =pager.el= (use the built-in scrolling; =scroll-preserve-screen-position= keeps the cursor at the same place on the screen), =better-buffer-menu.el= (an unfinished 2005 experiment), =carbon-font.el= and =fixed-width-fontset.el= (for the old Carbon version of Emacs), and these Drew Adams libraries: =oneonone.el=, =autofit-frame.el=, =frame+.el=, =hexrgb.el=, =files+.el= and =icomplete+.el=. Current versions of the Drew Adams libraries are on EmacsWiki; for most of them Emacs now has built-in alternatives (=fit-frame-to-buffer=, the =color= library, =fido-vertical-mode=).
-  - =rubydb3x.el=: =M-x gud-...= commands or a current Ruby debugger.
-  - =elib=: no replacement needed; it was only used by old bundled packages.
-  - =emacs-rails=: =projectile-rails= from MELPA.
-  - =wikipedia-mode=: =mediawiki= from MELPA (for editing pages on wiki sites). =.wiki= files now open in Fundamental mode.
-  - =paredit=: install =paredit= from NonGNU ELPA (=M-x package-install RET paredit=).
-  - =dart-mode=: install =dart-mode= from NonGNU ELPA. Until then, =.dart= files open in Fundamental mode.
-  - =inf-ruby=, =ruby-electric= and =highlight-indentation=: install them from NonGNU ELPA (inf-ruby) or MELPA if you used them; Emacs's =electric-pair-mode= covers most of what ruby-electric did.
-  - =actr-mode= (ACT-R models): no longer maintained and in no package archive; a copy is at https://github.com/emacsattic/actr-mode. Tell us if you need it back.
-  - =visual-basic-mode=: no longer maintained; =.frm=, =.bas= and =.cls= files now open in Fundamental mode.
-  - =nlinum=: the built-in =display-line-numbers-mode=.
-- LaTeX previews (preview-latex) are sharp on Retina screens: they are rendered at twice the resolution and shown at normal size.
-- LaTeX previews need Ghostscript, as before; MacTeX includes it. Without it, the Preview commands now say so and suggest how to install it (MacTeX, or =brew install ghostscript=), where before Aquamacs disabled preview-latex at startup.
-- Previews can also be made as SVG images (sharp at any size). This requires =dvisvgm= (part of MacTeX), and because it goes through DVI output, previews of included graphics don't work. To use it: =(setq preview-image-type 'dvi* preview-dvi*-command #'preview-dvisvgm-command preview-dvi*-image-type 'svg preview-LaTeX-command-replacements '(preview-LaTeX-disable-pdfoutput))=.
-- The tool bar in LaTeX buffers has the standard Aquamacs buttons again (Open, Save, Save As, Cut, Copy, Paste, Undo), next to AUCTeX's LaTeX, View and BibTeX buttons.
-- Opening a LaTeX file no longer takes the Emacs server away from another running Aquamacs (which broke =emacsclient= and Skim's jump to source for that instance). If another Aquamacs already runs the server, a one-time message says so.
-- ESS 26.5 no longer has modes for old S dialects, Sweave, Stata, XLispStat and Omegahat, so these files no longer open in ESS: =.s=, =.S=, =.q=, =.sp=, =.ssc= (=.s= and =.S= open as assembler, Emacs's default), =.Rnw= (ESS suggests the =poly-R= and =poly-noweb= packages from MELPA), =.do= and =.ado= (Stata), =.lsp= (now Lisp mode), =.omg= and =.hat=. =.R=, =.Rd=, =.Rout=, =.sas= and the BUGS/JAGS files work as before.
-- Manuals of installed packages appear in =C-h i= (Info) again, including the manuals of the bundled AUCTeX and ESS; earlier Aquamacs 4 builds dropped them. Aquamacs also includes Homebrew's manuals (=/opt/homebrew/share/info=). The =INFOPATH= environment variable from your login shell is no longer used, as in GNU Emacs; to add other directories, use e.g. =(add-to-list 'Info-additional-directory-list "/path/to/info")= in your init file.
-- Default modes changed: =.js= files now open in Emacs's =js-mode= (was the bundled =javascript-mode=), and =.html= / =.shtml= files open in =mhtml-mode= (was =html-helper-mode=). To get the old behavior back, install the package you want and add it to =auto-mode-alist=.
-* Notes and known issues
-- Dark mode: window title bars and toolbars follow the system appearance; the text area keeps its colors (use a theme for dark text colors). If you set =NSRequiresAquaSystemAppearance= for Aquamacs 3 to fix unreadable tooltips, remove it, since tooltips are readable now: =defaults delete org.gnu.Aquamacs NSRequiresAquaSystemAppearance= (with Aquamacs closed).
-- Preferences from Aquamacs 3.6 are copied automatically on the first launch of Aquamacs 4. If you launched Aquamacs 4 before your 3.6 preferences were on the Mac (for example on a new Mac), quit Aquamacs, move =~/Library/Preferences/Aquamacs/= out of the way and launch it again.
-- Help buffers (e.g. =C-h k=) and the echo area still show key bindings in Emacs notation (=s-s=, =C-x=), not Mac symbols as Aquamacs 3.6 did; Aquamacs 4 keeps Emacs notation there because Emacs Lisp code reads those descriptions back in.
-- With One Buffer One Frame mode turned on (it is off by default), some buffers that Aquamacs 3 opened in a new frame, such as compilation or search results, may appear in a window of the current frame instead.
+- [[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/242][GitHub #242]] =defvar-1= missing (SLIME .elc files from newer Emacs). Fixed by the Emacs 29.4 base, not by Aquamacs code.
+- [[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/244][GitHub #244]] Aquamacs no longer shows "Recursive load" errors for =jka-compr.el.gz= (or other =.el.gz= files) in =Messages= at startup. Building the universal app didn't keep file times, so Lisp sources could look newer than their compiled versions.
+- [[https://github.com/aquamacs-emacs/aquamacs-emacs/issues/267][GitHub #267]] =aquamacs-popup-font-panel= failed with "wrong number of arguments" (see the item on font, color and other panels above).
+
+* Upcoming releases
+As soon as Aquamacs 4 settles down enough, work to update it for the current Emacs 31 will begin.
