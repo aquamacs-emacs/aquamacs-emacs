@@ -136,9 +136,8 @@ or not."
 	    ;; if there's just a minor version jump or we have the current release, we don't
 	    ;; show any alarming messages.
 	    (if server-version
-	        (let ((txt (format "%s is the most recent Aquamacs version available."
-				   (concat server-version
-					   server-minor-version))))
+	        (let ((txt (format "Aquamacs %s%s is up to date."
+				   aquamacs-version aquamacs-minor-version)))
 		  (if interactive-request
 		      (if (eq interactive-request 'gui)
 			  (x-popup-dialog t (list txt '("OK" . t) 'no-cancel) "No news is good news..." )
