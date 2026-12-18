@@ -627,10 +627,14 @@ if modified buffers exist."
           (setq timer-idle-list nil)
           ;; With dialogs, ask first whether to review the unsaved
           ;; buffers, as other Mac apps do, so that there is a
-          ;; Cancel button; the per-buffer dialogs have none.
+          ;; Cancel button; the per-buffer dialogs have none.  Don't
+          ;; count buffers that are saved without asking (such as
+          ;; *scratch*): the review would not ask about them.
           (let ((count (and (not arg) use-dialog-box
                             (listp last-nonmenu-event)
-                            (length (files--buffers-needing-to-be-saved t)))))
+                            (length (files--buffers-needing-to-be-saved
+                                     (lambda ()
+                                       (not buffer-save-without-query)))))))
             (if (or (null count) (zerop count)
                     (aquamacs-ask-for-confirmation
                      (format "You have %d %s with unsaved changes.  \
