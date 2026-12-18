@@ -370,18 +370,43 @@ DEFUN ("ns-popup-print-panel", Fns_popup_print_panel, Sns_popup_print_panel,
       f = XFRAME (frame);
     }
 
-  WebView *htmlPage = [[WebView alloc] initWithFrame:NSMakeRect(0,0,300,300)
-					   frameName:@"myFrame"
-					   groupName:@"myGroup"];
+  if (!STRINGP (source) && !BUFFERP (source))
+    {
+      unblock_input();
+      error ("Must give buffer or file path as source for ns-popup-print-panel.");
+    }
 
+  /* Aquamacs: render with WKWebView, as aquamacs-render-to-pdf does.
+     The legacy WebView is no longer supported on current macOS.  Lay
+     the page out at the printable width of the current paper.  */
+  NSPrintInfo *printInfo = [NSPrintInfo sharedPrintInfo];
+  [printInfo setVerticallyCentered: NO];
+  NSSize paper = [printInfo paperSize];
+  double page_width
+    = paper.width - [printInfo leftMargin] - [printInfo rightMargin];
+  double page_height
+    = paper.height - [printInfo topMargin] - [printInfo bottomMargin];
+  if (page_width < 100)
+    page_width = 100;
+  if (page_height < 100)
+    page_height = 100;
+
+  WKWebView *htmlPage
+    = [[WKWebView alloc] initWithFrame: NSMakeRect (0, 0, page_width,
+						    page_height)];
+  AquamacsPDFLoadDelegate *delegate = [[AquamacsPDFLoadDelegate alloc] init];
+  htmlPage.navigationDelegate = delegate;
 
   if (STRINGP (source))
     {
-      [[htmlPage mainFrame] loadRequest:[NSURLRequest requestWithURL:
-					      [NSURL fileURLWithPath:
-						       [NSString stringWithUTF8String: SDATA (source) ]]]];
+      NSURL *url = [NSURL fileURLWithPath:
+			    [NSString stringWithLispString:
+					ENCODE_FILE (Fexpand_file_name (source,
+									Qnil))]];
+      [htmlPage loadFileURL: url
+	allowingReadAccessToURL: [url URLByDeletingLastPathComponent]];
     }
-  else if (BUFFERP (source))
+  else
     {
       struct buffer *old_buffer = NULL;
       if (XBUFFER (source) != current_buffer)
@@ -393,44 +418,40 @@ DEFUN ("ns-popup-print-panel", Fns_popup_print_panel, Sns_popup_print_panel,
       if (old_buffer)
         set_buffer_internal_1 (old_buffer);
 
-      [[htmlPage mainFrame] loadHTMLString:
-	    [NSString stringWithUTF8String: SDATA (string)] /* is copied */
-				   baseURL:[NSURL fileURLWithPath: [[NSBundle mainBundle] resourcePath]]];
+      [htmlPage loadHTMLString: [NSString stringWithLispString: string]
+		       baseURL: [NSURL fileURLWithPath:
+					 [[NSBundle mainBundle] resourcePath]]];
     }
-  else
+
+  BOOL loaded = aquamacs_run_loop_until (^{ return delegate->done; }, 5.0)
+    && !delegate->failed;
+  htmlPage.navigationDelegate = nil;
+  [delegate release];
+
+  if (!loaded)
     {
+      [htmlPage release];
       unblock_input();
-      error ("Must give buffer or file path as source for ns-popup-print-panel.");
+      error ("Rendering for printing failed.");
     }
 
-  /*
+  NSPrintOperation *printOp = [htmlPage printOperationWithPrintInfo: printInfo];
+  /* Without a frame, the print view of a WKWebView has no size and
+     prints blank pages.  */
+  [[printOp view] setFrame: NSMakeRect (0, 0, page_width, page_height)];
+  [printOp setShowsPrintPanel: YES];
+  [printOp setShowsProgressPanel: YES];
+  /* WKWebView renders the pages for printing asynchronously and can
+     wait for them only when printing on a separate thread; on the
+     main thread only the preview is drawn and the output is blank.  */
+  [printOp setCanSpawnSeparateThread: YES];
 
-    works for PDF:
-
-    PDFView *pdfView = [[[PDFView alloc] init] retain];
-    PDFDocument *pdfDoc = [[[PDFDocument alloc] initWithURL: [NSURL fileURLWithPath:
-    [NSString stringWithUTF8String: SDATA (pdf_file) ]]] retain];
-
-    if (pdfDoc == NULL)
-    {
-    [pdfView release];
-    error("Could not load PDF file.");
-    }
-
-
-    [pdfView setDocument: pdfDoc];
-    [pdfView setDisplayMode: kPDFDisplaySinglePageContinuous];
-    [pdfView layoutDocumentView];
-
-    [FRAME_NS_VIEW(f) addSubview:pdfView];
-    // this seems to have problems with the run loop or something
-    [pdfView printWithInfo:[NSPrintInfo sharedPrintInfo] autoRotate:NO];
-
-  */
-
-  /* call back when finished loading.
-     delegate implemented in nsterm.m */
-  [htmlPage setFrameLoadDelegate:FRAME_NS_VIEW (f)];
+  /* The web view must outlive the print operation; the delegate
+     method in nsterm.m releases it (CONTEXTINFO).  */
+  [printOp runOperationModalForWindow: [FRAME_NS_VIEW (f) window]
+			     delegate: FRAME_NS_VIEW (f)
+		       didRunSelector: @selector(printOperationDidRun:success:contextInfo:)
+			  contextInfo: htmlPage];
 
   unblock_input();
   return Qnil;
