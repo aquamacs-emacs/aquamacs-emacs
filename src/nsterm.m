@@ -8463,6 +8463,22 @@ ns_in_echo_area (void)
 }
 
 
+#ifdef AQUAMACS_EMACS
+/* A sheet (e.g. the Print panel) made windowDidBecomeKey install
+   panelMenu.  The window stays key when the sheet ends, so nothing
+   else restores the Emacs menu.  */
+- (void)windowDidEndSheet: (NSNotification *)notification
+{
+  NSTRACE ("[EmacsView windowDidEndSheet:]");
+
+  if ([NSApp mainMenu] == panelMenu
+      && [[self window] isKeyWindow]
+      && ![[self window] attachedSheet])
+    [NSApp setMainMenu: mainMenu];
+}
+#endif
+
+
 - (void)windowWillMiniaturize: sender
 {
   NSTRACE ("[EmacsView windowWillMiniaturize:]");
