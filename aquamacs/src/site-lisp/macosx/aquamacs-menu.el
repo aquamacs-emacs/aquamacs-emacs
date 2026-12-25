@@ -540,6 +540,16 @@ left and right margin"))
 (define-key-after menu-bar-edit-menu [separator-fill]
   '(menu-item "--")
   'unfill)
+
+;; As at the end of the Edit menu in other Mac apps.
+(define-key-after menu-bar-edit-menu [separator-emoji]
+  '(menu-item "--")
+  'unfill)
+(define-key-after menu-bar-edit-menu [emoji-symbols]
+  `(menu-item "Emoji & Symbols" ns-do-show-character-palette
+	      :key-sequence [(control ,osxkeys-command-key ?\s)]
+	      :help "Show the macOS Character Viewer.")
+  'separator-emoji)
   
 
  ;; leave in - NS port crashes often
