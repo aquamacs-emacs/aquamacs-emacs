@@ -2488,7 +2488,10 @@ or (if one of MODES is a minor mode), if it is switched on in BUFFER."
                             (obsolete
                              (format " (%s)" (car obsolete)))
                             ((and binding (not (stringp binding)))
-                             (format " (%s)" (key-description binding)))
+                             ;; Aquamacs: show Mac modifier symbols.
+                             (format " (%s)" (substring-no-properties
+                                              (help--key-description-fontified
+                                               binding))))
                             (t ""))))
          (put-text-property 0 (length suffix)
                             'face 'completions-annotations suffix)

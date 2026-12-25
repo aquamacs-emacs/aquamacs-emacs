@@ -195,9 +195,8 @@ the documentation of the command bound to that key sequence."
             (catch 'skip
               (let* ((bind (where-is-internal (car ent) nil t))
                      (key (if bind
-                              (propertize
-                               (key-description bind)
-                               'face 'help-key-binding)
+                              ;; Aquamacs: show Mac modifier symbols.
+                              (help--key-description-fontified bind)
                             (throw 'skip nil))))
                 (setq max-cmd-len (max (length (cdr ent)) max-cmd-len)
                       max-key-len (max (length key) max-key-len))
