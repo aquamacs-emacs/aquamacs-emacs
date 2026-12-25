@@ -873,8 +873,11 @@ which key is mapped to command. The value of
     (define-key map `[(,osxkeys-command-key c)] 'clipboard-kill-ring-save)
     (define-key map `[(meta ,osxkeys-command-key c)] 
       'aquamacs-clipboard-kill-ring-save-secondary)
-    ;; this because the combination control-space usually activates Spotlight
-    (define-key map `[(control ,osxkeys-command-key space)] 'set-mark-command)
+    ;; Control-Command-Space opens Emoji & Symbols in Mac apps.
+    ;; ?\s, not `space': (control alt space) is the symbol A-C-<space>,
+    ;; which the keyboard never sends.
+    (define-key map `[(control ,osxkeys-command-key ?\s)]
+      'ns-do-show-character-palette)
     (define-key map `[(,osxkeys-command-key x)] 'clipboard-kill-region)
     (define-key map `[(meta ,osxkeys-command-key x)] 
       'aquamacs-clipboard-kill-secondary)
