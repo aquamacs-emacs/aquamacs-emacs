@@ -150,6 +150,16 @@ export MACOSX_DEPLOYMENT_TARGET="${MIN_VERSION}"
 export LIBXML2_CFLAGS=`xml2-config --cflags`
 export LIBXML2_LIBS=`xml2-config --libs`
 
+# A source tree downloaded with a web browser carries the
+# com.apple.quarantine attribute.  `make install' copies it from
+# nextstep/templates onto Aquamacs.app, and macOS then kills the
+# ad-hoc signed app ("Killed: 9") when it is first run to install the
+# bundled packages.  xattr reports errors for dangling symlinks, which
+# are harmless here.
+if xattr -p com.apple.quarantine configure.ac >/dev/null 2>&1; then
+    xattr -dr com.apple.quarantine . 2>/dev/null || true
+fi
+
 # Run autoconf if needed (that is, if there is no configure script)
 
 test -e configure || ./autogen.sh
