@@ -642,6 +642,25 @@ the current window is switched to the new buffer."
      '((display-buffer-reuse-frames t)
        (display-buffer-function aquamacs-display-buffer))))
 
+;; `display-buffer' no longer consults `display-buffer-function', so
+;; `aquamacs-display-buffer' above is never called.  Buffers shown
+;; with `display-buffer' or `pop-to-buffer' (search results, help,
+;; and since Emacs 26 also files opened with `find-file') appeared in
+;; a window of the current frame.  Decide in `display-buffer-alist'
+;; instead; the entry comes last, so the user's own entries win.
+(defun aquamacs-obof-display-buffer-p (buffer-name _action)
+  "Non-nil if `one-buffer-one-frame-mode' shows BUFFER-NAME in another frame."
+  (and one-buffer-one-frame-mode
+       (display-graphic-p)
+       (not (string-prefix-p " " buffer-name))
+       (open-in-other-frame-p buffer-name)))
+
+(add-to-list 'display-buffer-alist
+             '(aquamacs-obof-display-buffer-p
+               (display-buffer-reuse-window display-buffer-pop-up-frame)
+               (reusable-frames . 0))
+             'append)
+
 (defun aquamacs-delete-window (&optional window)
   "Remove WINDOW from the display.  Default is `selected-window'.
 If WINDOW is the only one in its frame, then `delete-frame' too,
