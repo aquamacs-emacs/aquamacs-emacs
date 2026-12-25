@@ -2488,7 +2488,10 @@ or (if one of MODES is a minor mode), if it is switched on in BUFFER."
                             (obsolete
                              (format " (%s)" (car obsolete)))
                             ((and binding (not (stringp binding)))
-                             (format " (%s)" (key-description binding)))
+                             ;; Aquamacs: show Mac modifier symbols.
+                             (format " (%s)" (substring-no-properties
+                                              (help--key-description-fontified
+                                               binding))))
                             (t ""))))
          (put-text-property 0 (length suffix)
                             'face 'completions-annotations suffix)
@@ -2564,7 +2567,9 @@ Also see `suggest-key-bindings'."
                   function
                   (propertize (cond (shorter (concat "M-x " shorter))
                                     ((stringp binding) binding)
-                                    (t (key-description binding)))
+                                    ;; Aquamacs: show Mac modifier symbols.
+                                    (t (help--key-description-fontified
+                                        binding)))
                               'face 'help-key-binding)))
 
 (defun execute-extended-command (prefixarg &optional command-name typed)
